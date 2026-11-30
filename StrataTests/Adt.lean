@@ -43,10 +43,9 @@ def adtBlockChecks : List TestDecl :=
       -- times: once as the safe destructor of `f!`, and once as the unsafe destructor of
       -- `f`. Core then rejects the whole declaration. Both field names are legal Core
       -- identifiers. The collision needs two field names that differ only by a trailing
-      -- `!`, and a random draw almost never gives such a pair. Therefore the deterministic
-      -- pin is `AdtLaws.bangFieldWitness`, which a `#guard` holds, and this property is
-      -- the net around that witness. The property carries no `.knownFailure` mark,
-      -- because the mark describes a defect that a draw finds often.
+      -- `!`, and a random draw often gives such a pair. The deterministic pin is
+      -- `AdtLaws.bangFieldWitness`, which a `#guard` holds, and this property is the net
+      -- around that witness.
       ("adt: no datatype derives the same function name twice",
        fun gb => checkNoDerivedNameCollisions gb.block),
       -- The partial evaluator decides disjointness in constructor form without a solver.
