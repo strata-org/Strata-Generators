@@ -324,19 +324,17 @@ abbrev InputsAt (ctx : VarCtx) (n : Nat) (exprs : List Expression.Expr) (tys : L
     some by-value inputs, and its stored type arguments are the instantiation of the callee's type
     parameters by `σ`. The predicate also asks for a usable instantiated in-out block and for the
     reachability of each input by `genLExpr` at the *instantiated* input type of the callee.
-    `hσvals` places `σvals` in the sampling step's support. The generator's other guards follow from
-    the typing of the call: its written-to names are distinct (`WFcallProp.lhsWF`,
-    `call_written_nodup`) and all in scope (`call_no_init`), so the emitted group is the bare call
-    and the output scope is `ctx`.
+    `TyInstAt` places `σvals` in the sampling step's support. The generator's other guards follow
+    from the typing of the call, so the emitted group is the bare call and the output scope is
+    `ctx`.
 
     The `mask` existential is what makes the argument *order* free: a fixed order (in-out, then
     by-value input, then out target) would miss every well-typed call in another order. The in-out
     block leads, because `M` heads both the input signature and the output signature.
 
-    The existential costs nothing: `mkArgs_surjective` shows that some mask reaches
-    *every* order-preserving interleaving of the by-value inputs with the out
-    targets, and `exists_mask_mkArgs_iff` shows it reaches no more than those. So
-    this clause admits exactly the argument orders the `call` rule leaves free. -/
+    The existential costs nothing: some mask reaches every order-preserving interleaving of the
+    by-value inputs with the out targets, and no others. So this clause admits exactly the
+    argument orders the `call` rule leaves free. -/
 def CallLeaf (imm : List (Identifier Unit)) (procs : ProcSigCtx) (kt : Lambda.KnownTypes)
     (ctx : VarCtx) (n : Nat) (pname : String) (tyArgs : Option (List LTy))
     (args : List (CallArg Expression)) : Prop :=

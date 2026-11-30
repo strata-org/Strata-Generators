@@ -546,8 +546,8 @@ structure FunctionScope (P : Program) : Prop where
 
 /-- Limits of the generator on procedure declarations. -/
 structure ProcedureScope (P : Program) : Prop where
-  /-- Every body is structured. For example a procedure with a control-flow-graph body is well
-      typed, and the generator has no form for it. -/
+  /-- Every body is structured: not a control-flow graph, and not abstract (no body). The
+      generator has no form for either. -/
   structuredBodies : ∀ p md, Decl.proc p md ∈ P.decls → ∃ ss opq, p.body = .structured ss opq
   /-- The signature has the generator's three blocks: a shared in-out block leading both the
       inputs and the outputs, then the input-only formals, then the output-only formals, with no
@@ -2789,17 +2789,21 @@ theorem call_args_pairwise {proc : Procedure} {args : List (CallArg Expression)}
     rw [hIn, ListMap_keys_append]
   have hkeysOut : proc.header.outputs.keys = ListMap.keys M ++ ListMap.keys O := by
     rw [hOut, ListMap_keys_append]
+  have hlenI' : (CallArg.inputArgs args).length = proc.header.inputs.keys.length := by
+    rw [hlenI, ListMap.keys.length, hIn, StrataGenerators.Stmt.lm_length_append]
+  have hlenO' : (CallArg.resultArgs args).length = proc.header.outputs.keys.length := by
+    rw [hlenO, ListMap.keys.length, hOut, StrataGenerators.Stmt.lm_length_append]
   have hkindI := arg_kind_at (Q := fun a => ∃ e, a = CallArg.inArg e)
     (R := fun x a => WF.inputArgMatches proc.header.outputs.keys (CallArg.getLhs args) x a = true)
     hkeysIn
     (fun p hp => hm.inputsMatch p hp)
     (fun x a h => inputArg_kind hOut hIdisj hOdisj h)
-    (by rw [hlenI, ListMap.keys.length, hIn, StrataGenerators.Stmt.lm_length_append])
+    hlenI'
   have hkindO := arg_kind_at (Q := fun a => ∃ v, a = CallArg.outArg v)
     (R := fun x a => WF.outputArgMatches proc.header.inputs.keys x a = true) hkeysOut
     (fun p hp => hm.outputsMatch p hp)
     (fun x a h => resultArg_kind hIn hOdisj h)
-    (by rw [hlenO, ListMap.keys.length, hOut, StrataGenerators.Stmt.lm_length_append])
+    hlenO'
   have hpwI : (CallArg.inputArgs args).Pairwise
       (fun a b => (∃ v, b = CallArg.inoutArg v) → ∃ v, a = CallArg.inoutArg v) := by
     refine pairwise_inout_of_kinds (m := M.length) (fun j hj => ⟨?_, ?_⟩)
@@ -5492,8 +5496,10 @@ theorem stateAgrees_axiomStep {done : List (List Decl)} {C : LContext CoreLParam
     rw [hfl]
     exact ⟨rfl, rfl, rfl, rfl, fun _ _ h => h, fun _ hf => absurd hf List.not_mem_nil,
       fun n hn => Or.inl hn⟩
+  have hreg : s.registerFuncs ([mkAxiomDecl nm e].flatMap declFuncs) = some s := by
+    rw [hfl]; rfl
   refine stateAgrees_funcsGroupStep (ds := [mkAxiomDecl nm e]) (rs := [nm]) (s₁ := s)
-    (fun d hd => ?_) (fun n hn => ?_) hag hext (by rw [hfl]; rfl)
+    (fun d hd => ?_) (fun n hn => ?_) hag hext hreg
   · rw [List.mem_singleton.mp hd]
     exact Or.inr (Or.inr ⟨_, _, rfl⟩)
   · rw [List.mem_singleton.mp hn]
