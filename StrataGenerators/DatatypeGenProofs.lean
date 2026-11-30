@@ -1116,35 +1116,35 @@ theorem genConstrArgs_mem_support {baseTypes : List String} {tyCons : List Known
 /-- Each argument type of each constructor from `genConstrs` is in the support of `genArgTy`
     at some size. The proof is an induction on the number of constructors, because
     `genConstrs` recurses on that number. `genConstrs` also threads the list of reserved
-    names, but this statement does not name that list. -/
+    names, but this statement does not name those lists. -/
 theorem genConstrs_mem_support {baseTypes : List String} {tyCons : List KnownTyCon}
     {blockRefs : List BlockRef} {tyParams : List TyIdentifier}
     {rca : Bool} {maxArgs maxSize : Nat} :
-    ∀ (n : Nat) (reserved : List String) (cs : List (LConstr Unit))
-      (reserved' : List String),
-      (cs, reserved') ∈ SPMF.support (genConstrs (G := SPMF) baseTypes tyCons
-        blockRefs tyParams rca maxArgs maxSize n reserved) →
+    ∀ (n : Nat) (cres fres : List String) (cs : List (LConstr Unit))
+      (cres' fres' : List String),
+      (cs, cres', fres') ∈ SPMF.support (genConstrs (G := SPMF) baseTypes tyCons
+        blockRefs tyParams rca maxArgs maxSize n cres fres) →
       ∀ c ∈ cs, ∀ arg ∈ c.args, ∃ size, arg.2 ∈ SPMF.support
         (genArgTy (G := SPMF) baseTypes tyCons blockRefs tyParams rca size) := by
   intro n
   induction n with
   | zero =>
-    intro reserved cs reserved' hcs
+    intro cres fres cs cres' fres' hcs
     simp only [genConstrs, mem_support_pure_iff] at hcs
     have : cs = [] := (Prod.mk.inj hcs).1
     subst this
     intro c hc; exact absurd hc (by simp)
   | succ n ih =>
-    intro reserved cs reserved' hcs
+    intro cres fres cs cres' fres' hcs
     simp only [genConstrs, mem_support_bind_iff, mem_support_pure_iff] at hcs
-    obtain ⟨cname, _, ⟨args, res₁⟩, hargs, ⟨rest, res₂⟩, hrest, hpair⟩ := hcs
+    obtain ⟨cname, _, ⟨args, fres₁⟩, hargs, ⟨rest, cres₂, fres₂⟩, hrest, hpair⟩ := hcs
     have hcs_eq : cs = { name := ⟨cname, ()⟩, args := args } :: rest :=
       (Prod.mk.inj hpair).1
     subst hcs_eq
     intro c hc
     rcases List.mem_cons.mp hc with rfl | hc
     · exact genConstrArgs_mem_support hargs
-    · exact ih res₁ rest res₂ hrest c hc
+    · exact ih _ _ rest cres₂ fres₂ hrest c hc
 
 /-! ### The shape of the support of `genMutuallyRecursiveDatatypes`
 
@@ -1567,8 +1567,8 @@ theorem genConstructors_shape {baseTypes : List String} {tyCons : List KnownTyCo
     (∃ c₀ ∈ d.constrs, ∀ arg ∈ c₀.args, ∃ size, arg.2 ∈ SPMF.support
       (genArgTy (G := SPMF) baseTypes tyCons inhabRefs params true size)) := by
   simp only [genConstructors, mem_support_bind_iff, mem_support_pure_iff] at hd
-  obtain ⟨cname₀, _, ⟨args₀, res₀⟩, hargs₀, numExtraBase, _, ⟨baseConstrs, res₁⟩,
-          hbase, numRec, _, ⟨recConstrs, res₂⟩, hrec, p, _, hdeq⟩ := hd
+  obtain ⟨cname₀, _, ⟨args₀, fres₀⟩, hargs₀, numExtraBase, _, ⟨baseConstrs, cres₁, fres₁⟩,
+          hbase, numRec, _, ⟨recConstrs, cres₂, fres₂⟩, hrec, p, _, hdeq⟩ := hd
   subst hdeq
   -- `d.constrs = p.1`, and it is a permutation of the ordered list that has the inhabited
   -- constructor first.
@@ -1583,9 +1583,9 @@ theorem genConstructors_shape {baseTypes : List String} {tyCons : List KnownTyCo
       obtain ⟨size, hsize⟩ := genConstrArgs_mem_support hargs₀ arg harg
       exact ⟨true, size, genArgTy_blockRefs_mono hsub _ hsize⟩
     · rcases List.mem_append.mp hc' with hc' | hc'
-      · obtain ⟨size, hsize⟩ := genConstrs_mem_support _ _ _ _ hbase c hc' arg harg
+      · obtain ⟨size, hsize⟩ := genConstrs_mem_support _ _ _ _ _ _ hbase c hc' arg harg
         exact ⟨false, size, hsize⟩
-      · obtain ⟨size, hsize⟩ := genConstrs_mem_support _ _ _ _ hrec c hc' arg harg
+      · obtain ⟨size, hsize⟩ := genConstrs_mem_support _ _ _ _ _ _ hrec c hc' arg harg
         exact ⟨true, size, hsize⟩
   · -- The inhabited constructor is the head of the ordered list. Therefore it is a member
     -- of `d.constrs`, through `hperm`.
@@ -3216,15 +3216,14 @@ bitvector through `pickBitvecWidth`, and `genArgTy` never applies the name `bitv
 application. It is the price of the absence of `bitvec` from `defaultTyCons`. `coreAppliedTyCons` keeps
 `bitvec`, so no fact about an *arity* is lost.
 
-### Why `C` must hold no datatype
+### Why the pool must hold each stored datatype
 
 `argsWellKinded` is a disjunction of three cases. `C.knownTypes` can resolve a reference, or an
 *existing* datatype of `C` can resolve it, or the block can resolve it. The vocabulary of `genArgTy` is
-`baseTypes`, `tyCons`, `arrow` and `blockRefs`, and it holds no way to emit a reference to a datatype
-that `C` already stores. `VocabOk.noStoredDatatypes` excludes that middle case. It holds for
-`coreContext`, whose `datatypes` field is empty, and each Core program starts from that context. It does
-*not* hold in the middle of a run of the whole-program generator, and that is a true limit of this
-completeness result. -/
+`baseTypes`, `tyCons`, `arrow` and `blockRefs`, so it can emit a reference to a stored datatype only
+through `tyCons`. `VocabOk.storedDatatypes` says that the pool holds the name and the arity of each
+stored datatype. It holds for `coreContext`, whose `datatypes` field is empty, and it holds in the
+middle of a run of the whole-program generator, where the pool of datatypes is part of `tyCons`. -/
 
 /-- **`MutualADTWF.argsWellKinded`, as a predicate on one type.** Every type-constructor
     reference in `ty` is applied at the arity its referent declares: a `C.knownTypes` arity,
@@ -3287,37 +3286,43 @@ def BitvecWidthOnly : LMonoTy → Prop
       which has its own branch in `genArgTy`, and `bitvec`, whose argument is a width.
     * `arrow` says that `C` registers `arrow` at the arity 2, so `argsWellKinded` fixes an arrow at two
       arguments.
-    * `noStoredDatatypes` says that `C` stores no datatype, so the middle case of `argsWellKinded` is
-      empty. `genArgTy` cannot reference a stored datatype. -/
+    * `base` also accepts a name that the pool holds at arity 0, which is how a monomorphic stored
+      datatype appears.
+    * `storedDatatypes` says that the pool holds the name and the arity of every datatype that `C`
+      stores, so the middle case of `argsWellKinded` is an application of a pool constructor. -/
 structure VocabOk (C : LContext Core.CoreLParams) (baseTypes : List String)
     (tyCons : List KnownTyCon) : Prop where
-  base : ∀ k, C.knownTypes[k]? = some 0 → k ∈ baseTypes
+  base : ∀ k, C.knownTypes[k]? = some 0 → k ∈ baseTypes ∨ (k, 0) ∈ tyCons
   tyCon : ∀ k n, C.knownTypes[k]? = some n → n ≠ 0 → k ≠ "arrow" → k ≠ "bitvec" →
     (k, n) ∈ tyCons
   arrow : C.knownTypes["arrow"]? = some 2
-  noStoredDatatypes : C.datatypes.allDatatypes = []
+  storedDatatypes : ∀ d ∈ C.datatypes.allDatatypes, (d.name, d.typeArgs.length) ∈ tyCons
 
 /-- **The default vocabulary satisfies `VocabOk` in `coreContext`.** The fields `base` and `tyCon` hold
     by construction, because the two lists *are* `Core.KnownTypes` split by arity, and
     `mem_defaultBaseTypes_iff` and `mem_defaultTyCons_iff` read them back. Only the arity of `arrow`
     needs a concrete lookup, because `genArgTy` holds that name as a literal. -/
 theorem defaultVocabOk : VocabOk coreContext defaultBaseTypes defaultTyCons where
-  base := fun _ h => mem_defaultBaseTypes_iff.mpr h
+  base := fun _ h => Or.inl (mem_defaultBaseTypes_iff.mpr h)
   tyCon := fun k n h hn harrow hbv =>
     mem_defaultTyCons_iff.mpr ⟨mem_coreAppliedTyCons_iff.mpr ⟨h, hn, harrow⟩, hbv⟩
   arrow := by show Core.KnownTypes["arrow"]? = some 2; rw [Core.knownTypes_getElem?]; rfl
-  noStoredDatatypes := by simp [coreContext, TypeFactory.allDatatypes]
+  storedDatatypes := fun d hd => by simp [coreContext, TypeFactory.allDatatypes] at hd
 
 /-- The head of a non-block application is registered in `C.knownTypes` at its argument
-    count: `VocabOk.noStoredDatatypes` kills `argsWellKinded`'s stored-datatype disjunct and
-    `hself` kills its block disjunct. -/
+    count, or the pool holds it at that count: `VocabOk.storedDatatypes` turns the
+    stored-datatype disjunct of `argsWellKinded` into the pool, and `hself` kills its block
+    disjunct. -/
 theorem ArgsWellKinded.knownArity {C : LContext Core.CoreLParams} {block : MutualDatatype Unit}
     {baseTypes : List String} {tyCons : List KnownTyCon} {k : String} {args : List LMonoTy}
     (hv : VocabOk C baseTypes tyCons) (h : ArgsWellKinded C block (.tcons k args))
-    (hself : k ∉ block.map (·.name)) : C.knownTypes[k]? = some args.length := by
-  rcases h.head with hk | ⟨d', hd', hname, _⟩ | ⟨d', hd', hname, _⟩
-  · exact hk
-  · exact absurd hd' (by rw [hv.noStoredDatatypes]; simp)
+    (hself : k ∉ block.map (·.name)) :
+    C.knownTypes[k]? = some args.length ∨ (k, args.length) ∈ tyCons := by
+  rcases h.head with hk | ⟨d', hd', hname, hlen⟩ | ⟨d', hd', hname, _⟩
+  · exact Or.inl hk
+  · have hpool := hv.storedDatatypes d' hd'
+    rw [hname, hlen] at hpool
+    exact Or.inr hpool
   · exact absurd (hname ▸ List.mem_map.mpr ⟨d', hd', rfl⟩) hself
 
 /-- **The support of `genArgTy` grows with the size.** The generator can make a type at the
@@ -3452,12 +3457,18 @@ theorem genArgTy_complete_of_wf_partial {baseTypes : List String} {tyCons : List
       exact (genLeafTy_mem_iff _ _ _ _ _).mpr
         (Or.inr (Or.inr (Or.inr ⟨rfl, (d.name, d.typeArgs.map .ftvar),
           hcover d hd (.head _), rfl⟩)))
-    · -- Not a block name, therefore `argsWellKinded` resolves the head in `C.knownTypes`.
-      have hk : C.knownTypes[k]? = some args.length := hwk.knownArity hvocab hself
+    · -- Not a block name, therefore `argsWellKinded` resolves the head in `C.knownTypes` or in
+      -- the pool.
+      have hkp : C.knownTypes[k]? = some args.length ∨ (k, args.length) ∈ tyCons :=
+        hwk.knownArity hvocab hself
       unfold BitvecWidthOnly at hbv
       obtain ⟨hkbv, hbvargs⟩ := hbv
       by_cases harrow : k = "arrow"
       · subst harrow
+        have hk : C.knownTypes["arrow"]? = some args.length := by
+          rcases hkp with hk | hkc
+          · exact hk
+          · exact absurd rfl (hn.tyCon_ne_arrow _ hkc)
         have hlen : args.length = 2 := by
           rw [hvocab.arrow] at hk
           exact (by simpa using hk : (2 : Nat) = args.length).symm
@@ -3499,12 +3510,20 @@ theorem genArgTy_complete_of_wf_partial {baseTypes : List String} {tyCons : List
               genArgTy_mono _ h1 (by omega), genArgTy_mono _ h2 (by omega)⟩))⟩
       · by_cases hnil : args = []
         · subst hnil
-          refine ⟨0, (genArgTy_mem_iff _ _ _ _ _ _ _).mpr (Or.inl ?_)⟩
-          exact (genLeafTy_mem_iff _ _ _ _ _).mpr
-            (Or.inr (Or.inl ⟨k, hvocab.base k (by simpa using hk), rfl⟩))
-        · have hkc : (k, args.length) ∈ tyCons :=
-            hvocab.tyCon k args.length hk
-              (fun h0 => hnil (List.eq_nil_of_length_eq_zero h0)) harrow hkbv
+          have hleaf : k ∈ baseTypes ∨ (k, 0) ∈ tyCons := by
+            rcases hkp with hk | hkc
+            · exact hvocab.base k (by simpa using hk)
+            · exact Or.inr (by simpa using hkc)
+          rcases hleaf with hbase | hkc
+          · refine ⟨0, (genArgTy_mem_iff _ _ _ _ _ _ _).mpr (Or.inl ?_)⟩
+            exact (genLeafTy_mem_iff _ _ _ _ _).mpr (Or.inr (Or.inl ⟨k, hbase, rfl⟩))
+          · exact ⟨1, (genArgTy_mem_iff _ _ _ _ _ _ _).mpr
+              (Or.inr (Or.inr ⟨by omega, k, [], rfl, hkc, by simp⟩))⟩
+        · have hkc : (k, args.length) ∈ tyCons := by
+            rcases hkp with hk | hkc
+            · exact hvocab.tyCon k args.length hk
+                (fun h0 => hnil (List.eq_nil_of_length_eq_zero h0)) harrow hkbv
+            · exact hkc
           have hall : ∀ a ∈ args, ArgsWellKinded C block a := fun a ha => hwk.arg ha
           have hargs_abs : ∀ a ∈ args, BlockAbsent block a := by
             intro a ha
@@ -3685,9 +3704,8 @@ example (d : LDatatype Unit) (a : TyIdentifier) (hd_ne : d.name ≠ "Sequence") 
     * The generator makes each bitvector, because there is no limit on a width.
     * The field `argVarsScoped` excludes a type with a free variable that no binder declares.
 
-    One further gap is *not* about the type. `argsWellKinded` also admits a reference to a datatype that
-    `C` already stores, and the generator cannot emit such a reference. `VocabOk.noStoredDatatypes` states
-    that condition, and it holds for `coreContext`. -/
+    A reference to a datatype that `C` already stores is not a gap, provided the pool holds that
+    datatype. `VocabOk.storedDatatypes` states that condition, and it holds for `coreContext`. -/
 theorem not_complete_without_bitvecWidthOnly (d : LDatatype Unit)
     (a : TyIdentifier) (hd_ne : d.name ≠ "bitvec") (blockRefs : List BlockRef)
     (hbr : ∀ br ∈ blockRefs, br.1 = d.name) (rca : Bool) (size : Nat) :
@@ -3980,6 +3998,24 @@ theorem ctorsNames_perm {cs cs' : List (LConstr Unit)} (h : cs.Perm cs') :
     (ctorsNames cs).Perm (ctorsNames cs') :=
   List.Perm.flatMap_right ctorNames h
 
+/-- The names of the constructors of a list, in order. -/
+def constrNameList (cs : List (LConstr Unit)) : List String :=
+  cs.map (·.name.name)
+
+/-- The field names of all constructors of a list, in order. -/
+def fieldNameList (cs : List (LConstr Unit)) : List String :=
+  cs.flatMap (fun c => c.args.map (·.1.name))
+
+/-- A permutation of the constructors gives a permutation of their constructor names. -/
+theorem constrNameList_perm {cs cs' : List (LConstr Unit)} (h : cs.Perm cs') :
+    (constrNameList cs).Perm (constrNameList cs') :=
+  List.Perm.map _ h
+
+/-- A permutation of the constructors gives a permutation of their field names. -/
+theorem fieldNameList_perm {cs cs' : List (LConstr Unit)} (h : cs.Perm cs') :
+    (fieldNameList cs).Perm (fieldNameList cs') :=
+  List.Perm.flatMap_right _ h
+
 /-- **Completeness of `genConstrArgs`.** The generator can make a target argument list `args`,
     with the list of reserved names that holds its field names, under three conditions. The
     length of `args` is not more than `maxArgs`. Its field names are identifiers that the
@@ -4047,121 +4083,102 @@ theorem ctor_reassemble {c : LConstr Unit} (h : hasDefaultTesterName c) :
       exact h.symm
 
 /-- **Completeness of `genConstrs`.** The generator can make a target list of constructors `cs`
-    at the count `cs.length`, with all of them at the same flag `rca`. The output list of
-    reserved names then agrees, *as a set*, with the names that `cs` adds together with the
-    input list `reserved`.
+    at the count `cs.length`, with all of them at the same flag `rca`. The two output lists of
+    reserved names then agree, *as sets*, with the constructor names of `cs` together with
+    `cres`, and with the field names of `cs` together with `fres`.
 
-    This theorem has five hypotheses:
+    This theorem has these hypotheses:
 
     * each constructor obeys `hasDefaultTesterName`;
     * the number of arguments of each constructor is not more than `maxArgs`;
     * the generator can reach each name that the constructors add;
-    * those names are different in pairs, which is `Nodup` for `ctorsNames cs`, and they are
-      absent from `reserved`;
+    * the constructor names are different in pairs and absent from `cres`;
+    * the field names of all constructors are different in pairs and absent from `fres`;
     * the generator can make each argument type at the size `maxSize`.
 
-    The proof is an induction on `cs`, and it threads the list of reserved names as a set. -/
+    A field name can equal a constructor name, because the generator draws the two kinds of
+    name against separate lists. The proof is an induction on `cs`, and it threads the lists of
+    reserved names as sets. -/
 theorem genConstrs_complete {baseTypes : List String} {tyCons : List KnownTyCon}
     {blockRefs : List BlockRef} {tyParams : List TyIdentifier}
     {rca : Bool} {maxArgs maxSize : Nat} :
-    ∀ (cs : List (LConstr Unit)) (reserved : List String),
+    ∀ (cs : List (LConstr Unit)) (cres fres : List String),
       (∀ c ∈ cs, hasDefaultTesterName c) →
       (∀ c ∈ cs, c.args.length ≤ maxArgs) →
       (∀ nm ∈ ctorsNames cs, nm ∈ SPMF.support (genIdentName (G := SPMF))) →
-      (ctorsNames cs).Nodup →
-      (∀ nm ∈ ctorsNames cs, nm ∉ reserved) →
+      (constrNameList cs).Nodup →
+      (fieldNameList cs).Nodup →
+      (∀ nm ∈ constrNameList cs, nm ∉ cres) →
+      (∀ nm ∈ fieldNameList cs, nm ∉ fres) →
       (∀ c ∈ cs, ∀ arg ∈ c.args, arg.2 ∈ SPMF.support
         (genArgTy (G := SPMF) baseTypes tyCons blockRefs tyParams rca maxSize)) →
-      ∃ reserved', SameReserved reserved' (ctorsNames cs ++ reserved) ∧
-        (cs, reserved') ∈ SPMF.support (genConstrs (G := SPMF) baseTypes tyCons
-          blockRefs tyParams rca maxArgs maxSize cs.length reserved) := by
+      ∃ cres' fres', SameReserved cres' (constrNameList cs ++ cres) ∧
+        SameReserved fres' (fieldNameList cs ++ fres) ∧
+        (cs, cres', fres') ∈ SPMF.support (genConstrs (G := SPMF) baseTypes tyCons
+          blockRefs tyParams rca maxArgs maxSize cs.length cres fres) := by
   intro cs
   induction cs with
   | nil =>
-    intro reserved _ _ _ _ _ _
-    exact ⟨reserved, fun x => by simp [ctorsNames], by
+    intro cres fres _ _ _ _ _ _ _ _
+    exact ⟨cres, fres, fun x => by simp [constrNameList], fun x => by simp [fieldNameList], by
       simp only [List.length_nil, genConstrs, mem_support_pure_iff]⟩
   | cons c cs ih =>
-    intro reserved hnf hargslen hident hnodup hfresh htys
-    -- Divide the names that the constructors add. The names of `c` come first, and the names
-    -- of the other constructors come after them.
+    intro cres fres hnf hargslen hident hcnodup hfnodup hcfresh hffresh htys
     have hcnames : ctorsNames (c :: cs) = ctorNames c ++ ctorsNames cs := by
       simp [ctorsNames, ctorNames]
-    rw [hcnames] at hnodup hident hfresh
-    rw [List.nodup_append] at hnodup
-    obtain ⟨hcnodup, hcsnodup, hdisj⟩ := hnodup
-    -- Here `ctorNames c` is `c.name.name` and then the field names.
-    have hcnodup' := hcnodup
-    simp only [ctorNames, List.nodup_cons] at hcnodup'
-    obtain ⟨hcname_notfield, hfieldnodup⟩ := hcnodup'
-    -- Two facts about membership in `ctorNames c`.
-    have hcname_in : c.name.name ∈ ctorNames c := List.mem_cons_self
+    have hcn : constrNameList (c :: cs) = c.name.name :: constrNameList cs := by
+      simp [constrNameList]
+    have hfn : fieldNameList (c :: cs) = c.args.map (·.1.name) ++ fieldNameList cs := by
+      simp [fieldNameList]
+    rw [hcnames] at hident
+    rw [hcn] at hcnodup hcfresh
+    rw [hfn] at hfnodup hffresh
+    rw [List.nodup_cons] at hcnodup
+    rw [List.nodup_append] at hfnodup
+    obtain ⟨hcname_notin, hcsnodup⟩ := hcnodup
+    obtain ⟨hcfnodup, hfsnodup, hfdisj⟩ := hfnodup
     have hfield_in : ∀ arg ∈ c.args, arg.1.name ∈ ctorNames c :=
       fun arg harg => List.mem_cons_of_mem _ (List.mem_map.mpr ⟨arg, harg, rfl⟩)
     -- The name of `c`.
-    have hcname_fresh : c.name.name ∉ reserved :=
-      hfresh c.name.name (List.mem_append_left _ hcname_in)
+    have hcname_fresh : c.name.name ∉ cres :=
+      hcfresh c.name.name List.mem_cons_self
     have hcname_ident : c.name.name ∈ SPMF.support (genIdentName (G := SPMF)) :=
-      hident c.name.name (List.mem_append_left _ hcname_in)
-    -- The field names are absent from `c.name.name :: reserved`, and the generator can reach
-    -- them.
-    have hfieldfresh : ∀ arg ∈ c.args, arg.1.name ∉ (c.name.name :: reserved) := by
-      intro arg harg
-      simp only [List.mem_cons, not_or]
-      refine ⟨fun heq => hcname_notfield (heq ▸ List.mem_map.mpr ⟨arg, harg, rfl⟩), ?_⟩
-      exact hfresh arg.1.name (List.mem_append_left _ (hfield_in arg harg))
+      hident c.name.name (List.mem_append_left _ List.mem_cons_self)
     have hfieldident : ∀ arg ∈ c.args, arg.1.name ∈ SPMF.support (genIdentName (G := SPMF)) :=
       fun arg harg => hident arg.1.name (List.mem_append_left _ (hfield_in arg harg))
-    -- Reach the argument list of `c`. The proof adds `c.name.name` to the list of reserved
-    -- names, and then the field names.
-    have hargs := genConstrArgs_complete (reserved := c.name.name :: reserved)
-      (hargslen c (by simp)) hfieldnodup hfieldident hfieldfresh
+    -- Reach the argument list of `c`, against the list of reserved field names.
+    have hargs := genConstrArgs_complete (reserved := fres)
+      (hargslen c (by simp)) hcfnodup hfieldident
+      (fun arg harg => hffresh arg.1.name
+        (List.mem_append_left _ (List.mem_map.mpr ⟨arg, harg, rfl⟩)))
       (fun arg harg => htys c (by simp) arg harg)
-    -- The list of reserved names after the arguments of `c`, as a set.
-    let res₁ := c.args.map (·.1.name) ++ c.name.name :: reserved
-    -- The names of the other constructors are absent from `res₁`.
-    have hcsfresh : ∀ nm ∈ ctorsNames cs, nm ∉ res₁ := by
-      intro nm hnm
-      show nm ∉ c.args.map (·.1.name) ++ c.name.name :: reserved
-      simp only [List.mem_append, List.mem_cons, not_or]
-      refine ⟨?_, ?_, hfresh nm (List.mem_append_right _ hnm)⟩
-      · -- `nm` is not a field name of `c`, because `ctorNames c` and `ctorsNames cs` share no
-        -- name.
-        intro hmem
-        obtain ⟨arg, harg, hnmeq⟩ := List.mem_map.mp hmem
-        exact hdisj (a := nm) (hnmeq ▸ hfield_in arg harg) nm hnm rfl
-      · -- Also `nm ≠ c.name.name`, for the same reason.
-        intro heq
-        exact hdisj (a := nm) (heq ▸ hcname_in) nm hnm rfl
-    obtain ⟨reserved', hsame', hrest⟩ := ih res₁
+    obtain ⟨cres', fres', hsc, hsf, hrest⟩ := ih (c.name.name :: cres)
+      (c.args.map (·.1.name) ++ fres)
       (fun c' hc' => hnf c' (by simp [hc']))
       (fun c' hc' => hargslen c' (by simp [hc']))
       (fun nm hnm => hident nm (List.mem_append_right _ hnm))
-      hcsnodup hcsfresh
+      hcsnodup hfsnodup
+      (fun nm hnm => by
+        simp only [List.mem_cons, not_or]
+        exact ⟨fun heq => hcname_notin (heq ▸ hnm), hcfresh nm (List.mem_cons_of_mem _ hnm)⟩)
+      (fun nm hnm => by
+        simp only [List.mem_append, not_or]
+        exact ⟨fun hmem => hfdisj nm hmem nm hnm rfl,
+          hffresh nm (List.mem_append_right _ hnm)⟩)
       (fun c' hc' arg harg => htys c' (by simp [hc']) arg harg)
-    -- Build the result. The head constructor comes first, and the tail comes after it.
-    refine ⟨reserved', ?_, ?_⟩
-    · -- The output list as a set. It agrees with the union of `ctorsNames cs` and `res₁`, and
-      -- that union agrees with the union of `ctorsNames (c :: cs)` and `reserved`.
-      intro x
-      rw [hsame' x, hcnames]
-      show (x ∈ ctorsNames cs ++ (c.args.map (·.1.name) ++ c.name.name :: reserved)) ↔ _
-      simp only [List.mem_append, ctorNames, List.mem_cons]
-      constructor
-      · rintro (h | h | h | h)
-        · exact Or.inl (Or.inr h)
-        · exact Or.inl (Or.inl (Or.inr h))
-        · exact Or.inl (Or.inl (Or.inl h))
-        · exact Or.inr h
-      · rintro (((h | h) | h) | h)
-        · exact Or.inr (Or.inr (Or.inl h))
-        · exact Or.inr (Or.inl h)
-        · exact Or.inl h
-        · exact Or.inr (Or.inr (Or.inr h))
+    refine ⟨cres', fres', ?_, ?_, ?_⟩
+    · intro x
+      rw [hsc x, hcn]
+      simp only [List.mem_append, List.mem_cons]
+      tauto
+    · intro x
+      rw [hsf x, hfn]
+      simp only [List.mem_append]
+      tauto
     · -- The step `n+1` of the generator, which rebuilds `c :: cs`.
       simp only [List.length_cons, genConstrs, mem_support_bind_iff, mem_support_pure_iff]
-      refine ⟨c.name.name, genFreshName_complete reserved c.name.name hcname_ident hcname_fresh,
-        (c.args, res₁), hargs, (cs, reserved'), hrest, ?_⟩
+      refine ⟨c.name.name, genFreshName_complete cres c.name.name hcname_ident hcname_fresh,
+        (c.args, c.args.map (·.1.name) ++ fres), hargs, (cs, cres', fres'), hrest, ?_⟩
       -- The head constructor of the result is `c`, because `c` has the default name for its
       -- tester.
       rw [Prod.mk.injEq]
@@ -4178,8 +4195,11 @@ theorem genConstrs_complete {baseTypes : List String} {tyCons : List KnownTyCon}
     * each constructor obeys `hasDefaultTesterName`, and its number of arguments is not more
       than `maxArgs`;
     * the names that the constructors add, which are `ctorsNames (c₀ :: restCs)`, are
-      identifiers that the generator can reach, they are different in pairs, and they are absent
-      from `params ++ reserved`;
+      identifiers that the generator can reach;
+    * the constructor names are different in pairs and absent from `reserved`;
+    * the field names of all constructors are different in pairs and absent from `reserved`.
+      A field name can equal a constructor name or a type parameter, because those names do
+      not clash in Strata;
     * the generator can make each argument type of `c₀` from the set `inhabRefs`, at the flag
       `true`. This fact makes the datatype inhabited through the block datatypes of a lower rank.
     * the generator can make each argument type of the other constructors from the full set
@@ -4202,8 +4222,10 @@ theorem genConstructors_complete {baseTypes : List String} {tyCons : List KnownT
     (hnf : ∀ c ∈ c₀ :: restCs, hasDefaultTesterName c)
     (hargslen : ∀ c ∈ c₀ :: restCs, c.args.length ≤ maxArgs)
     (hident : ∀ nm' ∈ ctorsNames (c₀ :: restCs), nm' ∈ SPMF.support (genIdentName (G := SPMF)))
-    (hnodup : (ctorsNames (c₀ :: restCs)).Nodup)
-    (hfresh : ∀ nm' ∈ ctorsNames (c₀ :: restCs), nm' ∉ params ++ reserved)
+    (hcnodup : (constrNameList (c₀ :: restCs)).Nodup)
+    (hfnodup : (fieldNameList (c₀ :: restCs)).Nodup)
+    (hcfresh : ∀ nm' ∈ constrNameList (c₀ :: restCs), nm' ∉ reserved)
+    (hffresh : ∀ nm' ∈ fieldNameList (c₀ :: restCs), nm' ∉ reserved)
     (hreclen : restCs.length ≤ maxRecConstrs)
     (hwit : ∀ arg ∈ c₀.args, arg.2 ∈ SPMF.support
       (genArgTy (G := SPMF) baseTypes tyCons inhabRefs params true maxSize))
@@ -4211,65 +4233,62 @@ theorem genConstructors_complete {baseTypes : List String} {tyCons : List KnownT
       (genArgTy (G := SPMF) baseTypes tyCons (visibleRefs allHeaders params) params true maxSize)) :
     d ∈ SPMF.support (genConstructors (G := SPMF) baseTypes tyCons allHeaders
       inhabRefs nm params maxExtraBaseConstrs maxRecConstrs maxArgs maxSize reserved) := by
-  -- Divide the names that the constructors add. The names of `c₀` come first, and the names of
-  -- the other constructors come after them.
   have hcnames : ctorsNames (c₀ :: restCs) = ctorNames c₀ ++ ctorsNames restCs := by
     simp [ctorsNames, ctorNames]
-  rw [hcnames] at hident hnodup hfresh
-  rw [List.nodup_append] at hnodup
-  obtain ⟨hc₀nodup, hrestnodup, hdisj⟩ := hnodup
-  -- Here `ctorNames c₀` is `c₀.name.name` and then the field names.
-  have hc₀nodup' := hc₀nodup
-  simp only [ctorNames, List.nodup_cons] at hc₀nodup'
-  obtain ⟨hc₀name_notfield, hfieldnodup⟩ := hc₀nodup'
-  have hc₀name_in : c₀.name.name ∈ ctorNames c₀ := List.mem_cons_self
+  have hcn : constrNameList (c₀ :: restCs) = c₀.name.name :: constrNameList restCs := by
+    simp [constrNameList]
+  have hfn : fieldNameList (c₀ :: restCs) = c₀.args.map (·.1.name) ++ fieldNameList restCs := by
+    simp [fieldNameList]
+  rw [hcnames] at hident
+  rw [hcn] at hcnodup hcfresh
+  rw [hfn] at hfnodup hffresh
+  rw [List.nodup_cons] at hcnodup
+  rw [List.nodup_append] at hfnodup
+  obtain ⟨hc₀name_notin, hrestcnodup⟩ := hcnodup
+  obtain ⟨hfieldnodup, hrestfnodup, hfdisj⟩ := hfnodup
   have hfield_in : ∀ arg ∈ c₀.args, arg.1.name ∈ ctorNames c₀ :=
     fun arg harg => List.mem_cons_of_mem _ (List.mem_map.mpr ⟨arg, harg, rfl⟩)
-  -- The name of `c₀` and its field names, against `params ++ reserved`.
-  have hc₀name_fresh : c₀.name.name ∉ params ++ reserved :=
-    hfresh c₀.name.name (List.mem_append_left _ hc₀name_in)
+  have hc₀name_fresh : c₀.name.name ∉ reserved := hcfresh c₀.name.name List.mem_cons_self
   have hc₀name_ident : c₀.name.name ∈ SPMF.support (genIdentName (G := SPMF)) :=
-    hident c₀.name.name (List.mem_append_left _ hc₀name_in)
-  have hfieldfresh : ∀ arg ∈ c₀.args, arg.1.name ∉ (c₀.name.name :: (params ++ reserved)) := by
-    intro arg harg
-    simp only [List.mem_cons, not_or]
-    exact ⟨fun heq => hc₀name_notfield (heq ▸ List.mem_map.mpr ⟨arg, harg, rfl⟩),
-      hfresh arg.1.name (List.mem_append_left _ (hfield_in arg harg))⟩
+    hident c₀.name.name (List.mem_append_left _ List.mem_cons_self)
+  have hfieldfresh : ∀ arg ∈ c₀.args, arg.1.name ∉ reserved :=
+    fun arg harg => hffresh arg.1.name
+      (List.mem_append_left _ (List.mem_map.mpr ⟨arg, harg, rfl⟩))
   have hfieldident : ∀ arg ∈ c₀.args, arg.1.name ∈ SPMF.support (genIdentName (G := SPMF)) :=
     fun arg harg => hident arg.1.name (List.mem_append_left _ (hfield_in arg harg))
-  -- Unfold `genConstructors`. A `let` binds `blockRefs` and `reserved`.
+  -- Unfold `genConstructors`. A `let` binds `blockRefs`.
   simp only [genConstructors, mem_support_bind_iff, mem_support_pure_iff]
   -- The name of the inhabited constructor.
   refine ⟨c₀.name.name,
-    genFreshName_complete (params ++ reserved) c₀.name.name hc₀name_ident hc₀name_fresh, ?_⟩
+    genFreshName_complete reserved c₀.name.name hc₀name_ident hc₀name_fresh, ?_⟩
   -- The arguments of the inhabited constructor, from `inhabRefs`, at the flag `true`.
-  refine ⟨(c₀.args, c₀.args.map (·.1.name) ++ c₀.name.name :: (params ++ reserved)),
+  refine ⟨(c₀.args, c₀.args.map (·.1.name) ++ reserved),
     genConstrArgs_complete (hargslen c₀ (by simp)) hfieldnodup hfieldident hfieldfresh hwit, ?_⟩
   -- Here `numExtraBase := 0`, therefore the generator makes no constructor at the flag
   -- `false`.
   refine ⟨0, mem_support_chooseNat_iff.mpr ⟨Nat.zero_le _, Nat.zero_le _⟩, ?_⟩
-  let res₁ := c₀.args.map (·.1.name) ++ c₀.name.name :: (params ++ reserved)
-  refine ⟨([], res₁), mem_support_pure_iff.mpr rfl, ?_⟩
+  refine ⟨([], c₀.name.name :: reserved, c₀.args.map (·.1.name) ++ reserved),
+    mem_support_pure_iff.mpr rfl, ?_⟩
   -- Here `numRec := restCs.length`. The generator makes the other constructors from the full
   -- set.
   refine ⟨restCs.length, mem_support_chooseNat_iff.mpr ⟨Nat.zero_le _, hreclen⟩, ?_⟩
-  -- The names of `restCs` are absent from `res₁`. They share no name with `c₀`, and they are
-  -- fresh against the other part of that list.
-  have hrestfresh : ∀ nm' ∈ ctorsNames restCs, nm' ∉ res₁ := by
+  -- The names of `restCs` are absent from the two lists. They share no constructor name with
+  -- `c₀` and no field name with `c₀`, and they are fresh against `reserved`.
+  have hrestcfresh : ∀ nm' ∈ constrNameList restCs, nm' ∉ c₀.name.name :: reserved := by
     intro nm' hnm'
-    show nm' ∉ c₀.args.map (·.1.name) ++ c₀.name.name :: (params ++ reserved)
-    rw [List.mem_append, List.mem_cons]
-    rintro (hmem | heq | hpr)
-    · obtain ⟨arg, harg, hnmeq⟩ := List.mem_map.mp hmem
-      exact hdisj (a := nm') (hnmeq ▸ hfield_in arg harg) nm' hnm' rfl
-    · exact hdisj (a := nm') (heq ▸ hc₀name_in) nm' hnm' rfl
-    · exact hfresh nm' (List.mem_append_right _ hnm') hpr
-  obtain ⟨reserved', _, hrec⟩ := genConstrs_complete restCs res₁
+    simp only [List.mem_cons, not_or]
+    exact ⟨fun heq => hc₀name_notin (heq ▸ hnm'), hcfresh nm' (List.mem_cons_of_mem _ hnm')⟩
+  have hrestffresh : ∀ nm' ∈ fieldNameList restCs, nm' ∉ c₀.args.map (·.1.name) ++ reserved := by
+    intro nm' hnm'
+    simp only [List.mem_append, not_or]
+    exact ⟨fun hmem => hfdisj nm' hmem nm' hnm' rfl, hffresh nm' (List.mem_append_right _ hnm')⟩
+  obtain ⟨cres', fres', _, _, hrec⟩ := genConstrs_complete restCs (c₀.name.name :: reserved)
+    (c₀.args.map (·.1.name) ++ reserved)
     (fun c hc => hnf c (by simp [hc])) (fun c hc => hargslen c (by simp [hc]))
     (fun nm' hnm' => hident nm' (List.mem_append_right _ hnm'))
-    hrestnodup hrestfresh
+    hrestcnodup hrestfnodup hrestcfresh hrestffresh
     (fun c hc arg harg => hrest c hc arg harg)
-  refine ⟨(restCs, reserved'), hrec, ?_⟩
+  refine ⟨(restCs, cres', fres'), hrec, ?_⟩
   -- Put the ordered list `c₀ :: ([] ++ restCs)` into the order of `d.constrs`.
   refine ⟨⟨d.constrs, ?_⟩, ?_, ?_⟩
   · -- The ordered list is a permutation of `d.constrs`, and its head is `c₀`.
@@ -4334,8 +4353,10 @@ theorem genConstructorsForAllTypes_complete {baseTypes : List String} {tyCons : 
           (∀ c ∈ witness :: rest, c.args.length ≤ maxArgs) ∧
           (∀ nm' ∈ ctorsNames (witness :: rest),
             nm' ∈ SPMF.support (genIdentName (G := SPMF))) ∧
-          (ctorsNames (witness :: rest)).Nodup ∧
-          (∀ nm' ∈ ctorsNames (witness :: rest), nm' ∉ (blockTodo[i]'hi).typeArgs ++ reserved) ∧
+          (constrNameList (witness :: rest)).Nodup ∧
+          (fieldNameList (witness :: rest)).Nodup ∧
+          (∀ nm' ∈ constrNameList (witness :: rest), nm' ∉ reserved) ∧
+          (∀ nm' ∈ fieldNameList (witness :: rest), nm' ∉ reserved) ∧
           rest.length ≤ maxRecConstrs ∧
           (∀ arg ∈ witness.args, arg.2 ∈ SPMF.support
             (genArgTy (G := SPMF) baseTypes tyCons
@@ -4368,7 +4389,8 @@ theorem genConstructorsForAllTypes_complete {baseTypes : List String} {tyCons : 
       -- Rewrite the sets and the parameters of the hypothesis into the `hr.1.params` of the
       -- generator.
       rw [← hparams0] at hbody0
-      obtain ⟨c₀, restCs, hperm, hnf, hargslen, hident, hnodup, hfresh, hreclen, hwit, hrest⟩ := hbody0
+      obtain ⟨c₀, restCs, hperm, hnf, hargslen, hident, hcnodup, hfnodup, hcfresh, hffresh,
+          hreclen, hwit, hrest⟩ := hbody0
       refine ⟨d, ?_, blockTl, ?_, rfl⟩
       · -- `genConstructors_complete` reaches `d`. It makes the inhabited constructor from the
         -- set for a lower rank, which is
@@ -4376,7 +4398,7 @@ theorem genConstructorsForAllTypes_complete {baseTypes : List String} {tyCons : 
         -- constructors from the full set. `hname0` and `hparams0` fix the name and the
         -- parameters.
         exact genConstructors_complete hname0.symm hparams0.symm hperm hnf hargslen hident
-          hnodup hfresh hreclen hwit hrest
+          hcnodup hfnodup hcfresh hffresh hreclen hwit hrest
       -- Recurse on the tail. The ranks come from `rankedHeaders`, and they do not change.
       refine ih blockTl (by simpa using hlen) ?_ ?_
       · intro i hi hi'
@@ -4545,10 +4567,12 @@ theorem genMutuallyRecursiveDatatypes_complete {baseTypes : List String}
         (∀ c ∈ witness :: rest, c.args.length ≤ maxArgs) ∧
         (∀ nm' ∈ ctorsNames (witness :: rest),
           nm' ∈ SPMF.support (genIdentName (G := SPMF))) ∧
-        (ctorsNames (witness :: rest)).Nodup ∧
-        (∀ nm' ∈ ctorsNames (witness :: rest),
-          nm' ∉ (block[i]'hi).typeArgs ++
-            (block.map (·.name) ++ initialReserved baseTypes tyCons extraReserved)) ∧
+        (constrNameList (witness :: rest)).Nodup ∧
+        (fieldNameList (witness :: rest)).Nodup ∧
+        (∀ nm' ∈ constrNameList (witness :: rest),
+          nm' ∉ block.map (·.name) ++ initialReserved baseTypes tyCons extraReserved) ∧
+        (∀ nm' ∈ fieldNameList (witness :: rest),
+          nm' ∉ block.map (·.name) ++ initialReserved baseTypes tyCons extraReserved) ∧
         rest.length ≤ maxRecConstrs ∧
         (∀ arg ∈ witness.args, arg.2 ∈ SPMF.support
           (genArgTy (G := SPMF) baseTypes tyCons
@@ -4654,49 +4678,60 @@ The caller still gives the other limits of the generator, which are `maxExtraDat
 each of those dimensions. Only the size of one type has no limit at the start. -/
 
 open Core Core.TypeSpec in
-/-- **Completeness for a full block, from `MutualADTWF`, with no order.** Take a block that is
-    `MutualADTWF` in a context, and that does not define again a datatype of that context, which
-    is `hnew`. Each of its constructors obeys `hasDefaultTesterName`, and the block is under the
-    limits on the datatypes, the parameters and the constructors. Its names and its parameters
-    are identifiers that the generator can reach, and they are fresh against `initialReserved`.
-    `Lambda.isAllowedName` accepts its parameters.
+/-- **Completeness for a full block, from `MutualADTWF`, with no order, in a uniform form.** Take a
+    block that is `MutualADTWF` in a context, and that does not define again a datatype of that
+    context, which is `hnew`. Each of its constructors obeys `hasDefaultTesterName`. Its names and
+    its parameters are identifiers that the generator can reach, and they are fresh against
+    `initialReserved`. `Lambda.isAllowedName` accepts its parameters. Its constructor names are
+    different in pairs, and so are its field names, in each datatype.
 
-    Then `genMutuallyRecursiveDatatypes` can make that block at some size `maxSize`. This proof
-    **builds the rank itself**, through `rankExists`. The caller gives no order of the datatypes,
-    and it gives no set of names for one position. The one input about inhabitance is
+    Then there is one size `N0` such that `genMutuallyRecursiveDatatypes` can make that block with
+    each `maxSize` that is not less than `N0`, and with each choice of the other limits that is
+    large enough for the block. Those limits are the number of datatypes, the number of
+    parameters, the number of arguments of a constructor and the number of recursive
+    constructors. The limit on the extra constructors that are not recursive is free. The size
+    `N0` does not depend on those limits.
+
+    This proof **builds the rank itself**, through `rankExists`. The caller gives no order of the
+    datatypes, and it gives no set of names for one position. The one input about inhabitance is
     `hwf.inhabited`.
 
     The size is an existential value, because a constructor argument type can be very large.
     Therefore no fixed `maxSize` reaches each block. `genArgTy_mono` makes the statement grow with
-    the size, therefore each size that is not less than the one in the result also works. -/
-theorem genMutuallyRecursiveDatatypes_complete_of_MutualADTWF {baseTypes : List String}
+    the size. -/
+theorem genMutuallyRecursiveDatatypes_complete_of_MutualADTWF_uniform {baseTypes : List String}
     {tyCons : List KnownTyCon} {C : LContext CoreLParams}
-    {maxExtraDatatypes maxTyParams maxExtraBaseConstrs maxRecConstrs maxArgs : Nat}
     {extraReserved : List String} {block : MutualDatatype Unit}
     (hn : NamesOk baseTypes tyCons (block.map (·.name)))
     (hwf : MutualADTWF C block)
     (hnew : ∀ d ∈ block, C.datatypes.getType d.name = none)
-    (hcount : block.length ≤ maxExtraDatatypes + 1)
     (hnamesIdent : ∀ d ∈ block, d.name ∈ SPMF.support (genIdentName (G := SPMF)))
     (hnamesFresh : ∀ d ∈ block, d.name ∉ initialReserved baseTypes tyCons extraReserved)
-    (hparamsLen : ∀ d ∈ block, d.typeArgs.length ≤ maxTyParams)
     (hparamsIdent : ∀ d ∈ block, ∀ p ∈ d.typeArgs, p ∈ SPMF.support (genIdentName (G := SPMF)))
     (hparamsFresh : ∀ d ∈ block, ∀ p ∈ d.typeArgs,
       p ∉ block.map (·.name) ++ initialReserved baseTypes tyCons extraReserved)
     (hparamsAllowed : ∀ d ∈ block, ∀ p ∈ d.typeArgs, Lambda.isAllowedName p = true)
     (hctors_nf : ∀ d ∈ block, ∀ c ∈ d.constrs, hasDefaultTesterName c)
-    (hctors_len : ∀ d ∈ block, ∀ c ∈ d.constrs, c.args.length ≤ maxArgs)
     (hnames_ident : ∀ d ∈ block, ∀ nm' ∈ ctorsNames d.constrs,
       nm' ∈ SPMF.support (genIdentName (G := SPMF)))
-    (hnames_nd : ∀ d ∈ block, (ctorsNames d.constrs).Nodup)
-    (hnames_fresh : ∀ d ∈ block, ∀ nm' ∈ ctorsNames d.constrs,
-      nm' ∉ d.typeArgs ++ (block.map (·.name) ++ initialReserved baseTypes tyCons extraReserved))
-    (hreclen : ∀ d ∈ block, d.constrs.length ≤ maxRecConstrs + 1)
+    (hctors_nd : ∀ d ∈ block, (constrNameList d.constrs).Nodup)
+    (hfields_nd : ∀ d ∈ block, (fieldNameList d.constrs).Nodup)
+    (hctors_fresh : ∀ d ∈ block, ∀ nm' ∈ constrNameList d.constrs,
+      nm' ∉ block.map (·.name) ++ initialReserved baseTypes tyCons extraReserved)
+    (hfields_fresh : ∀ d ∈ block, ∀ nm' ∈ fieldNameList d.constrs,
+      nm' ∉ block.map (·.name) ++ initialReserved baseTypes tyCons extraReserved)
     (hvocab : VocabOk C baseTypes tyCons)
     (hbv : ∀ d ∈ block, ∀ c ∈ d.constrs, ∀ arg ∈ c.args, BitvecWidthOnly arg.2) :
-    ∃ maxSize, block ∈ SPMF.support (genMutuallyRecursiveDatatypes (G := SPMF) baseTypes tyCons
-      maxExtraDatatypes maxTyParams maxExtraBaseConstrs maxRecConstrs maxArgs
-      maxSize extraReserved) := by
+    ∃ N0, ∀ (maxExtraDatatypes maxTyParams maxExtraBaseConstrs maxRecConstrs maxArgs
+        maxSize : Nat),
+      block.length ≤ maxExtraDatatypes + 1 →
+      (∀ d ∈ block, d.typeArgs.length ≤ maxTyParams) →
+      (∀ d ∈ block, ∀ c ∈ d.constrs, c.args.length ≤ maxArgs) →
+      (∀ d ∈ block, d.constrs.length ≤ maxRecConstrs + 1) →
+      N0 ≤ maxSize →
+      block ∈ SPMF.support (genMutuallyRecursiveDatatypes (G := SPMF) baseTypes tyCons
+        maxExtraDatatypes maxTyParams maxExtraBaseConstrs maxRecConstrs maxArgs
+        maxSize extraReserved) := by
   -- Short names, and the facts about the block names that `rankExists` needs.
   have hnodup : (block.map (·.name)).Nodup := hwf.namesNodup
   have harrowB : ∀ d ∈ block, d.name ≠ "arrow" :=
@@ -4851,20 +4886,25 @@ theorem genMutuallyRecursiveDatatypes_complete_of_MutualADTWF {baseTypes : List 
         obtain ⟨S, hSw, hSf⟩ := hthresh d hd cw hcw hcwl
         exact ⟨S, cw, hcw, hcwl, hSw, hSf⟩)
   -- Apply the completeness with the ranks as a parameter, at `maxSize := N`.
-  refine ⟨N, genMutuallyRecursiveDatatypes_complete hwf.nonempty hcount hnodup hnamesIdent
+  refine ⟨N, ?_⟩
+  intro maxExtraDatatypes maxTyParams maxExtraBaseConstrs maxRecConstrs maxArgs maxSize hcount
+    hparamsLen hctors_len hreclen hsize
+  refine genMutuallyRecursiveDatatypes_complete hwf.nonempty hcount hnodup hnamesIdent
     hnamesFresh hparamsLen hwf.typeArgsNodup hparamsIdent hparamsFresh hwf.typeArgsAgree
-    hparamsAllowed ranks hrankslen hranksle ?_⟩
+    hparamsAllowed ranks hrankslen hranksle ?_
   intro i hi hi'
   have hd : (block[i]'hi) ∈ block := List.getElem_mem hi
   obtain ⟨cw, hcw, _hcwl, hNwit, hNfull⟩ := hN (block[i]'hi) hd
   have hperm : (cw :: (block[i]'hi).constrs.erase cw).Perm (block[i]'hi).constrs :=
     (List.perm_cons_erase hcw).symm
-  refine ⟨cw, (block[i]'hi).constrs.erase cw, hperm, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_⟩
+  refine ⟨cw, (block[i]'hi).constrs.erase cw, hperm, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_⟩
   · intro c hc; exact hctors_nf _ hd c (hperm.mem_iff.mp hc)
   · intro c hc; exact hctors_len _ hd c (hperm.mem_iff.mp hc)
   · intro nm' hnm'; exact hnames_ident _ hd nm' ((ctorsNames_perm hperm).mem_iff.mp hnm')
-  · exact (ctorsNames_perm hperm).nodup_iff.mpr (hnames_nd _ hd)
-  · intro nm' hnm'; exact hnames_fresh _ hd nm' ((ctorsNames_perm hperm).mem_iff.mp hnm')
+  · exact (constrNameList_perm hperm).nodup_iff.mpr (hctors_nd _ hd)
+  · exact (fieldNameList_perm hperm).nodup_iff.mpr (hfields_nd _ hd)
+  · intro nm' hnm'; exact hctors_fresh _ hd nm' ((constrNameList_perm hperm).mem_iff.mp hnm')
+  · intro nm' hnm'; exact hfields_fresh _ hd nm' ((fieldNameList_perm hperm).mem_iff.mp hnm')
   · have hlen := hreclen _ hd
     have : ((block[i]'hi).constrs.erase cw).length = (block[i]'hi).constrs.length - 1 :=
       List.length_erase_of_mem hcw
@@ -4874,10 +4914,60 @@ theorem genMutuallyRecursiveDatatypes_complete_of_MutualADTWF {baseTypes : List 
     intro arg harg
     have hrankget : (ranks[i]'hi') = rank (block[i]'hi).name := hranks_get i hi hi'
     rw [hrankget]
-    exact hNwit arg harg
+    exact genArgTy_mono _ (hNwit arg harg) hsize
   · -- The arguments of the other constructors, from the full set, at the size `N`.
     intro c hc arg harg
-    exact hNfull c (hperm.mem_iff.mp (List.mem_cons_of_mem _ hc)) arg harg
+    exact genArgTy_mono _ (hNfull c (hperm.mem_iff.mp (List.mem_cons_of_mem _ hc)) arg harg) hsize
+
+open Core Core.TypeSpec in
+/-- **Completeness for a full block, from `MutualADTWF`, with no order.** Take a block that is
+    `MutualADTWF` in a context, and that does not define again a datatype of that context, which
+    is `hnew`. Each of its constructors obeys `hasDefaultTesterName`, and the block is under the
+    limits on the datatypes, the parameters and the constructors. Its names and its parameters
+    are identifiers that the generator can reach, and they are fresh against `initialReserved`.
+    `Lambda.isAllowedName` accepts its parameters.
+
+    Then `genMutuallyRecursiveDatatypes` can make that block at some size `maxSize`. This theorem
+    follows from the uniform form, which holds for each limit that is large enough.
+
+    The size is an existential value, because a constructor argument type can be very large.
+    Therefore no fixed `maxSize` reaches each block. -/
+theorem genMutuallyRecursiveDatatypes_complete_of_MutualADTWF {baseTypes : List String}
+    {tyCons : List KnownTyCon} {C : LContext CoreLParams}
+    {maxExtraDatatypes maxTyParams maxExtraBaseConstrs maxRecConstrs maxArgs : Nat}
+    {extraReserved : List String} {block : MutualDatatype Unit}
+    (hn : NamesOk baseTypes tyCons (block.map (·.name)))
+    (hwf : MutualADTWF C block)
+    (hnew : ∀ d ∈ block, C.datatypes.getType d.name = none)
+    (hcount : block.length ≤ maxExtraDatatypes + 1)
+    (hnamesIdent : ∀ d ∈ block, d.name ∈ SPMF.support (genIdentName (G := SPMF)))
+    (hnamesFresh : ∀ d ∈ block, d.name ∉ initialReserved baseTypes tyCons extraReserved)
+    (hparamsLen : ∀ d ∈ block, d.typeArgs.length ≤ maxTyParams)
+    (hparamsIdent : ∀ d ∈ block, ∀ p ∈ d.typeArgs, p ∈ SPMF.support (genIdentName (G := SPMF)))
+    (hparamsFresh : ∀ d ∈ block, ∀ p ∈ d.typeArgs,
+      p ∉ block.map (·.name) ++ initialReserved baseTypes tyCons extraReserved)
+    (hparamsAllowed : ∀ d ∈ block, ∀ p ∈ d.typeArgs, Lambda.isAllowedName p = true)
+    (hctors_nf : ∀ d ∈ block, ∀ c ∈ d.constrs, hasDefaultTesterName c)
+    (hctors_len : ∀ d ∈ block, ∀ c ∈ d.constrs, c.args.length ≤ maxArgs)
+    (hnames_ident : ∀ d ∈ block, ∀ nm' ∈ ctorsNames d.constrs,
+      nm' ∈ SPMF.support (genIdentName (G := SPMF)))
+    (hctors_nd : ∀ d ∈ block, (constrNameList d.constrs).Nodup)
+    (hfields_nd : ∀ d ∈ block, (fieldNameList d.constrs).Nodup)
+    (hctors_fresh : ∀ d ∈ block, ∀ nm' ∈ constrNameList d.constrs,
+      nm' ∉ block.map (·.name) ++ initialReserved baseTypes tyCons extraReserved)
+    (hfields_fresh : ∀ d ∈ block, ∀ nm' ∈ fieldNameList d.constrs,
+      nm' ∉ block.map (·.name) ++ initialReserved baseTypes tyCons extraReserved)
+    (hreclen : ∀ d ∈ block, d.constrs.length ≤ maxRecConstrs + 1)
+    (hvocab : VocabOk C baseTypes tyCons)
+    (hbv : ∀ d ∈ block, ∀ c ∈ d.constrs, ∀ arg ∈ c.args, BitvecWidthOnly arg.2) :
+    ∃ maxSize, block ∈ SPMF.support (genMutuallyRecursiveDatatypes (G := SPMF) baseTypes tyCons
+      maxExtraDatatypes maxTyParams maxExtraBaseConstrs maxRecConstrs maxArgs
+      maxSize extraReserved) := by
+  obtain ⟨N0, hN0⟩ := genMutuallyRecursiveDatatypes_complete_of_MutualADTWF_uniform hn hwf hnew
+    hnamesIdent hnamesFresh hparamsIdent hparamsFresh hparamsAllowed hctors_nf hnames_ident
+    hctors_nd hfields_nd hctors_fresh hfields_fresh hvocab hbv
+  exact ⟨N0, hN0 maxExtraDatatypes maxTyParams maxExtraBaseConstrs maxRecConstrs maxArgs N0
+    hcount hparamsLen hctors_len hreclen (Nat.le_refl _)⟩
 
 end Completeness
 

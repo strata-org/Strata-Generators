@@ -51,6 +51,26 @@ def Bounds.uniform (N : Nat) (fam : DerivedOpFamilies) : Bounds where
 
 -- ── Declaration-extension lemmas, at every large enough uniform bound ───────
 
+/-- A type that names no datatype of the pool is reached by `genNonRecursiveArgTy` at every large
+    enough size, in a context that stores datatypes. This is
+    `genNonRecursiveArgTy_complete_of_datatypePool` with the size made uniform by
+    `genArgTy_mono`. -/
+theorem genNonRecursiveArgTy_eventually_of_datatypePool {baseTypes : BaseTys}
+    {tyCons dtCons : TyCons} {C : LContext CoreLParams}
+    (htyCons : ∀ kc ∈ tyCons ++ dtCons, kc.1 ≠ "arrow")
+    (hvocab : DatatypeGen.VocabOk C baseTypes (tyCons ++ dtCons))
+    (tyParams : List TyIdentifier) (ty : LMonoTy)
+    (hfv : ∀ v ∈ LMonoTy.freeVars ty, v ∈ tyParams)
+    (hwk : DatatypeGen.ArgsWellKinded C [] ty)
+    (hbv : DatatypeGen.BitvecWidthOnly ty)
+    (hnodt : ∀ r ∈ getTypeRefs ty, ∀ kc ∈ dtCons, kc.1 ≠ r) :
+    Eventually fun d => ty ∈ SPMF.support
+      (genNonRecursiveArgTy (G := SPMF) baseTypes tyCons tyParams d) := by
+  obtain ⟨size, hsize⟩ := genNonRecursiveArgTy_complete_of_datatypePool htyCons hvocab tyParams ty
+    hfv hwk hbv hnodt
+  unfold genNonRecursiveArgTy at hsize ⊢
+  exact ⟨size, fun _ hn => DatatypeGen.genArgTy_mono _ hsize hn⟩
+
 section steps
 variable {fam : DerivedOpFamilies} {s : GenState}
 
@@ -94,7 +114,7 @@ theorem extendAxiom_eventually {nm : String} {e : PExpr}
     genDeclStep_complete_of_mem (.inr (.inr (.inl (genDeclAxiom_complete hnm hnmAllowed h))))
 
 theorem extendDistinct_eventually {nm : String} {τ : LMonoTy} {constNames : List String}
-    {C' : LContext CoreLParams} {constDecls : List Decl}
+    {s₁ : GenState}
     (hnm : nm ∈ SPMF.support (DatatypeGen.genFreshName (G := SPMF) s.reserved))
     (hnmAllowed : isAllowedName nm = true)
     (hτ : Eventually fun d => τ ∈ SPMF.support
@@ -104,14 +124,15 @@ theorem extendDistinct_eventually {nm : String} {τ : LMonoTy} {constNames : Lis
     (hconsts : constNames ∈ SPMF.support
       (DatatypeGen.genFreshNames (G := SPMF) (nm :: s.reserved) constNames.length))
     (hconstsAllowed : ∀ c ∈ constNames, isAllowedName c = true)
-    (hadd : addConstants s.C τ constNames = some (C', constDecls)) :
-    Eventually fun N => ((constDecls ++ [mkDistinctDecl nm (distinctElems τ constNames)]),
-        { s with C := C', reserved := constNames ++ nm :: s.reserved }) ∈
+    (hreg : s.registerFuncs (constNames.map (constantFunc · τ)) = some s₁) :
+    Eventually fun N => ((constNames.map (mkConstantDecl · τ) ++
+          [mkDistinctDecl nm (distinctElems τ constNames)]),
+        { s₁ with reserved := constNames ++ nm :: s.reserved }) ∈
       SPMF.support (genDeclStep (G := SPMF) s (Bounds.uniform N fam)) :=
   (hτ.and (le_eventually constNames.length)).mono fun _ ⟨h₁, h₂⟩ =>
     genDeclStep_complete_of_mem (.inr (.inr (.inr (.inl
       (genDeclDistinct_complete hnm hnmAllowed h₁ hτAllowed hlen2 (le_max_of_le_right h₂) hconsts
-        hconstsAllowed hadd)))))
+        hconstsAllowed hreg)))))
 
 theorem extendDatatype_eventually {block : MutualDatatype Unit} {C' : LContext CoreLParams}
     (hblock : Eventually fun N => block ∈ SPMF.support
