@@ -269,7 +269,7 @@ theorem ProcWellTyped.transport {P : Program} {C D : LContext CoreLParams} {ts :
   oldNamesFresh := hp.oldNamesFresh
   typeArgsNodup := hp.typeArgsNodup
   noUndeclaredVars := hp.noUndeclaredVars
-  declTyVarsBound := hp.declTyVarsBound
+  annotTyVarsBound := hp.annotTyVarsBound
   signatureWellKinded := fun ty hty => h.wellKindedTy (hp.signatureWellKinded ty hty)
   modRights := hp.modRights
   preconditionsTyped := fun c hc => ExprWellTyped.transport h (hp.preconditionsTyped c hc)
@@ -385,7 +385,7 @@ theorem DeclWellTyped.transport {P : Program} {C C' D : LContext CoreLParams} {t
   · exact ⟨D, h, .lemma _ _ _ _ (ExprWellTyped.transport h (by assumption)) (by assumption)
       (by assumption)⟩
   · obtain ⟨mty, hmty⟩ := ‹∃ mty, ∀ e ∈ _, ExprWellTyped C ts e mty›
-    exact ⟨D, h, .distinct _ _ _ _ _ (by assumption)
+    exact ⟨D, h, .distinct _ _ _ _ _
       ⟨mty, fun e he => ExprWellTyped.transport h (hmty e he)⟩ (by assumption)⟩
   · rename_i hproc
     exact ⟨D, h, .proc _ _ _ _ (ProcWellTyped.transport h hproc)⟩

@@ -50,6 +50,7 @@ def ppExpr (e : LExpr') (prec : Nat := 0) : String :=
   | .const _ (.bitvecConst _ b) => s!"#{b.toNat}"
   | .const _ (.mapConst ..) => "mapConst"
   | .const _ (.sequenceConst ..) => "sequenceConst"
+  | .const _ (.dataConst ..) => "dataConst"
   | .op _ o _ => s!"{o.name}"
   | .bvar _ i => s!"%{i}"
   | .fvar _ x ty => match ty with

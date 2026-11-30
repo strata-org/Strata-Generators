@@ -242,14 +242,13 @@ def distinctElems (τ : LMonoTy) (names : List String) : List PExpr :=
   names.map (fun c => (.op genLoc ⟨c, ()⟩ (some τ) : PExpr))
 
 /-- Draw the ingredients of a `distinct` declaration: a fresh declaration name, a
-    ground element type `τ`, and at least two fresh constant names, of which those the checker accepts as
-    user names (`isAllowedName`) are kept.
+    ground element type `τ`, and at most `max 2 maxVars` fresh constant names, of which those the
+    checker accepts as user names (`isAllowedName`) are kept.
 
     The generator draws each name of a constant against the name of the declaration and the reserved set.
     Therefore those names differ from each other *and* from the name of the declaration. Each of them becomes a
     declaration name of the program, so each of them must differ from each other name of the program.
-    `DeclHasType'.distinct` asks for at least two elements, and `genDeclDistinct` skips a draw whose kept names
-    are fewer.
+    `DeclHasType'.distinct` accepts any number of elements, so a group may have none or one.
 
     Turning these parts into declarations needs the ambient `LContext` (each
     constant is added with the checker's own `addFactoryFunctionWithError`), so it
@@ -258,7 +257,7 @@ def genDistinctAssertion [Gen G] (baseTypes : BaseTys) (tyCons : TyCons)
     (reserved : List String) (maxVars size : Nat) : G (String × LMonoTy × List String) := do
   let name ← genDeclName reserved
   let τ ← genNonRecursiveArgTy baseTypes tyCons [] size
-  let numVars ← chooseNat 2 (max 2 maxVars) (by omega)
+  let numVars ← chooseNat 0 (max 2 maxVars) (by omega)
   let constNames ← DatatypeGen.genFreshNames (name :: reserved) numVars
   pure (name, τ, constNames.filter isAllowedName)
 

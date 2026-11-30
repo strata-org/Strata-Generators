@@ -670,11 +670,6 @@ the constants of a `distinct` group together with the group. `StateAgrees` says 
 state after a list of steps matches the typing context after the declarations of those steps. Each
 step kind has a lemma that one more step is reachable and keeps the invariant. -/
 
-/-- The functions in scope after the declarations `ds`: those of the initial context, and those
-    that each declaration introduces. -/
-def declsScope (ds : List Decl) : String → Prop :=
-  ds.foldl (fun fns d => d.extendScope fns) (fun n => n ∈ programContext.functions)
-
 /-- The type aliases that the declarations `ds` give, the latest first, as the generator records
     them in its type scope. -/
 def aliasesOf (ds : List Decl) : List TypeAlias :=
@@ -705,8 +700,6 @@ structure StateAgrees (fam : DerivedOpFamilies) (done : List (List Decl))
     (C : LContext CoreLParams) (s : GenState) : Prop where
   /-- The context of the state is lookup-equivalent to the typing context. -/
   ctx : LookupEquiv s.C C
-  /-- The functions of the context are those in scope after the declarations. -/
-  fnScope : ∀ n, n ∈ C.functions ↔ declsScope done.flatten n
   /-- Every reserved name is initially reserved or declared. -/
   reserved : ∀ n ∈ s.reserved,
     n ∈ initState.reserved ∨ n ∈ (done.flatten.flatMap Decl.names).map (·.name)
@@ -756,9 +749,9 @@ def StepFrom (fam : DerivedOpFamilies) (done : List (List Decl)) (g : List Decl)
 
 /-- Everything a step lemma may use about the group `g` that follows the steps `done`: the state
     agrees with the typing context `C` before it, the declarations before and in the group are
-    well typed (the group takes `C` to `C'`), the names of the group are well formed with the
-    functions in scope before it, the group sits right after the earlier steps in the program, and
-    the typing, names and scope facts of the whole program. -/
+    well typed (the group takes `C` to `C'`), the names of the group are well formed, the group
+    sits right after the earlier steps in the program, and the typing, names and scope facts of
+    the whole program. -/
 structure StepSetup (P : Program) (done : List (List Decl)) (g : List Decl)
     (C C' : LContext CoreLParams) (s : GenState) : Prop where
   /-- The generator state agrees with the context `C` after the earlier steps. -/
@@ -767,8 +760,8 @@ structure StepSetup (P : Program) (done : List (List Decl)) (g : List Decl)
   preTyped : DeclsWellTyped P programContext [] done.flatten C
   /-- The group is well typed from `C`, and leaves the context `C'`. -/
   typed : DeclsWellTyped P C [] g C'
-  /-- The names of the group are well formed with the functions in scope before it. -/
-  names : DeclsNamesWF P (declsScope done.flatten) g
+  /-- The names of the group are well formed. -/
+  names : DeclsNamesWF P g
   /-- The program is the earlier steps, the group, and the rest, and the rest is well typed from
       the context after the group. -/
   afterTyped : ∃ rest C'', P.decls = done.flatten ++ g ++ rest ∧ DeclsWellTyped P C' [] rest C''
@@ -807,7 +800,6 @@ theorem stateAgrees_initial : StateAgrees allFamilies [] programContext initStat
   have hvo : VocabOk coreContext defaultBaseTypes defaultTyCons := defaultVocabOk
   refine
     { ctx := LookupEquiv.refl _
-      fnScope := ?_
       reserved := fun n hn => Or.inl hn
       aliases := rfl
       baseTypes := ?_
@@ -818,8 +810,6 @@ theorem stateAgrees_initial : StateAgrees allFamilies [] programContext initStat
       pctx := ?_
       derivedPctx := ?_
       procs := ?_ }
-  · intro n
-    simp only [declsScope, List.flatten_nil, List.foldl_nil]
   · intro n
     simp only [initState, List.flatten_nil, List.not_mem_nil, false_and, exists_false, or_false]
   · intro kc
@@ -1941,18 +1931,17 @@ theorem StepSetup.opsOver_ne_nil {P : Program} {done : List (List Decl)} {g : Li
     The state's operators are those of the functions in scope before the step. -/
 theorem StepSetup.genCtxAgrees_proc {P : Program} {done : List (List Decl)} {g : List Decl}
     {C C' : LContext CoreLParams} {s : GenState} (hs : StepSetup P done g C C' s)
-    {ts : TypeScopes} {sig : @LMonoTySignature Unit}
+    {ts : TypeScopes} {sig : @LMonoTySignature Unit} (tvars : List TyIdentifier)
     (hts : Strata.Util.HMaps.Equiv ts (procToTCtx sig).types) :
-    GenCtxAgrees C ts (sigFctx sig) s.octx s.derivedPctx (· ∈ derivedFuncNames P) := by
+    GenCtxAgrees C ts (sigFctx sig) (opsOver tvars s.octx) s.derivedPctx
+      (· ∈ derivedFuncNames P) := by
   obtain ⟨hfun, -⟩ := hs.funcsOk
   exact
     { fvars := sigFctx_of_scopes hts
-      monoOps := fun _ _ _ S hf hty => (hs.agrees.monoOps_of_origin hfun S hf hty).1
+      monoOps := fun _ _ _ S hf hty => hs.monoOps_over tvars S hf hty
       polyOps := fun _ _ _ _ hf hty hxs hoff => hs.derivedPctx_of_lookup hf hty hxs hoff
       polyClosed := hs.derivedPctx_closed
-      opsNonempty := by
-        obtain ⟨p, hp, -⟩ := hs.closedOp
-        exact List.ne_nil_of_mem hp }
+      opsNonempty := hs.opsOver_ne_nil _ }
 
 /-- The expressions of a function of the step read its formals, the monomorphic operators of the
     state over the function's type parameters and the derived polymorphic operators of the
@@ -1997,8 +1986,8 @@ theorem eventually_genLExpr_of_inScope {P : Program} {done : List (List Decl)} {
     (htype : LExpr.HasTypeA [] e τ) (hscopes : ScopesAnnotAgree C ts e)
     (he : ExprInScope P tv e) :
     Eventually fun N => e ∈ SPMF.support
-      (genLExpr (G := SPMF) (sigFctx sig) s.octx s.derivedPctx tv [] N τ) :=
-  eventually_genLExpr_of_scope (hs.genCtxAgrees_proc hts) htype hscopes he.1
+      (genLExpr (G := SPMF) (sigFctx sig) (opsOver tv s.octx) s.derivedPctx tv [] N τ) :=
+  eventually_genLExpr_of_scope (hs.genCtxAgrees_proc tv hts) htype hscopes he.1
     (exprAllSub_offered_of_derived hs.polyFuncsNamed.1 (fun _ hd => hd.elim id False.elim)
       he.2.2.1)
     (exprAllSub_mono (fun _ hs' o ho xs body hm => hs' o ho xs body (hs.derivedPctx_subset _ hm))
@@ -2331,7 +2320,8 @@ theorem exprReach_of_stmt {P : Program} {done : List (List Decl)} {C C' Cs : LCo
     (hfun : ∀ nm : String, Cs.functions[nm]? = C.functions[nm]?)
     (hΓ : Strata.Util.HMaps.Equiv ts (procToTCtx ctx).types) (hwt : ExprWellTyped Cs ts e τ)
     (he : ExprInScope P p.header.typeArgs e) :
-    StrataGenerators.Stmt.SpecComplete.ExprReach (octx := s.octx) (tvars := p.header.typeArgs)
+    StrataGenerators.Stmt.SpecComplete.ExprReach (octx := opsOver p.header.typeArgs s.octx)
+      (tvars := p.header.typeArgs)
       (pctx := s.derivedPctx) ctx τ e :=
   eventually_genLExpr_of_inScope hs hΓ hwt.1 (ScopesAnnotAgree.of_functions hfun hwt.2.2) he
 
@@ -2378,7 +2368,8 @@ theorem exprOkE_of_cmd {P : Program} {done : List (List Decl)} {C C' Cs : LConte
     (hsimple : ∀ x ty, Map.find? ctx x = some ty → SimpleTy p.header.typeArgs ty)
     (hexpr : ∀ e ∈ stmtValueExprs (.cmd (.cmd c)), ExprInScope P p.header.typeArgs e)
     (hinit : ∀ ty, stmtInitTy (.cmd (.cmd c)) = some ty → SimpleTy p.header.typeArgs ty) :
-    StrataGenerators.Stmt.SpecComplete.CmdExprOkE (octx := s.octx) (tvars := p.header.typeArgs)
+    StrataGenerators.Stmt.SpecComplete.CmdExprOkE (octx := opsOver p.header.typeArgs s.octx)
+      (tvars := p.header.typeArgs)
       (pctx := s.derivedPctx) ctx c ∧
     Strata.Util.HMaps.Equiv ts'
       (procToTCtx (StrataGenerators.Stmt.SpecComplete.stepCtx ctx (.cmd (.cmd c)))).types := by
@@ -2433,7 +2424,8 @@ theorem exprOkE_of_stmt {P : Program} {done : List (List Decl)} {C C' : LContext
       Statement.AllSub (fun t => ∀ e ∈ stmtValueExprs t, ExprInScope P p.header.typeArgs e) st →
       Statement.AllSub (fun t => ∀ ty, stmtInitTy t = some ty → SimpleTy p.header.typeArgs ty)
         st →
-      StrataGenerators.Stmt.SpecComplete.ExprOkE (octx := s.octx) (tvars := p.header.typeArgs)
+      StrataGenerators.Stmt.SpecComplete.ExprOkE (octx := opsOver p.header.typeArgs s.octx)
+        (tvars := p.header.typeArgs)
         (pctx := s.derivedPctx) ctx st ∧
       Strata.Util.HMaps.Equiv ts'
         (procToTCtx (StrataGenerators.Stmt.SpecComplete.stepCtx ctx st)).types
@@ -2502,7 +2494,7 @@ theorem exprOkE_of_stmts {P : Program} {done : List (List Decl)} {C C' : LContex
       Statements.AllSub (fun t => ∀ e ∈ stmtValueExprs t, ExprInScope P p.header.typeArgs e) ss →
       Statements.AllSub (fun t => ∀ ty, stmtInitTy t = some ty → SimpleTy p.header.typeArgs ty)
         ss →
-      StrataGenerators.Stmt.SpecComplete.ExprOkEList (octx := s.octx)
+      StrataGenerators.Stmt.SpecComplete.ExprOkEList (octx := opsOver p.header.typeArgs s.octx)
         (tvars := p.header.typeArgs) (pctx := s.derivedPctx) ctx ss
   | [], _, _, _, _, _, _, _, _, _, _, _, _ => trivial
   | st :: ss, _, _, _, _, _, _, hwt, hfun, hΓ, hsimple, hexpr, hinit => by
@@ -2522,7 +2514,7 @@ mutual
 theorem callOkM_of_stmt {P : Program} {done : List (List Decl)} {C C' : LContext CoreLParams}
     {s : GenState} {p : Procedure} {md : MetaData Expression}
     (hs : StepSetup P done [.proc p md] C C' s) {Q : Statement → Prop}
-    {fns : String → Prop} {imm : List (Identifier Unit)}
+    {imm : List (Identifier Unit)}
     (leaf : ∀ {Cs : LContext CoreLParams} {ts ts' : TypeScopes} {ctx : VarCtx}
       {pname : String} {tyArgs : Option (List LTy)} {args : List (CallArg Expression)}
       {md' : MetaData Expression},
@@ -2533,8 +2525,8 @@ theorem callOkM_of_stmt {P : Program} {done : List (List Decl)} {C C' : LContext
       Q (.cmd (.call pname tyArgs args md')) →
       (∀ e ∈ stmtValueExprs (.cmd (.call pname tyArgs args md')),
         ExprInScope P p.header.typeArgs e) →
-      StrataGenerators.Stmt.SpecComplete.CallLeafMFree (octx := s.octx)
-        (tvars := p.header.typeArgs) (pctx := s.derivedPctx) fns imm s.procs Cs.knownTypes ctx
+      StrataGenerators.Stmt.SpecComplete.CallLeafMFree (octx := opsOver p.header.typeArgs s.octx)
+        (tvars := p.header.typeArgs) (pctx := s.derivedPctx) imm s.procs Cs.knownTypes ctx
         pname tyArgs args) :
     ∀ (st : Statement) {Cs Ct : LContext CoreLParams} {ts ts' : TypeScopes} {L : List String}
       {ctx : VarCtx} {kt : Lambda.KnownTypes} {n : Nat},
@@ -2547,8 +2539,9 @@ theorem callOkM_of_stmt {P : Program} {done : List (List Decl)} {C C' : LContext
       Statement.AllSub (fun t => ∀ ty, stmtInitTy t = some ty → SimpleTy p.header.typeArgs ty)
         st →
       StrataGenerators.Stmt.SpecComplete.CallOkWith
-        (fun kt ctx _ => StrataGenerators.Stmt.SpecComplete.CallLeafMFree (octx := s.octx)
-          (tvars := p.header.typeArgs) (pctx := s.derivedPctx) fns imm s.procs kt ctx) kt ctx n st
+        (fun kt ctx _ => StrataGenerators.Stmt.SpecComplete.CallLeafMFree (octx := opsOver
+          p.header.typeArgs s.octx)
+          (tvars := p.header.typeArgs) (pctx := s.derivedPctx) imm s.procs kt ctx) kt ctx n st
   | .cmd (.cmd _), _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _ => trivial
   | .cmd (.call pname tyArgs args md'), _, _, _, _, _, _, _, _, hwt, hfun, hkt, hΓ, hsimple,
       hq, hexpr, _ => by
@@ -2579,7 +2572,7 @@ theorem callOkM_of_stmt {P : Program} {done : List (List Decl)} {C C' : LContext
 theorem callOkM_of_stmts {P : Program} {done : List (List Decl)} {C C' : LContext CoreLParams}
     {s : GenState} {p : Procedure} {md : MetaData Expression}
     (hs : StepSetup P done [.proc p md] C C' s) {Q : Statement → Prop}
-    {fns : String → Prop} {imm : List (Identifier Unit)}
+    {imm : List (Identifier Unit)}
     (leaf : ∀ {Cs : LContext CoreLParams} {ts ts' : TypeScopes} {ctx : VarCtx}
       {pname : String} {tyArgs : Option (List LTy)} {args : List (CallArg Expression)}
       {md' : MetaData Expression},
@@ -2590,8 +2583,8 @@ theorem callOkM_of_stmts {P : Program} {done : List (List Decl)} {C C' : LContex
       Q (.cmd (.call pname tyArgs args md')) →
       (∀ e ∈ stmtValueExprs (.cmd (.call pname tyArgs args md')),
         ExprInScope P p.header.typeArgs e) →
-      StrataGenerators.Stmt.SpecComplete.CallLeafMFree (octx := s.octx)
-        (tvars := p.header.typeArgs) (pctx := s.derivedPctx) fns imm s.procs Cs.knownTypes ctx
+      StrataGenerators.Stmt.SpecComplete.CallLeafMFree (octx := opsOver p.header.typeArgs s.octx)
+        (tvars := p.header.typeArgs) (pctx := s.derivedPctx) imm s.procs Cs.knownTypes ctx
         pname tyArgs args) :
     ∀ (ss : List Statement) {Cs Ct : LContext CoreLParams} {ts ts' : TypeScopes} {L : List String}
       {ctx : VarCtx} {kt : Lambda.KnownTypes} {n : Nat},
@@ -2604,8 +2597,9 @@ theorem callOkM_of_stmts {P : Program} {done : List (List Decl)} {C C' : LContex
       Statements.AllSub (fun t => ∀ ty, stmtInitTy t = some ty → SimpleTy p.header.typeArgs ty)
         ss →
       StrataGenerators.Stmt.SpecComplete.CallOkWithList
-        (fun kt ctx _ => StrataGenerators.Stmt.SpecComplete.CallLeafMFree (octx := s.octx)
-          (tvars := p.header.typeArgs) (pctx := s.derivedPctx) fns imm s.procs kt ctx) kt ctx n ss
+        (fun kt ctx _ => StrataGenerators.Stmt.SpecComplete.CallLeafMFree (octx := opsOver
+          p.header.typeArgs s.octx)
+          (tvars := p.header.typeArgs) (pctx := s.derivedPctx) imm s.procs kt ctx) kt ctx n ss
   | [], _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _ => trivial
   | st :: ss, _, _, _, _, _, _, _, _, hwt, hfun, hkt, hΓ, hsimple, hq, hexpr, hinit => by
     cases hwt
@@ -3027,7 +3021,7 @@ theorem callLeafMFree_of_call {P : Program} {done : List (List Decl)}
     {ss : List Statement} {opq : Bool}
     (hs : StepSetup P done [.proc p md] C C' s) (hpw : ProcWellTyped P C [] p)
     (hbody : p.body = .structured ss opq)
-    {fns : String → Prop} {imm : List (Identifier Unit)}
+    {imm : List (Identifier Unit)}
     {ts ts' : TypeScopes} {ctx : VarCtx} {pname : String} {tyArgs : Option (List LTy)}
     {args : List (CallArg Expression)} {md' : MetaData Expression}
     (hc : CmdExtWellTyped Cs P ts (.call pname tyArgs args md') ts')
@@ -3037,14 +3031,14 @@ theorem callLeafMFree_of_call {P : Program} {done : List (List Decl)}
       p'.header.name.name = pname)
     (hnamed : ∀ q md'', Decl.proc q md'' ∈ P.decls → q.header.name.name = pname →
       (CallArg.getInoutArgs args).map (·.name) = q.header.getInoutParams.keys.map (·.name))
-    (hfn : ∀ x ∈ CallArg.getLhs args, ¬ fns x.name)
     (hnoimm : ∀ x ∈ CallArg.getLhs args, x ∉ imm)
     (hcmd : CmdExt.call pname tyArgs args md' ∈ stmtsCmds ss)
     (hbv : ∀ ty ∈ stmtCallTys (.cmd (.call pname tyArgs args md')), NoBitvecApplied ty)
     (hexpr : ∀ e ∈ stmtValueExprs (.cmd (.call pname tyArgs args md')),
       ExprInScope P p.header.typeArgs e) :
-    StrataGenerators.Stmt.SpecComplete.CallLeafMFree (octx := s.octx) (tvars := p.header.typeArgs)
-      (pctx := s.derivedPctx) fns imm s.procs Cs.knownTypes ctx pname tyArgs args := by
+    StrataGenerators.Stmt.SpecComplete.CallLeafMFree (octx := opsOver p.header.typeArgs s.octx)
+      (tvars := p.header.typeArgs)
+      (pctx := s.derivedPctx) imm s.procs Cs.knownTypes ctx pname tyArgs args := by
   obtain ⟨rest, hpos⟩ := hs.position
   obtain ⟨j, hj, p', md'', hjdecl, hname⟩ := hearlier
   have hmemdone : Decl.proc p' md'' ∈ done.flatten := by
@@ -3230,10 +3224,6 @@ theorem callLeafMFree_of_call {P : Program} {done : List (List Decl)}
     intro q hq
     obtain ⟨k, hk, rfl⟩ := hTentries q hq
     exact find?_writable ctx (hTtyped k hk) (hnoimm _ (hTmem k hk))
-  have hTfn : ∀ q ∈ T.toList, ¬ fns q.1.name := by
-    intro q hq
-    obtain ⟨k, hk, rfl⟩ := hTentries q hq
-    exact hfn _ (hTmem k hk)
   have hclosed : ∀ q ∈ (generatedProcSig proc).O.toList,
       ∀ v ∈ q.2.freeVars, v ∈ (generatedProcSig proc).typeArgs := by
     intro q hq v hv
@@ -3253,7 +3243,7 @@ theorem callLeafMFree_of_call {P : Program} {done : List (List Decl)}
     rw [hTargs]
     exact stmtValueExprs_mkArgs pname tyArgs md' M T exprs mask
   refine ⟨generatedProcSig proc, σvals, exprs, mask, T, ⟨hsgmem, hname, ?_, htyArgsEq, ?_, ?_,
-    hTwritable, hTfn, hnd, hclosed⟩, ?_, ?_⟩
+    hTwritable, hnd, hclosed⟩, ?_, ?_⟩
   · rw [hsM]
     exact hTargs
   · rw [hsM]
@@ -3319,56 +3309,6 @@ theorem callLeafMFree_of_call {P : Program} {done : List (List Decl)}
       exact htyI.trans (hsubst _ hfv)
 
 
-mutual
-/-- No variable that a statement with well-formed names defines is named like a function. -/
-theorem definedVars_notFn {P : Program} {fns : String → Prop} : ∀ st : Statement,
-    StatementNamesWF P fns st → ∀ x ∈ Stmt.definedVars st false, ¬ fns x.name
-  | .cmd (.cmd (.init y _ _ _)), h, x, hx => by
-    simp only [Stmt.definedVars, HasVarsImp.definedVars, CmdExt.definedVars, Cmd.definedVars,
-      List.mem_singleton] at hx
-    subst hx
-    exact h
-  | .cmd (.cmd (.set _ _ _)), _, x, hx => by
-    simp only [Stmt.definedVars, HasVarsImp.definedVars, CmdExt.definedVars, Cmd.definedVars,
-      List.not_mem_nil] at hx
-  | .cmd (.cmd (.assert _ _ _)), _, x, hx => by
-    simp only [Stmt.definedVars, HasVarsImp.definedVars, CmdExt.definedVars, Cmd.definedVars,
-      List.not_mem_nil] at hx
-  | .cmd (.cmd (.assume _ _ _)), _, x, hx => by
-    simp only [Stmt.definedVars, HasVarsImp.definedVars, CmdExt.definedVars, Cmd.definedVars,
-      List.not_mem_nil] at hx
-  | .cmd (.cmd (.cover _ _ _)), _, x, hx => by
-    simp only [Stmt.definedVars, HasVarsImp.definedVars, CmdExt.definedVars, Cmd.definedVars,
-      List.not_mem_nil] at hx
-  | .cmd (.call _ _ _ _), _, x, hx => by
-    simp only [Stmt.definedVars, HasVarsImp.definedVars, CmdExt.definedVars,
-      List.not_mem_nil] at hx
-  | .block _ b _, h, x, hx => by
-    simp only [Stmt.definedVars, Bool.false_eq_true, ↓reduceIte] at hx
-    exact definedVarsList_notFn b h x hx
-  | .ite _ t e _, h, x, hx => by
-    simp only [Stmt.definedVars, Bool.false_eq_true, ↓reduceIte, List.mem_append] at hx
-    rcases hx with hx | hx
-    · exact definedVarsList_notFn t h.1 x hx
-    · exact definedVarsList_notFn e h.2 x hx
-  | .loop _ _ _ b _, h, x, hx => by
-    simp only [Stmt.definedVars, Bool.false_eq_true, ↓reduceIte] at hx
-    exact definedVarsList_notFn b h x hx
-  | .exit _ _, _, x, hx => by
-    simp only [Stmt.definedVars, List.not_mem_nil] at hx
-  | .typeDecl _ _, _, x, hx => by
-    simp only [Stmt.definedVars, List.not_mem_nil] at hx
-
-/-- No variable that a statement list with well-formed names defines is named like a function. -/
-theorem definedVarsList_notFn {P : Program} {fns : String → Prop} : ∀ ss : List Statement,
-    StatementsNamesWF P fns ss → ∀ x ∈ Block.definedVars ss false, ¬ fns x.name
-  | [], _, x, hx => by simp only [Block.definedVars, List.not_mem_nil] at hx
-  | st :: ss, h, x, hx => by
-    simp only [Block.definedVars, List.mem_append] at hx
-    rcases hx with hx | hx
-    · exact definedVars_notFn st h.1 x hx
-    · exact definedVarsList_notFn ss h.2 x hx
-end
 
 /-- When the formal types of a procedure are simple, so is the type of every variable in the
     scope that the generator threads through the body: the formals, the in-out inputs again, and
@@ -3412,9 +3352,10 @@ theorem callOkMList_of_scope {P : Program} {done : List (List Decl)} {C C' : LCo
     (hbody : p.body = .structured ss opq) (hblocks : SignatureBlocksOf p M I O)
     {C₁ : LContext CoreLParams} {ts₁ : TypeScopes}
     (hty : StatementsWellTyped P C (procBodyScopes [] p) [] ss C₁ ts₁) :
-    StrataGenerators.Stmt.SpecComplete.CallOkMList (octx := s.octx) (tvars := p.header.typeArgs)
+    StrataGenerators.Stmt.SpecComplete.CallOkMList (octx := opsOver p.header.typeArgs s.octx)
+      (tvars := p.header.typeArgs)
       (pctx := s.derivedPctx) (ListMap.keys (M ++ I) ++ ListMap.keys (oldVars M)) s.procs
-      (fun x => x ∈ C.functions) C.knownTypes (M ++ I ++ (M ++ O) ++ oldVars M) ss := by
+      C.knownTypes (M ++ I ++ (M ++ O) ++ oldVars M) ss := by
   obtain ⟨rest, hpos⟩ := hs.position
   have hmem : Decl.proc p md ∈ P.decls :=
     hs.mem_program (List.mem_append_right _ (List.mem_singleton_self _))
@@ -3429,22 +3370,6 @@ theorem callOkMList_of_scope {P : Program} {done : List (List Decl)} {C C' : LCo
   have hinit := hs.scope.statements.initTypesSimple p _ hmem
   have hexpr := stmtValueExprs_inScope hs.scope hmem
   rw [hproc] at hinit hexpr
-  -- The names of the body.
-  have hag := hs.agrees
-  have hnamesWF : DeclNamesWF P (declsScope done.flatten) (.proc p .empty) := hs.names.1
-  have hFormalsNotFn : ∀ id ∈ p.header.inputs.keys ++ p.header.outputs.keys,
-      id.name ∉ C.functions :=
-    fun id hid hf => hnamesWF.1 id hid ((hag.fnScope id.name).mp hf)
-  have hstmtNames : StatementsNamesWF P (fun x => x ∈ C.functions) ss := by
-    have h := hnamesWF.2
-    simp only [hbody] at h
-    exact statementsNamesWF_congr (fun n => (hag.fnScope n).symm) h
-  have hnotFn : ∀ x, x ∈ ListMap.keys p.header.outputs ++ Block.definedVars ss false →
-      x.name ∉ C.functions := by
-    intro x hx
-    rcases List.mem_append.mp hx with hx | hx
-    · exact hFormalsNotFn x (List.mem_append_right _ hx)
-    · exact definedVarsList_notFn ss hstmtNames x hx
   have hnotImm := notImm_of_modifiable hpw hbody hblocks'
   -- The facts about each statement of the body.
   have hprocAt : P.decls[done.flatten.length]? = some (Decl.proc p .empty) := by
@@ -3470,7 +3395,7 @@ theorem callOkMList_of_scope {P : Program} {done : List (List Decl)} {C C' : LCo
   intro Cs ts ts' ctx pname tyArgs args md' hc hfun hΓ _ hq hex
   obtain ⟨⟨⟨⟨⟨h1, h2⟩, h3⟩, h4⟩, h5⟩, h6⟩ := hq
   refine callLeafMFree_of_call hs hpw hbody hc hfun hΓ (h1 pname tyArgs args md' rfl)
-    (h2 pname tyArgs args md' rfl) (fun x hx => hnotFn x (h4 x hx)) (fun x hx => ?_)
+    (h2 pname tyArgs args md' rfl) (fun x hx => ?_)
     (h6 _ rfl) h5.2 hex
   have hwrite : x.name ∈ stmtWrites (.cmd (.call pname tyArgs args md')) := by
     simp only [stmtWrites]
@@ -3487,7 +3412,8 @@ theorem exprOkEList_of_scope {P : Program} {done : List (List Decl)} {C C' : LCo
     (hbody : p.body = .structured ss opq) (hblocks : SignatureBlocksOf p M I O)
     {C₁ : LContext CoreLParams} {ts₁ : TypeScopes}
     (hty : StatementsWellTyped P C (procBodyScopes [] p) [] ss C₁ ts₁) :
-    StrataGenerators.Stmt.SpecComplete.ExprOkEList (octx := s.octx) (tvars := p.header.typeArgs)
+    StrataGenerators.Stmt.SpecComplete.ExprOkEList (octx := opsOver p.header.typeArgs s.octx)
+      (tvars := p.header.typeArgs)
       (pctx := s.derivedPctx) (M ++ I ++ (M ++ O) ++ oldVars M) ss := by
   have hmem : Decl.proc p md ∈ P.decls :=
     hs.mem_program (List.mem_append_right _ (List.mem_singleton_self _))
@@ -3516,7 +3442,6 @@ theorem stateAgrees_procStep {done : List (List Decl)} {C : LContext CoreLParams
       declFuncs]
   refine
     { ctx := hag.ctx
-      fnScope := ?_
       reserved := ?_
       aliases := ?_
       baseTypes := ?_
@@ -3527,10 +3452,6 @@ theorem stateAgrees_procStep {done : List (List Decl)} {C : LContext CoreLParams
       pctx := ?_
       derivedPctx := ?_
       procs := ?_ }
-  · intro n
-    rw [hag.fnScope n, hflat]
-    simp only [declsScope, List.foldl_append, List.foldl_cons, List.foldl_nil, Decl.extendScope,
-      Decl.funcNames, List.map_nil, List.not_mem_nil, or_false]
   · intro n hn
     rw [hflat]
     simp only [procStepState, List.mem_cons] at hn
@@ -3651,17 +3572,10 @@ theorem traceStep_procedure {P : Program} {done : List (List Decl)} {C C' : LCon
     intro x hx
     rw [hOut, ListMap_keys_append]
     exact List.mem_append_right _ (List.mem_append_right _ hx)
-  have hFormalsNotFn : ∀ id ∈ p.header.inputs.keys ++ p.header.outputs.keys,
-      id.name ∉ s.C.functions := by
-    have hnamesWF : DeclNamesWF P (declsScope done.flatten) (.proc p .empty) := hs.names.1
-    exact fun id hid hf =>
-      hnamesWF.1 id hid ((hag.fnScope id.name).mp ((hag.ctx.mem_functions id.name).mp hf))
-  have hstmtNames : StatementsNamesWF P (fun x => x ∈ s.C.functions) ss := by
-    have hnamesWF : DeclNamesWF P (declsScope done.flatten) (.proc p .empty) := hs.names.1
-    have h := hnamesWF.2
-    simp only [hbody] at h
-    exact statementsNamesWF_congr
-      (fun n => (hag.fnScope n).symm.trans (hag.ctx.mem_functions n).symm) h
+  have hstmtNames : StatementsNamesWF P ss := by
+    have h : DeclNamesWF P (.proc p .empty) := hs.names.1
+    simp only [DeclNamesWF, ProcNamesWF, hbody] at h
+    exact h
   have hInScope : ∀ c ∈ p.spec.preconditions.values ++ p.spec.postconditions.values,
       ExprInScope P p.header.typeArgs c.expr := by
     intro c hc
@@ -3689,18 +3603,18 @@ theorem traceStep_procedure {P : Program} {done : List (List Decl)} {C C' : LCon
     · rw [← hproc]
       exact hscope.statements.localTypeNames.1 p _ hmem
   have hcall := callOkMList_of_scope hs hpw hbody hblocks hty
-  have hcallS : StrataGenerators.Stmt.SpecComplete.CallOkMList (octx := s.octx)
+  have hcallS : StrataGenerators.Stmt.SpecComplete.CallOkMList
+    (octx := opsOver p.header.typeArgs s.octx)
       (tvars := p.header.typeArgs) (pctx := s.derivedPctx)
-      (ListMap.keys (M ++ I) ++ ListMap.keys (oldVars M)) s.procs (fun x => x ∈ s.C.functions)
+      (ListMap.keys (M ++ I) ++ ListMap.keys (oldVars M)) s.procs
       s.C.knownTypes
       (M ++ I ++ (M ++ O) ++ oldVars M) ss := by
-    have hfns : (fun x => x ∈ s.C.functions) = (fun x => x ∈ C.functions) :=
-      funext fun x => propext (hag.ctx.mem_functions x)
-    rw [hag.ctx.knownTypes, hfns]
+    rw [hag.ctx.knownTypes]
     exact hcall
   have hexpr := exprOkEList_of_scope hs hpw hbody hblocks hty
   obtain ⟨K, hK⟩ := StrataGenerators.Stmt.SpecComplete.spec_complete_chain_ev_match
-    (octx := s.octx) (tvars := p.header.typeArgs) (pctx := s.derivedPctx) P
+    (octx := opsOver p.header.typeArgs s.octx) (tvars := p.header.typeArgs)
+      (pctx := s.derivedPctx) P
     (ListMap.keys (M ++ I) ++ ListMap.keys (oldVars M)) s.procs ss
     { s.C with rigidTypeVars := s.C.rigidTypeVars ++ p.header.typeArgs } (procBodyScopes [] p) []
     _ _ (htyS.withRigid (s.C.rigidTypeVars ++ p.header.typeArgs))
@@ -3714,23 +3628,24 @@ theorem traceStep_procedure {P : Program} {done : List (List Decl)} {C C' : LCon
       ty ∈ SPMF.support (genLMonoTy (G := SPMF) p.header.typeArgs N) :=
     Eventually.forall_mem _ fun ty hty' => genLMonoTy_eventually (hsimple ty hty')
   have hpre : Eventually fun N => ∀ c ∈ p.spec.preconditions.values, c.expr ∈ SPMF.support
-      (genLExpr (G := SPMF) (sigFctx (M ++ I)) s.octx s.derivedPctx p.header.typeArgs [] N
+      (genLExpr (G := SPMF) (sigFctx (M ++ I)) (opsOver p.header.typeArgs s.octx) s.derivedPctx
+        p.header.typeArgs [] N
         .bool) :=
     Eventually.forall_mem _ fun c hc =>
       eventually_genLExpr_of_inScope hs hinScope (hpw.preconditionsTyped c hc).1
         (hpw.preconditionsTyped c hc).2.2
         (hInScope c (List.mem_append_left _ hc))
   have hpost : Eventually fun N => ∀ c ∈ p.spec.postconditions.values, c.expr ∈ SPMF.support
-      (genLExpr (G := SPMF) (sigFctx (M ++ I ++ (M ++ O) ++ oldVars M)) s.octx s.derivedPctx
-        p.header.typeArgs [] N .bool) :=
+      (genLExpr (G := SPMF) (sigFctx (M ++ I ++ (M ++ O) ++ oldVars M))
+        (opsOver p.header.typeArgs s.octx) s.derivedPctx p.header.typeArgs [] N .bool) :=
     Eventually.forall_mem _ fun c hc =>
       eventually_genLExpr_of_inScope hs hbodyScope (hpw.postconditionsTyped c hc).1
         (hpw.postconditionsTyped c hc).2.2
         (hInScope c (List.mem_append_right _ hc))
   have hchain : Eventually fun N => ∃ ctx', ((ss, {C₁S with rigidTypeVars :=
         s.C.rigidTypeVars ++ p.header.typeArgs}, ctx') : List Statement × LContext CoreLParams ×
-        VarCtx) ∈ SPMF.support (StrataGenerators.Stmt.genStmtChain (G := SPMF) s.octx
-          p.header.typeArgs
+        VarCtx) ∈ SPMF.support (StrataGenerators.Stmt.genStmtChain (G := SPMF)
+          (opsOver p.header.typeArgs s.octx) p.header.typeArgs
           (ListMap.keys (M ++ I) ++ ListMap.keys (oldVars M)) s.procs []
           { s.C with rigidTypeVars := s.C.rigidTypeVars ++ p.header.typeArgs }
           (M ++ I ++ (M ++ O) ++ oldVars M) s.derivedPctx N ss.length N) :=
@@ -3759,7 +3674,7 @@ theorem traceStep_procedure {P : Program} {done : List (List Decl)} {C C' : LCon
       (List.nodup_append.mp hinNodup).1 (by omega) hMNames ?_
       (List.nodup_append.mp hinNodup).2.1 (by omega) hINames ?_
       (List.nodup_append.mp houtNodup).2.1 (by omega) hONames ?_
-      hFormalsNotFn ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ss.length (by omega) hCh (by omega)
+      ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ss.length (by omega) hCh (by omega)
       (fun l hl => (hLemmaAlpha l hl).1)
     · intro ty hm
       refine hTyOf ty ?_
@@ -3853,18 +3768,6 @@ theorem IsFuncDistinctOrAxiom.facts {d : Decl} (hd : IsFuncDistinctOrAxiom d) :
   · exact ⟨(fun _ _ h => nomatch h), (fun _ _ h => nomatch h), rfl⟩
   · exact ⟨(fun _ _ h => nomatch h), (fun _ _ h => nomatch h), rfl⟩
 
-/-- The functions in scope after a list of declarations are those in scope before it and the
-    functions that the declarations introduce. -/
-theorem foldl_extendScope_iff : ∀ (ds : List Decl) (fns : String → Prop) (n : String),
-    ds.foldl (fun f d => d.extendScope f) fns n ↔
-      fns n ∨ n ∈ ds.flatMap (fun d => d.funcNames.map (·.name))
-  | [], fns, n => by
-    simp only [List.foldl_nil, List.flatMap_nil, List.not_mem_nil, or_false]
-  | d :: ds, fns, n => by
-    simp only [List.foldl_cons, List.flatMap_cons, List.mem_append]
-    rw [foldl_extendScope_iff ds (d.extendScope fns) n]
-    simp only [Decl.extendScope, or_assoc]
-
 /-- After the step of a group of function declarations, blocks of recursive functions and
     `distinct` assertions the state agrees with the typing context: the names are reserved, and
     the functions are registered in the operator context, or in the scheme context for a
@@ -3921,7 +3824,6 @@ theorem stateAgrees_funcsGroupStep {done : List (List Decl)} {C C' : LContext Co
         exact Lambda.Factory.getElem?_some_implies_mem hg
   refine
     { ctx := hctx
-      fnScope := ?_
       reserved := ?_
       aliases := ?_
       baseTypes := ?_
@@ -3932,9 +3834,6 @@ theorem stateAgrees_funcsGroupStep {done : List (List Decl)} {C C' : LContext Co
       pctx := ?_
       derivedPctx := ?_
       procs := ?_ }
-  · intro n
-    rw [hfnmem n, hag.fnScope n, hflat]
-    simp only [declsScope, foldl_extendScope_iff, List.flatMap_append, List.mem_append, or_assoc]
   · intro n hn
     rw [hflat]
     simp only [List.mem_append] at hn
@@ -4165,9 +4064,6 @@ theorem traceStep_function {P : Program} {done : List (List Decl)} {C C' : LCont
   have hmeasure : f.measure = none := hfw.measureOnlyRecursive hnonrec
   -- Facts about the names and the signature.
   obtain ⟨hTyArgAlpha, hInAlpha, hLemmaAlpha, hAttrAlpha⟩ := hnamesA.2.2.1 _ hmem f hfd
-  have hFormalsNotFn : ∀ x ∈ f.inputs.keys, x.name ∉ C.functions := by
-    have hnamesWF : DeclNamesWF P (declsScope done.flatten) (.func f .empty) := hs.names.1
-    exact fun x hx hf => hnamesWF x hx ((hag.fnScope x.name).mp hf)
   have hclauses := hscope.functions.atMostTwoClauses _ hmem f hfd
   have hpreMd := hscope.functions.preconditionMetadata _ hmem f hfd
   -- At every large enough bound the function is in the support of `genFunction`.
@@ -4186,8 +4082,7 @@ theorem traceStep_function {P : Program} {done : List (List Decl)} {C C' : LCont
     (fun hwt he => eventually_genLExpr_of_funcInScope hs hfw hwt he)
     (fun e he => exprInScope_of_func hscope hmem he)
   have hfunc : Eventually fun N => f ∈ SPMF.support (genFunction
-      (G := SPMF) [] s.octx N s.derivedPctx
-      (fun x => (StrataGenerators.Stmt.functionNames s.C).contains x) s.dtCons) := by
+      (G := SPMF) [] s.octx N s.derivedPctx (fun _ => false) s.dtCons) := by
     refine (hlen.and (htys.and (hout.and (hbody.and (hpre.and (haxm.and hattr)))))).mono ?_
     intro N ⟨hN, hTy, hOut, hBody, hPre, hAx, hAttr⟩
     refine StrataGenerators.Function.genFunction_complete [] s.octx N s.derivedPctx _ s.dtCons C
@@ -4201,12 +4096,7 @@ theorem traceStep_function {P : Program} {done : List (List Decl)} {C C' : LCont
       exact absurd hm (by simp only [reduceCtorEq, not_false_eq_true])
     · exact fun a ha b hab => (hAttrAlpha a ha b hab).1
     · exact fun n hn => (hLemmaAlpha n hn).1
-    · intro x hx
-      rw [Bool.eq_false_iff]
-      intro hcont
-      exact hFormalsNotFn x hx ((hag.ctx.mem_functions x.name).mp
-        (StrataGenerators.Stmt.mem_functions_of_mem_functionNames
-          (List.contains_iff_mem.mp hcont)))
+    · exact fun _ _ => rfl
   have hnodupF : ([f].map fun f => f.name.name).Nodup := by
     simp only [List.map_cons, List.map_nil, List.nodup_cons, List.not_mem_nil,
       not_false_eq_true, List.nodup_nil, and_self]
@@ -4526,17 +4416,6 @@ theorem traceStep_recFuncBlock {P : Program} {done : List (List Decl)}
     simpa only [declFuncs] using hf
   have hnodup := hs.recBlock_namesNodup
   have hnames := hs.recBlock_namesReach
-  have hFormalsNotFn : ∀ f ∈ fs, ∀ x ∈ f.inputs.keys,
-      x.name ∉ s.C.functions ∧ x.name ∉ fs.map fun f => f.name.name := by
-    have hnamesWF : DeclNamesWF P (declsScope done.flatten) (.recFuncBlock fs .empty) :=
-      hs.names.1
-    intro f hf x hx
-    have h := hnamesWF f hf x hx
-    simp only [VarNotFunc, Decl.extendScope, not_or, Decl.funcNames, List.map_map] at h
-    refine ⟨fun hC => h.1 ((hag.fnScope x.name).mp ((hag.ctx.mem_functions x.name).mp hC)),
-      fun hn => h.2 ?_⟩
-    obtain ⟨g, hg, hgn⟩ := List.mem_map.mp hn
-    exact List.mem_map.mpr ⟨g, hg, hgn⟩
   -- The stubs and the members are registered.
   have hfreshS : ∀ f ∈ fs, f.name.name ∉ s.C.functions :=
     fun f hf hmemS => hfresh f hf ((hag.ctx.mem_functions _).mp hmemS)
@@ -4552,9 +4431,7 @@ theorem traceStep_recFuncBlock {P : Program} {done : List (List Decl)}
   obtain ⟨s₁, hreg⟩ := registerFuncs_isSome (s := s) (fs := fs) hnodup hfreshS
   -- The signatures of the members.
   have hsigs : ∀ f ∈ fs, Eventually fun N => funcStub f ∈ SPMF.support
-      (genFuncSig (G := SPMF) f.name.name N (fun x =>
-        (StrataGenerators.Stmt.functionNames s.C).contains x ||
-          (fs.map fun f => f.name.name).contains x) s.dtCons) := by
+      (genFuncSig (G := SPMF) f.name.name N (fun _ => false) s.dtCons) := by
     intro f hf
     obtain ⟨hTyArgAlpha, hInAlpha, -, -⟩ := hnamesA.2.2.1 _ hmem f (hfd f hf)
     have hlen := le_eventually (f.typeArgs.length + (f.inputs.keys.map (·.name)).length)
@@ -4575,17 +4452,7 @@ theorem traceStep_recFuncBlock {P : Program} {done : List (List Decl)}
     · intro y hy
       obtain ⟨x, hx, rfl⟩ := List.mem_map.mp hy
       exact (hInAlpha x hx).1
-    · intro x hx
-      obtain ⟨hnf, hnm⟩ := hFormalsNotFn f hf x hx
-      rw [Bool.or_eq_false_iff]
-      refine ⟨?_, ?_⟩
-      · rw [Bool.eq_false_iff]
-        intro hcont
-        exact hnf (StrataGenerators.Stmt.mem_functions_of_mem_functionNames
-          (List.contains_iff_mem.mp hcont))
-      · rw [Bool.eq_false_iff]
-        intro hcont
-        exact hnm (List.contains_iff_mem.mp hcont)
+    · exact fun _ _ => rfl
   -- The parts of the members.
   have hparts : ∀ f ∈ fs, Eventually fun N => f ∈ SPMF.support
       (genFuncParts (G := SPMF) (pure true) [] sStub.octx N
@@ -4707,7 +4574,6 @@ theorem stateAgrees_datatypeStep {done : List (List Decl)} {C C' Cs : LContext C
       or_false]
   refine
     { ctx := hequiv
-      fnScope := ?_
       reserved := ?_
       aliases := ?_
       baseTypes := ?_
@@ -4718,17 +4584,6 @@ theorem stateAgrees_datatypeStep {done : List (List Decl)} {C C' Cs : LContext C
       pctx := ?_
       derivedPctx := ?_
       procs := ?_ }
-  · intro n
-    rw [addMutualBlock_mem_functions_iff hC n, hag.fnScope n, hflat]
-    simp only [declsScope, List.foldl_append, List.foldl_cons, List.foldl_nil, Decl.extendScope,
-      Decl.funcNames, List.map_map, Function.comp_def, List.mem_map]
-    constructor
-    · rintro (h | h)
-      · exact Or.inl h
-      · exact Or.inr ⟨n, h, rfl⟩
-    · rintro (h | ⟨m, h, rfl⟩)
-      · exact Or.inl h
-      · exact Or.inr h
   · intro n hn
     rw [hflat]
     simp only [List.mem_append, List.mem_map] at hn
@@ -5315,15 +5170,6 @@ theorem StepSetup.distinct_namesReach {P : Program} {done : List (List Decl)}
       simp only [List.mem_cons, not_or]
       exact ⟨hnmNotCs c hc, hcRes c hc⟩)
 
-/-- A `distinct` group with its constants has at least two constants. -/
-theorem StepSetup.distinct_len {P : Program} {done : List (List Decl)}
-    {C C' : LContext CoreLParams} {s : GenState} {τ : LMonoTy} {cs : List String} {nm : String}
-    (hs : StepSetup P done (cs.map (mkConstantDecl · τ) ++
-      [mkDistinctDecl nm (distinctElems τ cs)]) C C' s) : 2 ≤ cs.length := by
-  obtain ⟨_, -, hdist⟩ := DeclsWellTyped.append_inv hs.typed
-  have hlen := declsWellTyped_distinct_len hdist
-  simpa only [distinctElems, List.length_map] using hlen
-
 /-- A typing derivation for a list of constants whose head is `c` gives that the head constant is
     well typed in the starting context. -/
 theorem declsWellTyped_consts_head {P : Program} {C C₁ : LContext CoreLParams} {c : String}
@@ -5344,16 +5190,15 @@ theorem declsWellTyped_consts_head {P : Program} {C C₁ : LContext CoreLParams}
 theorem StepSetup.distinct_tyReach {P : Program} {done : List (List Decl)}
     {C C' : LContext CoreLParams} {s : GenState} {τ : LMonoTy} {cs : List String} {nm : String}
     (hs : StepSetup P done (cs.map (mkConstantDecl · τ) ++
-      [mkDistinctDecl nm (distinctElems τ cs)]) C C' s) :
+      [mkDistinctDecl nm (distinctElems τ cs)]) C C' s) (hne : cs ≠ []) :
     (Eventually fun d => τ ∈ SPMF.support
       (genNonRecursiveArgTy (G := SPMF) s.baseTypes s.tyCons [] d)) ∧
       mtyAllTyConsNames isAllowedName τ = true := by
   have hag := hs.agrees
   obtain ⟨C₁, hconsts, hdist⟩ := DeclsWellTyped.append_inv hs.typed
-  have hcs := hs.distinct_len
   obtain ⟨c₀, cs', rfl⟩ : ∃ c₀ cs', cs = c₀ :: cs' := by
     cases cs with
-    | nil => exact absurd hcs (by simp only [List.length_nil]; omega)
+    | nil => exact absurd rfl hne
     | cons c cs' => exact ⟨c, cs', rfl⟩
   have hfw := declsWellTyped_consts_head hconsts
   have hτmem : τ ∈ (constantFunc c₀ τ).output :: (constantFunc c₀ τ).inputs.values := by
@@ -5402,19 +5247,69 @@ theorem StepSetup.distinct_tyReach {P : Program} {done : List (List Decl)}
     rw [hag.ctx.knownTypes]
     exact hwkC ref n hn)
 
+/-- The type `int` is reached by the generator of types that mention no datatype, at every large
+    enough depth, and it names only type constructors that the checker accepts as user names. -/
+theorem StepSetup.int_tyReach {P : Program} {done : List (List Decl)} {g : List Decl}
+    {C C' : LContext CoreLParams} {s : GenState} (hs : StepSetup P done g C C' s) :
+    (Eventually fun d => LMonoTy.int ∈ SPMF.support
+      (genNonRecursiveArgTy (G := SPMF) s.baseTypes s.tyCons [] d)) ∧
+      mtyAllTyConsNames isAllowedName LMonoTy.int = true := by
+  have hag := hs.agrees
+  have hintC : C.knownTypes["int"]? = some 0 :=
+    declsWellTyped_knownTypes_mono hs.preTyped simpleTyArities_programContext.int
+  have hwkC : ∀ ref n,
+    (ref, n) ∈ getTypeConsArities LMonoTy.int → C.knownTypes[ref]? = some n := by
+    intro ref n hn
+    have hn' : (ref, n) = ("int", 0) := by
+      simpa [LMonoTy.int, getTypeConsArities] using hn
+    obtain ⟨rfl, rfl⟩ := Prod.mk.inj hn'
+    exact hintC
+  have hwk : ArgsWellKinded s.C [] LMonoTy.int := by
+    intro ref n hn
+    left
+    rw [hag.ctx.knownTypes]
+    exact hwkC ref n hn
+  have hfv : ∀ v ∈ LMonoTy.freeVars LMonoTy.int, v ∈ ([] : List TyIdentifier) := by
+    intro v hv
+    simp only [LMonoTy.int, LMonoTy.freeVars, LMonoTys.freeVars, List.not_mem_nil] at hv
+  have hbv : BitvecWidthOnly LMonoTy.int := by
+    simp [LMonoTy.int, BitvecWidthOnly]
+  have hnodt : ∀ r ∈ getTypeRefs LMonoTy.int, ∀ kc ∈ s.dtCons, kc.1 ≠ r := by
+    intro r hr kc hkc hkr
+    obtain ⟨block, md, hmem, d, hd, rfl⟩ := (hag.dtCons kc).mp hkc
+    have hunk := hs.typeDeclNames_unknown (d := Decl.type (.data block) md)
+      (List.mem_append_left _ hmem) rfl ⟨d.name, ()⟩ (mem_names_data hd md)
+    have hrint : r = "int" := by
+      simpa [LMonoTy.int, getTypeRefs] using hr
+    have hdn : d.name = "int" := hkr.trans hrint
+    have hk := simpleTyArities_programContext.int
+    have hunk' : programContext.knownTypes["int"]? = none := by
+      simpa [hdn] using hunk
+    rw [hk] at hunk'
+    exact absurd hunk' (by simp)
+  obtain ⟨hb, htc⟩ := hag.pool_allowed hs.doneNames_allowed
+  have hvocab : VocabOk s.C s.baseTypes (s.tyCons ++ s.dtCons) :=
+    hag.vocabOk hs.stored_datatypes
+  refine ⟨genNonRecursiveArgTy_eventually_of_datatypePool hs.pool_ne_arrow hvocab [] LMonoTy.int
+    hfv hwk hbv hnodt, ?_⟩
+  exact mtyAllTyConsNames_of_wellKinded hvocab hb htc (fun ref n hn => by
+    rw [hag.ctx.knownTypes]
+    exact hwkC ref n hn)
+
 /-- A `distinct` group with the constants declared right before it, typed and in the scope of the
     generator, is one step of the generator, and the state it reaches agrees with the context
-    after it. -/
-theorem traceStep_distinct {P : Program} {done : List (List Decl)} {C C' : LContext CoreLParams}
-    {s : GenState} {τ : LMonoTy} {cs : List String} {nm : String}
+    after it, once the element type is reached. -/
+theorem traceStep_distinct_of_tyReach {P : Program} {done : List (List Decl)}
+    {C C' : LContext CoreLParams} {s : GenState} {τ : LMonoTy} {cs : List String} {nm : String}
     (hs : StepSetup P done (cs.map (mkConstantDecl · τ) ++
-      [mkDistinctDecl nm (distinctElems τ cs)]) C C' s) :
+      [mkDistinctDecl nm (distinctElems τ cs)]) C C' s)
+    (hτ : Eventually fun d => τ ∈ SPMF.support
+      (genNonRecursiveArgTy (G := SPMF) s.baseTypes s.tyCons [] d))
+    (hτAllowed : mtyAllTyConsNames isAllowedName τ = true) :
     StepFrom allFamilies done (cs.map (mkConstantDecl · τ) ++
       [mkDistinctDecl nm (distinctElems τ cs)]) C' s := by
   have hag := hs.agrees
-  have hcs := hs.distinct_len
   obtain ⟨hnmGen, hnmAllowed, hcsGen, hcsAllowed, hcsNodup⟩ := hs.distinct_namesReach
-  obtain ⟨hτ, hτAllowed⟩ := hs.distinct_tyReach
   -- The typing: the constants extend the context, the assertion leaves it unchanged.
   obtain ⟨C₁, hconsts, hdist⟩ := DeclsWellTyped.append_inv hs.typed
   have hC' : C' = C₁ := declsWellTyped_distinct_inv hdist
@@ -5431,7 +5326,7 @@ theorem traceStep_distinct {P : Program} {done : List (List Decl)} {C C' : LCont
     (by rw [hnames]; exact hcsNodup)
     (fun g hg hmem => hfresh g hg ((hag.ctx.mem_functions _).mp hmem))
   refine ⟨{ s₁ with reserved := cs ++ nm :: s.reserved }, ?_, ?_⟩
-  · exact extendDistinct_eventually hnmGen hnmAllowed hτ hτAllowed hcs hcsGen hcsAllowed hreg
+  · exact extendDistinct_eventually hnmGen hnmAllowed hτ hτAllowed hcsGen hcsAllowed hreg
   · have hgf : ∀ l : List String, (l.map (mkConstantDecl · τ)).flatMap declFuncs =
         l.map (constantFunc · τ) := by
       intro l
@@ -5466,6 +5361,25 @@ theorem traceStep_distinct {P : Program} {done : List (List Decl)} {C C' : LCont
       · exact ⟨mkDistinctDecl n (distinctElems τ cs), List.mem_append_right _
           (List.mem_singleton_self _), by
           simp only [Decl.names, Decl.name, mkDistinctDecl, List.mem_singleton]⟩
+
+/-- A `distinct` group with the constants declared right before it, typed and in the scope of the
+    generator, is one step of the generator, and the state it reaches agrees with the context
+    after it. A group without a constant names no element type, so the proof takes `int` as the
+    element type. -/
+theorem traceStep_distinct {P : Program} {done : List (List Decl)} {C C' : LContext CoreLParams}
+    {s : GenState} {τ : LMonoTy} {cs : List String} {nm : String}
+    (hs : StepSetup P done (cs.map (mkConstantDecl · τ) ++
+      [mkDistinctDecl nm (distinctElems τ cs)]) C C' s) :
+    StepFrom allFamilies done (cs.map (mkConstantDecl · τ) ++
+      [mkDistinctDecl nm (distinctElems τ cs)]) C' s := by
+  by_cases hne : cs = []
+  · subst hne
+    have hs' : StepSetup P done (([] : List String).map (mkConstantDecl · LMonoTy.int) ++
+        [mkDistinctDecl nm (distinctElems LMonoTy.int [])]) C C' s := hs
+    obtain ⟨hτ, hτAllowed⟩ := hs'.int_tyReach
+    exact traceStep_distinct_of_tyReach (τ := LMonoTy.int) hs' hτ hτAllowed
+  · obtain ⟨hτ, hτAllowed⟩ := hs.distinct_tyReach hne
+    exact traceStep_distinct_of_tyReach hs hτ hτAllowed
 
 /-- The expression of an axiom of the program is reached by `genLExpr` at every large enough
     depth, over the ground operators of the state and every scheme of its polymorphic
@@ -5625,7 +5539,6 @@ theorem stateAgrees_aliasStep {done : List (List Decl)} {C : LContext CoreLParam
     simp only [hmemT, reduceCtorEq, false_and, or_false]
   refine
     { ctx := hag.ctx
-      fnScope := ?_
       reserved := ?_
       aliases := ?_
       baseTypes := ?_
@@ -5636,10 +5549,6 @@ theorem stateAgrees_aliasStep {done : List (List Decl)} {C : LContext CoreLParam
       pctx := ?_
       derivedPctx := ?_
       procs := ?_ }
-  · intro n
-    rw [hag.fnScope n, hflat]
-    simp only [declsScope, List.foldl_append, List.foldl_cons, List.foldl_nil, Decl.extendScope,
-      Decl.funcNames, List.map_nil, List.not_mem_nil, or_false]
   · rw [hflat]
     refine reserved_extend (d := Decl.type (.syn ts) .empty) hag.reserved ?_
     simp only [Decl.names, TypeDecl.names, List.map_cons, List.map_nil, List.mem_singleton]
@@ -5733,7 +5642,6 @@ theorem stateAgrees_abstractStep {done : List (List Decl)} {C C' Cs : LContext C
     rw [addKnownTypeWithError_functions_eq _ _ _ _ hC]
   refine
     { ctx := hequiv
-      fnScope := ?_
       reserved := ?_
       aliases := ?_
       baseTypes := ?_
@@ -5744,10 +5652,6 @@ theorem stateAgrees_abstractStep {done : List (List Decl)} {C C' Cs : LContext C
       pctx := ?_
       derivedPctx := ?_
       procs := ?_ }
-  · intro n
-    rw [hfn n, hag.fnScope n, hflat]
-    simp only [declsScope, List.foldl_append, List.foldl_cons, List.foldl_nil, Decl.extendScope,
-      Decl.funcNames, List.map_nil, List.not_mem_nil, or_false]
   · rw [hflat]
     refine reserved_extend (d := Decl.type (.con tc) .empty) hag.reserved ?_
     simp only [Decl.names, TypeDecl.names, List.map_cons, List.map_nil, List.mem_singleton]
@@ -5911,14 +5815,14 @@ theorem exists_traceReach_aux {P : Program} (hkinds : ∀ k, (programNamesOfKind
       StateAgrees allFamilies done C s →
       DeclsWellTyped P programContext [] done.flatten C →
       DeclsWellTyped P C [] gs.flatten C'' →
-      DeclsNamesWF P (declsScope done.flatten) gs.flatten →
+      DeclsNamesWF P gs.flatten →
       ∃ steps : List (List Decl × GenState),
         TraceReach allFamilies s steps ∧ (steps.map Prod.fst).flatten = gs.flatten
   | [], _, _, _, s, _, _, _, _, _, _ => ⟨[], trivial, rfl⟩
   | g :: gs, done, C, C'', s, hgroups, hdecls, hagrees, hpre, htyped, hnamesWF => by
     simp only [List.flatten_cons] at htyped hnamesWF hdecls ⊢
     obtain ⟨C₁, hgty, hrestty⟩ := DeclsWellTyped.append_inv htyped
-    obtain ⟨hgnames, hrestnames⟩ := (declsNamesWF_append P g gs.flatten _).mp hnamesWF
+    obtain ⟨hgnames, hrestnames⟩ := (declsNamesWF_append P g gs.flatten).mp hnamesWF
     have hsetup : StepSetup P done g C C₁ s :=
       { agrees := hagrees, preTyped := hpre, typed := hgty, names := hgnames
         afterTyped := ⟨gs.flatten, C'', by rw [hdecls]; simp only [List.append_assoc], hrestty⟩
@@ -5929,16 +5833,13 @@ theorem exists_traceReach_aux {P : Program} (hkinds : ∀ k, (programNamesOfKind
     have hpre' : DeclsWellTyped P programContext [] (done ++ [g]).flatten C₁ := by
       rw [hflat]
       exact DeclsWellTyped.append hpre hgty
-    have hnames' : DeclsNamesWF P (declsScope (done ++ [g]).flatten) gs.flatten := by
-      rw [hflat]
-      simpa only [declsScope, List.foldl_append] using hrestnames
     have hdecls' : P.decls = (done ++ [g]).flatten ++ gs.flatten := by
       rw [hflat, List.append_assoc]
       exact hdecls
     obtain ⟨steps, htrace, hsteps⟩ :=
       exists_traceReach_aux hkinds hnames hscope gs (done ++ [g]) C₁ C'' s'
         (fun g' hg' => hgroups g' (List.mem_cons_of_mem _ hg')) hdecls' hagrees'
-        hpre' hrestty hnames'
+        hpre' hrestty hrestnames
     refine ⟨(g, s') :: steps, ⟨hreach, htrace⟩, ?_⟩
     simp only [List.map_cons, List.flatten_cons, hsteps]
 
@@ -5959,7 +5860,7 @@ theorem exists_traceReach_of_inGeneratorScope (P : Program)
   have hdt' : DeclsWellTyped P programContext [] gs.flatten C'' := by
     rw [hgs]
     exact hdt
-  have hnamesWF : DeclsNamesWF P (declsScope ([] : List (List Decl)).flatten) gs.flatten := by
+  have hnamesWF : DeclsNamesWF P gs.flatten := by
     rw [hgs]
     exact hnames.2.2
   obtain ⟨steps, htrace, hsteps⟩ :=

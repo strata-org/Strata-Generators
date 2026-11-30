@@ -378,7 +378,7 @@ abbrev genAlphanumList [Gen G] : G (List Char) := listOf Char.arbitrary
 
 /-- Generate a random string constant.
 
-    The generator draws from `genInterestingString`
+    The generator draws from `genInterestingSmtStr`
     (`StrataGenerators.PrimitiveGens`), and not from `String.arbitrary` of Basalt.
     `String.arbitrary` gives only characters that satisfy `Char.isAlphanum`, and
     therefore it never goes outside printable ASCII. The non-ASCII pool is what
@@ -391,7 +391,7 @@ abbrev genAlphanumList [Gen G] : G (List Char) := listOf Char.arbitrary
     membership hypothesis. Therefore a proof does not depend on *which* generator gives the string,
     but it does depend on the shape. -/
 @[reducible] def genStrConst [Gen G] : G LExpr' := do
-  let s ← StrataGenerators.PrimitiveGens.genInterestingString
+  let s ← StrataGenerators.PrimitiveGens.genInterestingSmtStr
   pure (.strConst genLoc s)
 
 /-- Generate a random rational constant.

@@ -112,12 +112,10 @@ def funcCheckContext : Lambda.LContext CoreLParams :=
 -- ── The wrappers around the generator ─────────────────────────────────────
 
 /-- Makes one well-typed `Function` in `IO`, with a direct call of `genFunction`. The default values
-    follow the other wrappers of the harness: `defaultFCtx`, `coreMonoOps` and the depth 3. No input
-    is named after a function of `funcCheckContext`. -/
+    follow the other wrappers of the harness: `defaultFCtx`, `coreMonoOps` and the depth 3. -/
 def genFunctionIO (fctx : FVarCtx := defaultFCtx) (octx : OpCtx := coreMonoOps)
     (depth : Nat := 3) : IO Function :=
-  genFunction (G := IO) fctx octx depth []
-    (fun s => (StrataGenerators.Stmt.functionNames funcCheckContext).contains s)
+  genFunction (G := IO) fctx octx depth [] (fun _ => false)
 
 -- ── The checks for a function, which both drivers share ───────────────────
 

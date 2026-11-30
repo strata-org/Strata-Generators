@@ -277,11 +277,12 @@ def checkAnalysisPreserving (ph : Core.PipelinePhase) (prog : Program) : Bool :=
   | none => true
 
 /-- **`changedFlagValid`** for one phase and one input program: `changed = true ↔
-    progOut ≠ progIn`, on full structural equality of `Program` (see the module
-    doc on why that is both available and metadata-safe). -/
+    progOut ≠ progIn`, on structural equality of the declarations. The recorded identifier
+    prefixes of a `Program` are bookkeeping that a phase may extend without changing the program,
+    so they are not compared. -/
 def checkChangedFlagValid (ph : Core.PipelinePhase) (prog : Program) : Bool :=
   match runPhase ph prog with
-  | some (changed, out) => changed == decide (out ≠ prog)
+  | some (changed, out) => changed == decide (out.decls ≠ prog.decls)
   | none => true
 
 -- ── Control-flow-skeleton equivalence ─────────

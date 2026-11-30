@@ -186,19 +186,13 @@ def genInvariants [Gen G] (octx : OpCtx) (tvars : List TyIdentifier)
 
 -- ── Non-nesting (leaf) statement sub-generators ──────────────────────────
 
-/-- The names of the functions of `C`. The typing rule of a variable declaration bans a variable
-    named after a function, so the statement generators declare no variable with one of these
-    names. -/
-def functionNames (C : LContext CoreLParams) : List String :=
-  (C.functions.toArray.map (·.name.name)).toList
-
 /-- Generate a `cmd` statement by delegating to `genCmd`. The imperative command is wrapped as
     `CmdExt.cmd`; `C` is unchanged. -/
 def genCmdStmt [Gen G] (octx : OpCtx) (tvars : List TyIdentifier)
     (immutableVars : List (Identifier Unit))
     (C : LContext CoreLParams) (ctx : VarCtx) (depth : Nat)
     (pctx : PolyOpCtx := []) : G GenStmtResult := do
-  let r ← genCmd octx tvars immutableVars ctx depth pctx (functionNames C) C.knownTypes
+  let r ← genCmd octx tvars immutableVars ctx depth pctx [] C.knownTypes
   pure ⟨[Stmt.cmd (CmdExt.cmd r.cmd)], C, r.outCtx⟩
 
 /-- Generate an `exit` statement that targets a block around it. The typing rule
@@ -296,8 +290,7 @@ def outNameBase (ctx : VarCtx) (avoid : List String) : Nat :=
 /-- **Choose one receiving variable per `out` parameter**, across the callee's whole
     output-only block `O`: `outTarget` at each position, with the base taken past
     each name of the scope and each name of `avoid`, so that each new name is fresh, is not in
-    `avoid`, and two different positions get two different names. A caller lists the function
-    names in `avoid`, since a new name is declared.
+    `avoid`, and two different positions get two different names.
     The result has the same length as the output-only block, and the same types in the same order, which
     `outTargets_length` and `outTargets_values` prove. Only the names can differ. -/
 def outTargets (immutableVars : List (Identifier Unit)) (ctx : VarCtx)
@@ -309,8 +302,8 @@ def outTargets (immutableVars : List (Identifier Unit)) (ctx : VarCtx)
     `s`, the instantiation `σ` of its type parameters and the out arguments `outTargets` (one per
     output-only formal), it assembles the call group.
 
-    1. **Guards.** Keep the call only when each in-out name is usable, the write keys
-       `Mσ ++ outTargets` are distinct, and no in-out name that needs an `init` is a function name.
+    1. **Guards.** Keep the call only when each in-out name is usable and the write keys
+       `Mσ ++ outTargets` are distinct.
     2. **Inputs.** Generate each by-value input at its instantiated type. Keep the call only when
        each input passes `binderAnnotsKnownIn C.knownTypes`.
     3. **Assembly.** Sample the interleaving mask. The result is the `init` chain for each name
@@ -331,9 +324,7 @@ def genCallTail [Gen G] (octx : OpCtx) (tvars : List TyIdentifier)
   -- correct type, and otherwise plan an `init` for it. A name that the call can neither reuse nor
   -- declare makes this callee uncallable here.
   if inoutNames.all (usableName immutableVars ctx) = true
-      ∧ (Mσ ++ outTargets).keys.Nodup
-      ∧ (inoutNames.filter (needsInit ctx)).all
-          (fun q => !(functionNames C).contains q.1.name) = true then
+      ∧ (Mσ ++ outTargets).keys.Nodup then
     -- The in-out arguments that the group must declare first, and then the out targets that it
     -- must declare.
     let toInit := inoutNames.filter (needsInit ctx) ++ outTargets.filter (needsInit ctx)
@@ -435,11 +426,6 @@ def sampleTyArg [Gen G] (kt : Lambda.KnownTypes) (tvars : List TyIdentifier) (si
     of which would make the `init` chain shadow a name it had already declared. The call
     rule also asks the written-to variables to be distinct, which the same guard gives.
 
-    A declaration bans a variable named after a function. An out target that has to be
-    declared is a new name longer than every function name of `C`. An in-out name is the
-    callee's, so the guard skips the callee when an in-out name that has to be declared is a
-    function name.
-
     Note that no `labels` argument is needed: emitting no block means the
     enclosing-label set plays no role, and the emitted sequence is correspondingly
     well-typed at *every* label set (see `genCallStmt_sound`). -/
@@ -467,7 +453,7 @@ def genCallStmt [Gen G] (octx : OpCtx) (tvars : List TyIdentifier)
     -- type. The out targets are chosen for the instantiated output-only block, by `outTargets`.
     let Oσ := StrataGenerators.Stmt.substSig σ s.O
     genCallTail octx tvars immutableVars C ctx depth pctx s σ
-      (outTargets immutableVars ctx Oσ (functionNames C))
+      (outTargets immutableVars ctx Oσ)
 
 /-- Choose, for each output-only formal of a callee, either an existing caller variable (`some v`)
     or a fresh name (`none`). `cands` holds the variables still allowed. Once a variable is chosen,
@@ -552,7 +538,7 @@ def targetsMatched (Oσ : @LMonoTySignature Unit)
     only the type parameters of the callee are bound.
 
     1. **Callee and targets.** Draw a callee `s`. For each output-only formal, draw either a
-       variable of the scope that is mutable, not named like a function and different from the
+       variable of the scope that is mutable and different from the
        other targets, or a new name that an `init` declares before the call.
     2. **Matching.** Rename the type parameters of `s` away from each type variable of the scope
        (`matchFreshArgs`). For a formal whose target is a variable `v : t`, unify the formal's type
@@ -581,8 +567,7 @@ def genCallStmtMatch [Gen G] (octx : OpCtx) (tvars : List TyIdentifier)
   | p₀ :: ps => do
     let s ← elements (p₀ :: ps) (by simp)
     -- Step 1: a target for each output-only formal.
-    let cands := ctx.filter (fun q =>
-      !immutableVars.contains q.1 && !(functionNames C).contains q.1.name)
+    let cands := ctx.filter (fun q => !immutableVars.contains q.1)
     let chosen ← pickOutTargets cands s.O
     -- Step 2: match each formal that has a variable as its target, with the type parameters of
     -- the callee renamed.
@@ -598,7 +583,7 @@ def genCallStmtMatch [Gen G] (octx : OpCtx) (tvars : List TyIdentifier)
       -- Each matched formal must have exactly the type of its variable after the instantiation.
       if targetsMatched Oσ chosen = true then
         genCallTail octx tvars immutableVars C ctx depth pctx s σ
-          (matchOutTargets (outNameBase ctx (functionNames C)) Oσ chosen)
+          (matchOutTargets (outNameBase ctx []) Oσ chosen)
       else
         default
 
