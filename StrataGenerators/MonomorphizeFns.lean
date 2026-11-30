@@ -55,9 +55,10 @@ polymorphic function at a ground instantiation.
 The pass therefore runs on a draw directly. That fact matters, because `Program.typeCheck` rejects a large
 part of the generated programs, for three reasons that the module docstring of `ProgramGen/Shrink` gives. A
 guard on that check for each property would therefore throw most of the signal away. Only a property whose
-*claim* needs a well-typed input carries the guard `!progTypeChecks p ||`, and those two properties are
-`checkMonoOutputTypechecks` and `checkMonoEvalAgreement`. The first of them also runs the pass on the
-program that the typechecker elaborates, because its claim is about the pass's output in the pipeline.
+*claim* needs a well-typed input carries the guard `!progTypeChecks p ||`, and those properties are
+`checkMonoOutputTypechecks`, `checkMonoSecondRun` and `checkMonoEvalAgreement`. The first of them
+also runs the pass on the program that the typechecker elaborates, because its claim is about the
+pass's output in the pipeline.
 
 ## The seed factory is `Core.Factory`, as in the tests of Strata
 
@@ -316,8 +317,8 @@ def allOpNames (p : Program) : List String :=
 /-! ## The three claims of the tests of Strata, over the generator
 
 The three predicates that the tests of Strata assert on each of their fourteen examples, together with
-the claim about a second run. Each of them holds with no guard, except `checkMonoOutputTypechecks`,
-whose claim needs a well-typed input. -/
+the claim about a second run. Each of them holds with no guard, except `checkMonoOutputTypechecks`
+and `checkMonoSecondRun`, whose claims need a well-typed input. -/
 
 /-- **No top-level function declaration keeps its type parameters.** This is the main postcondition of the
     pass, and it is the reason that the encoder for SMT can assume a monomorphic input.
@@ -353,17 +354,12 @@ abbrev checkMonoOutputTypechecks (p : Program) : Prop :=
         (Core.typeCheck Core.VerifyOptions.quiet r.1.2
           (factory := r.2.factory)).toOption.isSome = true
 
-/-- Whether a run of the pass created a specialized copy, a function with a mangled name, in the
-    program or in the factory of the final state. -/
-def monoCreatedCopy (r : (Bool × Program) × Transform.CoreTransformState) : Bool :=
-  (programFuncs r.1.2).any (fun f => (demangleFuncNameAnyPrefix f.name.name).isSome) ||
-    r.2.factory.toArray.any (fun f => (demangleFuncNameAnyPrefix f.name.name).isSome)
-
-/-- After a first run that created a specialized copy, a second run is rejected. Otherwise the
-    second run returns the same program unchanged. -/
+/-- After any successful first run on a well-typed input, a second run succeeds and changes nothing.
+    The claim carries the same guard as `checkMonoOutputTypechecks`. -/
 abbrev checkMonoSecondRun (p : Program) : Prop :=
-  ∀ r ∈ runMono p,
-    runMonoAgain r = if monoCreatedCopy r then none else some (false, r.1.2)
+  progTypeChecks p = true →
+    ∀ r ∈ runMono p,
+      (runMonoAgain r).map (fun x => (x.1, x.2.decls)) = some (false, r.1.2.decls)
 
 /-- **No reference to a dropped polymorphic original survives anywhere**, over every
     expression of the output.

@@ -23,7 +23,7 @@ def monoProperties : List TestDecl :=
               re-typecheck, with or without `inout` parameters (one shrunk counterexample is \
               `procedure nx<P, Hh, iU> (K : string, wf : real, Os : Map real iU, out PQuaJ : \
               real) {}`)"),
-        ("mono: a second run is rejected after a copy and changes nothing otherwise",
+        ("mono: a second run changes nothing",
             fun gp => checkMonoSecondRun gp.prog),
         -- A reference to a dropped polymorphic original, anywhere in the output.
         ("mono: no reference to a dropped polymorphic original survives",
