@@ -514,6 +514,95 @@ theorem genDeclFunction_sound (P : Program) {s : GenState} {b : Bounds}
     subst hds hs'
     exact ⟨DeclsWellTyped.nil _ _, hinv⟩
 
+/-! ## Per-declaration soundness: distinct groups -/
+
+/-- Registering the constants of a group, at a ground type that the context knows, takes the context
+    through one well-typed function declaration per constant. -/
+theorem registerFuncs_constants_wellTyped (P : Program) {τ : LMonoTy}
+    (hτ : LMonoTy.freeVars τ = []) :
+    ∀ (names : List String) {s s' : GenState}, s.C.WellKindedTy τ →
+      s.registerFuncs (names.map (constantFunc · τ)) = some s' →
+      DeclsWellTyped P s.C [] (names.map (mkConstantDecl · τ)) s'.C := by
+  intro names
+  induction names with
+  | nil =>
+    intro s s' _ h
+    simp only [List.map_nil, GenState.registerFuncs, Option.some.injEq] at h
+    subst h
+    exact DeclsWellTyped.nil _ _
+  | cons c cs ih =>
+    intro s s' hwk h
+    simp only [List.map_cons, GenState.registerFuncs] at h
+    split at h
+    · rename_i C₁ hadd
+      have hwk₁ : C₁.WellKindedTy τ := by
+        unfold LContext.WellKindedTy at hwk ⊢
+        rw [(addFactory_fields hadd).1]; exact hwk
+      exact DeclsWellTyped.cons _ _ _ _ _ _
+        (DeclWellTyped.func s.C C₁ [] (constantFunc c τ) .empty
+          (constantFunc_nonrec c τ) (addFactory_name_fresh hadd) (constantFunc_wellTyped hτ hwk)
+          (factoryExtendedBy_of_addFactory hadd))
+        (ih (s := s.registerFunc C₁ (constantFunc c τ)) hwk₁ h)
+    · exact absurd h (by simp)
+
+/-- Soundness of the distinct step: the emitted constants are well-typed and extend `C`, and the
+    `distinct` over them is well-typed in the grown context. On a factory clash nothing is emitted
+    and the state is unchanged. -/
+theorem genDeclDistinct_sound (P : Program) {s : GenState} {b : Bounds}
+    (hinv : Inv s) {ds : List Decl} {s' : GenState}
+    (h : (ds, s') ∈ SPMF.support (genDeclDistinct (G := SPMF) s b)) :
+    DeclsWellTyped P s.C [] ds s'.C ∧ Inv s' := by
+  simp only [genDeclDistinct, mem_support_bind_iff] at h
+  obtain ⟨⟨nm, τ, constNames⟩, hparts, hmatch⟩ := h
+  have hτ : LMonoTy.freeVars τ = [] := genDistinctAssertion_ground hparts
+  -- The group's type comes from `genNonRecursiveArgTy`, so it is well-kinded in `s.C` by `ctxOk`.
+  have hτwk : s.C.WellKindedTy τ := by
+    simp only [genDistinctAssertion, mem_support_bind_iff, mem_support_pure_iff,
+      Prod.mk.injEq] at hparts
+    obtain ⟨_, _, τ', hτ', _, _, _, _, _, hτ_eq, _⟩ := hparts
+    exact hτ_eq ▸ wellKindedTy_of_genNonRecursiveArgTy hinv.ctxOk hτ'
+  split at hmatch
+  · rename_i hgate
+    split at hmatch
+    · rename_i s₁ hreg
+      simp only [mem_support_pure_iff, Prod.mk.injEq] at hmatch
+      obtain ⟨hds, hs'⟩ := hmatch
+      subst hds hs'
+      simp only [Bool.and_eq_true, decide_eq_true_eq] at hgate
+      obtain ⟨hlen, _⟩ := hgate
+      have hsig : ∀ f ∈ constNames.map (constantFunc · τ),
+          StrataGenerators.Function.FuncSigOk s.C f := by
+        intro f hf
+        obtain ⟨c, _, rfl⟩ := List.mem_map.mp hf
+        exact StrataGenerators.Function.FuncSigOk.of_funcWellTyped
+          (constantFunc_wellTyped (ts := []) hτ hτwk)
+      obtain ⟨hinv₁, hext, _⟩ := registerFuncs_sound hinv hreg hsig
+      have hlook : ∀ c ∈ constNames, s₁.C.functions[c]? = some (constantFunc c τ).toLFunc := by
+        intro c hc
+        obtain ⟨g, hg, hgeq⟩ := hext.contains_new (constantFunc c τ).toLFunc
+          (List.mem_map.mpr ⟨constantFunc c τ, List.mem_map.mpr ⟨c, hc, rfl⟩, rfl⟩)
+        rw [hgeq] at hg
+        exact hg
+      have hlen' : 2 ≤ (distinctElems τ constNames).length := by
+        simpa [distinctElems] using hlen
+      refine ⟨declsWellTyped_append
+        (registerFuncs_constants_wellTyped P hτ constNames hτwk hreg) ?_, ?_⟩
+      · exact DeclsWellTyped.cons _ _ _ _ _ _
+          (DeclWellTyped.distinct s₁.C [] ⟨nm, ()⟩ (distinctElems τ constNames) .empty
+            hlen' ⟨τ, distinctElems_typed hlook⟩ (distinctElems_annots hτ))
+          (DeclsWellTyped.nil _ _)
+      · have hgrown := inv_grow_reserved hinv₁ (constNames ++ [nm])
+        rw [(registerFuncs_fields hreg).1] at hgrown
+        simpa using hgrown
+    · simp only [mem_support_pure_iff, Prod.mk.injEq] at hmatch
+      obtain ⟨hds, hs'⟩ := hmatch
+      subst hds hs'
+      exact ⟨DeclsWellTyped.nil _ _, hinv⟩
+  · simp only [mem_support_pure_iff, Prod.mk.injEq] at hmatch
+    obtain ⟨hds, hs'⟩ := hmatch
+    subst hds hs'
+    exact ⟨DeclsWellTyped.nil _ _, hinv⟩
+
 /-! ## Per-declaration soundness: recursive function blocks -/
 
 /-- Dropping `inline` attributes keeps a function well typed. -/

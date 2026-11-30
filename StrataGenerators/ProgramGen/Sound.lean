@@ -274,6 +274,53 @@ theorem factoryExtendedBy_of_addFactory
       · right; simp
       · left; exact hmem'
 
+/-- Registering functions extends the context by exactly those functions, in order. -/
+theorem registerFuncs_extended : ∀ {fs : List Function} {s s₁ : GenState},
+    s.registerFuncs fs = some s₁ →
+      FactoryExtendedBy (fun f g => g = f) s.C s₁.C (fs.map (·.toLFunc))
+  | [], s, s₁, h => by
+    simp only [GenState.registerFuncs, Option.some.injEq] at h
+    subst h
+    exact factoryExtendedBy_nil _
+  | f :: fs, s, s₁, h => by
+    simp only [GenState.registerFuncs] at h
+    cases hadd : s.C.addFactoryFunctionWithError f.toLFunc with
+    | error e =>
+      simp only [hadd, reduceCtorEq] at h
+    | ok C₁ =>
+      simp only [hadd] at h
+      exact factoryExtendedBy_append (factoryExtendedBy_of_addFactory hadd)
+        (registerFuncs_extended h)
+
+/-- A list of functions with distinct names, none the name of a function of the context, is
+    accepted by the context, one after the other. -/
+theorem registerFuncs_isSome {s : GenState} {fs : List Function}
+    (hnodup : (fs.map fun f => f.name.name).Nodup)
+    (hfresh : ∀ f ∈ fs, f.name.name ∉ s.C.functions) :
+    ∃ s', s.registerFuncs fs = some s' := by
+  induction fs generalizing s with
+  | nil => exact ⟨s, rfl⟩
+  | cons f fs ih =>
+    have hfname : f.toLFunc.name.name = f.name.name := rfl
+    have hfmem : f.toLFunc.name.name ∉ s.C.functions := by
+      rw [hfname]
+      exact hfresh f List.mem_cons_self
+    have hadd : s.C.addFactoryFunctionWithError f.toLFunc =
+        .ok { s.C with functions := s.C.functions.push f.toLFunc hfmem } := by
+      unfold LContext.addFactoryFunctionWithError Lambda.Factory.tryPush
+      rw [dite_eq_right hfmem]
+      rfl
+    have hext := factoryExtendedBy_of_addFactory hadd
+    have hnodup' := (List.nodup_cons.mp hnodup)
+    obtain ⟨s', hs'⟩ := ih (s := s.registerFunc _ f) hnodup'.2 (by
+      intro g hg hgmem
+      rcases hext.no_other g.name.name hgmem with hold | hnew
+      · exact hfresh g (List.mem_cons_of_mem _ hg) hold
+      · simp only [List.map_cons, List.map_nil, List.mem_singleton, hfname] at hnew
+        exact hnodup'.1 (List.mem_map.mpr ⟨g, hg, hnew⟩))
+    refine ⟨s', ?_⟩
+    simp only [GenState.registerFuncs, hadd, hs']
+
 /-- A successful `addFactoryFunctionWithError` means the function's name was not yet in the
     table: adding a name that is already present fails. -/
 theorem addFactory_name_fresh {C C' : LContext CoreLParams} {fn : LFunc CoreLParams}
@@ -1142,170 +1189,16 @@ theorem constantFunc_wellTyped {C : LContext CoreLParams} {ts : TypeScopes}
     simp only [constantFunc, ListMap.values, List.mem_cons, List.not_mem_nil, or_false] at hty
     rw [hty]; exact hwk
 
-/-- A successful `addConstants` run on `c :: cs` adds the constant `c` and then runs on `cs`. -/
-theorem addConstants_cons {τ : LMonoTy} {c : String} {cs : List String}
-    {C C' : LContext CoreLParams} {ds : List Decl}
-    (h : addConstants C τ (c :: cs) = some (C', ds)) :
-    ∃ C₁ ds', C.addFactoryFunctionWithError (constantFunc c τ).toLFunc = .ok C₁ ∧
-      addConstants C₁ τ cs = some (C', ds') ∧ ds = mkConstantDecl c τ :: ds' := by
-  simp only [addConstants] at h
-  cases hadd : C.addFactoryFunctionWithError (constantFunc c τ).toLFunc with
-  | error e => simp [hadd] at h
-  | ok C₁ =>
-    simp only [hadd] at h
-    cases hrest : addConstants C₁ τ cs with
-    | none => simp [hrest] at h
-    | some pr =>
-      obtain ⟨C₂, ds'⟩ := pr
-      simp only [hrest, Option.some.injEq, Prod.mk.injEq] at h
-      obtain ⟨rfl, rfl⟩ := h
-      exact ⟨C₁, ds', rfl, hrest, rfl⟩
-
-/-- A successful `addConstants` run keeps every function entry of the context it starts from. -/
-theorem addConstants_preserves {τ : LMonoTy} :
-    ∀ (names : List String) (C C' : LContext CoreLParams) (ds : List Decl),
-      addConstants C τ names = some (C', ds) →
-      ∀ (nm : String) (g : LFunc CoreLParams), C.functions[nm]? = some g →
-        C'.functions[nm]? = some g := by
-  intro names
+/-- The constant declarations of a group declare exactly the group's names, in order. -/
+theorem declNames_constants (τ : LMonoTy) (names : List String) :
+    declNames (names.map (mkConstantDecl · τ)) = names := by
   induction names with
-  | nil =>
-    intro C C' ds h nm g hg
-    simp only [addConstants, Option.some.injEq, Prod.mk.injEq] at h
-    obtain ⟨rfl, rfl⟩ := h
-    exact hg
+  | nil => simp [declNames]
   | cons c cs ih =>
-    intro C C' ds h nm g hg
-    obtain ⟨C₁, ds', hadd, hrest, rfl⟩ := addConstants_cons h
-    exact ih C₁ C' ds' hrest nm g ((factoryExtendedBy_of_addFactory hadd).preserves_old nm g hg)
-
-/-- After a successful `addConstants` run, each of its names holds the constant declared at `τ`. -/
-theorem addConstants_lookup {τ : LMonoTy} :
-    ∀ (names : List String) (C C' : LContext CoreLParams) (ds : List Decl),
-      addConstants C τ names = some (C', ds) →
-      ∀ c ∈ names, C'.functions[c]? = some (constantFunc c τ).toLFunc := by
-  intro names
-  induction names with
-  | nil => intro C C' ds _ c hc; exact absurd hc List.not_mem_nil
-  | cons d ds ih =>
-    intro C C' es h c hc
-    obtain ⟨C₁, es', hadd, hrest, rfl⟩ := addConstants_cons h
-    rcases List.mem_cons.mp hc with rfl | hc
-    · obtain ⟨g, hg, rfl⟩ := (factoryExtendedBy_of_addFactory hadd).contains_new _
-        List.mem_cons_self
-      exact addConstants_preserves ds C₁ C' es' hrest _ _ hg
-    · exact ih C₁ C' es' hrest c hc
-
-/-- The constants are well-typed and extend the context: a successful `addConstants` run is a
-    declaration-list typing from `C` to the grown `C'`, one function declaration per constant. -/
-theorem addConstants_sound (P : Program) {τ : LMonoTy} (hτ : LMonoTy.freeVars τ = []) :
-    ∀ (names : List String) (C C' : LContext CoreLParams) (ds : List Decl),
-      C.WellKindedTy τ →
-      addConstants C τ names = some (C', ds) → DeclsWellTyped P C [] ds C' := by
-  intro names
-  induction names with
-  | nil =>
-    intro C C' ds _ h
-    simp only [addConstants, Option.some.injEq, Prod.mk.injEq] at h
-    obtain ⟨rfl, rfl⟩ := h
-    exact DeclsWellTyped.nil _ _
-  | cons c cs ih =>
-    intro C C' ds hwk h
-    obtain ⟨C₁, ds', hadd, hrest, rfl⟩ := addConstants_cons h
-    -- Adding a factory function leaves `knownTypes` alone, so `WellKindedTy` survives.
-    have hwk₁ : C₁.WellKindedTy τ := by
-      unfold LContext.WellKindedTy at hwk ⊢
-      rw [(addFactory_fields hadd).1]; exact hwk
-    exact DeclsWellTyped.cons _ _ _ _ _ _
-      (DeclWellTyped.func C C₁ [] (constantFunc c τ) .empty
-        (constantFunc_nonrec c τ) (addFactory_name_fresh hadd) (constantFunc_wellTyped hτ hwk)
-        (factoryExtendedBy_of_addFactory hadd))
-      (ih C₁ C' ds' hwk₁ hrest)
-
-/-- **`Inv` survives the constant run.** Each add only grows the function factory
-    (`inv_addFactory`), and `reserved` is untouched until the step's end. -/
-theorem addConstants_inv {τ : LMonoTy} :
-    ∀ (names : List String) {s : GenState} {C' : LContext CoreLParams} {ds : List Decl},
-      Inv s → addConstants s.C τ names = some (C', ds) → Inv { s with C := C' } := by
-  intro names
-  induction names with
-  | nil =>
-    intro s C' ds hinv h
-    simp only [addConstants, Option.some.injEq, Prod.mk.injEq] at h
-    obtain ⟨rfl, _⟩ := h
-    exact hinv
-  | cons c cs ih =>
-    intro s C' ds hinv h
-    obtain ⟨C₁, ds', hadd, hrest, rfl⟩ := addConstants_cons h
-    -- Add `c`, then recurse from the grown state (whose `.C` is `C₁`). A constant has the
-    -- type scheme of its signature.
-    have hty : ∀ f ∈ [(constantFunc c τ).toLFunc], f.type =
-        .ok (.forAll f.typeArgs (LMonoTy.mkArrow' f.output (f.inputs.map Prod.snd))) := by
-      intro f hf
-      rw [List.mem_singleton.mp hf]
-      rfl
-    exact ih (s := { s with C := C₁ })
-      (inv_addFactory hinv hadd (hinv.exprCtx.extend (factoryExtendedBy_of_addFactory hadd) hty))
-      hrest
-
-/-- The names a successful `addConstants` run declares are exactly its input
-    names, in order. -/
-theorem addConstants_declNames {τ : LMonoTy} :
-    ∀ (names : List String) (C C' : LContext CoreLParams) (ds : List Decl),
-      addConstants C τ names = some (C', ds) → declNames ds = names := by
-  intro names
-  induction names with
-  | nil =>
-    intro C C' ds h
-    simp only [addConstants, Option.some.injEq, Prod.mk.injEq] at h
-    obtain ⟨_, rfl⟩ := h
-    simp [declNames]
-  | cons c cs ih =>
-    intro C C' ds h
-    obtain ⟨C₁, ds', hadd, hrest, rfl⟩ := addConstants_cons h
-    have hcons : declNames (mkConstantDecl c τ :: ds') = c :: declNames ds' := by
+    have hcons : declNames (mkConstantDecl c τ :: cs.map (mkConstantDecl · τ)) =
+        c :: declNames (cs.map (mkConstantDecl · τ)) := by
       simp [declNames, mkConstantDecl, constantFunc, Decl.names, Decl.name]
-    rw [hcons, ih C₁ C' ds' hrest]
-
-/-- Soundness of the distinct step: the emitted constants are well-typed and extend `C`, and the
-    `distinct` over them is well-typed in the grown context. On a factory clash nothing is emitted
-    and the state is unchanged. -/
-theorem genDeclDistinct_sound (P : Program) {s : GenState} {b : Bounds}
-    (hinv : Inv s) {ds : List Decl} {s' : GenState}
-    (h : (ds, s') ∈ SPMF.support (genDeclDistinct (G := SPMF) s b)) :
-    DeclsWellTyped P s.C [] ds s'.C ∧ Inv s' := by
-  refine IsSoundFor.of_mem_pair h ?_
-  rw [IsSoundFor.iff_obs]; unfold genDeclDistinct
-  walk [(isSoundFor_self_support (genDistinctAssertion (G := SPMF) s.baseTypes s.tyCons s.reserved
-    b.maxDistinctVars b.tySize)).obs]
-  next parts hparts hgate C' constDecls hadd =>
-    obtain ⟨nm, τ, constNames⟩ := parts
-    have hτ : LMonoTy.freeVars τ = [] := genDistinctAssertion_ground hparts
-    -- The group's type comes from `genNonRecursiveArgTy`, so it is well-kinded in `s.C` by `ctxOk`.
-    have hτwk : s.C.WellKindedTy τ := by
-      simp only [genDistinctAssertion, mem_support_bind_iff, mem_support_pure_iff,
-        Prod.mk.injEq] at hparts
-      obtain ⟨_, _, τ', hτ', _, _, _, _, _, hτ_eq, _⟩ := hparts
-      exact hτ_eq ▸ wellKindedTy_of_genNonRecursiveArgTy hinv.ctxOk hτ'
-    simp only [Bool.and_eq_true, decide_eq_true_eq] at hgate
-    obtain ⟨hlen, _⟩ := hgate
-    -- The constants take `C` to `C'`, then the `distinct` leaves `C'` unchanged.
-    refine declsWellTyped_append
-      (addConstants_sound P hτ constNames s.C C' constDecls hτwk hadd) ?_
-    have hlen' : 2 ≤ (distinctElems τ constNames).length := by
-      simpa [distinctElems] using hlen
-    exact DeclsWellTyped.cons _ _ _ _ _ _
-      (DeclWellTyped.distinct C' [] ⟨nm, ()⟩ (distinctElems τ constNames) .empty
-        hlen' ⟨τ, distinctElems_typed (addConstants_lookup constNames s.C C' constDecls hadd)⟩
-        (distinctElems_annots hτ))
-      (DeclsWellTyped.nil _ _)
-  next parts _ _ C' constDecls hadd =>
-    obtain ⟨nm, τ, constNames⟩ := parts
-    -- `C` grew by the constants' factory entries; `reserved` by their names plus `nm`.
-    have hgrown := inv_grow_reserved (s := { s with C := C' })
-      (addConstants_inv constNames hinv hadd) (constNames ++ [nm])
-    simpa using hgrown
-  all_goals first | exact DeclsWellTyped.nil _ _ | exact hinv
+    rw [List.map_cons, hcons, ih]
 
 /-! ## Per-declaration soundness: abstract types
 
@@ -1553,15 +1446,14 @@ theorem genDeclDistinct_names {s : GenState} {b : Bounds} {ds : List Decl} {s' :
   refine IsSoundFor.of_mem_pair h ?_
   rw [IsSoundFor.iff_obs]; unfold genDeclDistinct
   walk [hD.obs]
-  next t ht _ C' constDecls hadd =>
+  next t ht _ s₁ hreg =>
     obtain ⟨nm, τ, cs⟩ := t
     obtain ⟨hnm_fresh, hcs_fresh, hcs_nodup⟩ := ht
     -- The emitted names are `cs ++ [nm]`.
-    have hconst : declNames constDecls = cs :=
-      addConstants_declNames cs s.C C' constDecls hadd
+    have hconst : declNames (cs.map (mkConstantDecl · τ)) = cs := declNames_constants τ cs
     have hdist : declNames [mkDistinctDecl nm (distinctElems τ cs)] = [nm] := by
       simp [declNames, mkDistinctDecl, Decl.names, Decl.name]
-    have hdn : declNames (constDecls ++ [mkDistinctDecl nm (distinctElems τ cs)])
+    have hdn : declNames (cs.map (mkConstantDecl · τ) ++ [mkDistinctDecl nm (distinctElems τ cs)])
         = cs ++ [nm] := by
       rw [declNames_append, hconst, hdist]
     refine namesStep_of_prepend ?_ ?_ ?_
@@ -1783,24 +1675,12 @@ theorem typeNamesNotLocal_type {t : TypeDecl} {md : MetaData Expression}
     Decl.names] at hx
   exact Bool.eq_false_iff.mp (h x hx)
 
-/-- No declaration that `addConstants` emits is a type declaration. -/
-theorem addConstants_kind {τ : LMonoTy} :
-    ∀ (names : List String) (C C' : LContext CoreLParams) (ds : List Decl),
-      addConstants C τ names = some (C', ds) → ∀ d ∈ ds, declNameKind d ≠ .type := by
-  intro names
-  induction names with
-  | nil =>
-    intro C C' ds h
-    simp only [addConstants, Option.some.injEq, Prod.mk.injEq] at h
-    obtain ⟨_, rfl⟩ := h
-    simp
-  | cons c cs ih =>
-    intro C C' ds h
-    obtain ⟨C₁, ds', _, hrest, rfl⟩ := addConstants_cons h
-    intro d hd
-    rcases List.mem_cons.mp hd with rfl | hd'
-    · simp [declNameKind, mkConstantDecl, Decl.kind]
-    · exact ih C₁ C' ds' hrest d hd'
+/-- No constant declaration is a type declaration. -/
+theorem constants_kind (τ : LMonoTy) (names : List String) :
+    ∀ d ∈ names.map (mkConstantDecl · τ), declNameKind d ≠ .type := by
+  intro d hd
+  obtain ⟨c, _, rfl⟩ := List.mem_map.mp hd
+  simp [declNameKind, mkConstantDecl, Decl.kind]
 
 /-- No type name that a declaration step emits is a local type name. -/
 theorem genDeclStep_typeNames {s : GenState} {b : Bounds} {ds : List Decl} {s' : GenState}
@@ -1838,20 +1718,15 @@ theorem genDeclStep_typeNames {s : GenState} {b : Bounds} {ds : List Decl} {s' :
     simp only [genDeclDistinct, mem_support_bind_iff] at hmem
     obtain ⟨⟨nm, τ, cs⟩, _, hmatch⟩ := hmem
     split at hmatch
-    · cases hadd : addConstants s.C τ cs with
-      | none =>
-        rw [hadd] at hmatch
-        simp only [mem_support_pure_iff, Prod.mk.injEq] at hmatch
-        obtain ⟨rfl, _⟩ := hmatch
-        exact typeNamesNotLocal_of_kind (by simp)
-      | some pr =>
-        obtain ⟨C', constDecls⟩ := pr
-        rw [hadd] at hmatch
-        simp only [mem_support_pure_iff, Prod.mk.injEq] at hmatch
+    · split at hmatch
+      · simp only [mem_support_pure_iff, Prod.mk.injEq] at hmatch
         obtain ⟨rfl, _⟩ := hmatch
         refine typeNamesNotLocal_append
-          (typeNamesNotLocal_of_kind (addConstants_kind cs s.C C' constDecls hadd)) ?_
+          (typeNamesNotLocal_of_kind (constants_kind τ cs)) ?_
         exact typeNamesNotLocal_of_kind (by simp [declNameKind, mkDistinctDecl, Decl.kind])
+      · simp only [mem_support_pure_iff, Prod.mk.injEq] at hmatch
+        obtain ⟨rfl, _⟩ := hmatch
+        exact typeNamesNotLocal_of_kind (by simp)
     · simp only [mem_support_pure_iff, Prod.mk.injEq] at hmatch
       obtain ⟨rfl, _⟩ := hmatch
       exact typeNamesNotLocal_of_kind (by simp)

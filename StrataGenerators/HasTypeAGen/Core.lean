@@ -813,8 +813,8 @@ def freshenBoundVars (boundVars : List TyIdentifier) (monoTy : LMonoTy)
   -- The conflicting type variables are the ones that appear in `varsAlreadyInUse`
   let conflictingTyVars := boundVars.filter (· ∈ varsAlreadyInUse)
 
-  -- Aggregate all the type variables that are in use
-  let allTypeVarsInUse := varsAlreadyInUse ++ conflictingTyVars
+  -- Aggregate all the type variables that are in use, which includes every bound variable
+  let allTypeVarsInUse := varsAlreadyInUse ++ boundVars
 
   -- The fresh names, which are the names outside the set of each name in use.
   let numFreshNames := allTypeVarsInUse.length + conflictingTyVars.length + 1
@@ -1649,17 +1649,22 @@ def genLExprBase [Gen G] (fctx : FVarCtx) (octx : OpCtx) (pctx : PolyOpCtx)
           then pickFVar fctx _ hf
           else default) ]
       (by simp)
-  -- The same three leaves at depth `n + 1`, and also the monomorphic Indir branch
-  -- and the polymorphic IndirPoly branch that each named arm has. Indir applies an
+  -- The same three leaves at depth `n + 1`, and also the application, conditional, monomorphic
+  -- Indir and polymorphic IndirPoly branches that each named arm has. Indir applies an
   -- operator whose result type is `τ`, and a constructor of the datatype is such an
   -- operator. IndirPoly applies a polymorphic operator at an instance that it
   -- samples, and a derived function of a polymorphic datatype is such an operator.
-  -- The two branches put a compound term, such as `Cons(1, Nil)`, at the position of an argument. A variable
-  -- and a constructor of arity 0 are the two other terms that can fill that position.
+  -- The two branches put a compound term, such as `Cons(1, Nil)`, at the position of an argument.
+  -- A variable and a constructor of arity 0 are the two other terms that can fill that position.
   | n + 1, τ =>
     let bvars := bvarsOfType bctx τ
     frequency
-      [ (2, fun () =>
+      [ (1, fun () => genApp (genAppArgTy fctx octx tvars bctx n τ)
+                      (genLExprBase fctx octx pctx tvars bctx n) τ),
+        (2, fun () => genIte (genLExprBase fctx octx pctx tvars bctx n .bool)
+                              (genLExprBase fctx octx pctx tvars bctx n τ)
+                              (genLExprBase fctx octx pctx tvars bctx n τ)),
+        (2, fun () =>
           if hv : bvars.length > 0 then pickBVar bctx _ hv
           else if hf : (fvarsOfType fctx τ).length > 0
           then pickFVar fctx _ hf
@@ -1690,7 +1695,7 @@ def genLExprBase [Gen G] (fctx : FVarCtx) (octx : OpCtx) (pctx : PolyOpCtx)
           genIndirPolyCore fctx octx pctx bctx τ
             (genLExprBase fctx octx pctx tvars bctx n)
             (genLExprBase fctx octx pctx tvars bctx n τ)) ]
-      (by show 0 < 2+2+2+4+4; omega)
+      (by show 0 < 1+2+2+2+2+4+4; omega)
 
 
 /-- The depth-indexed IndirPoly rule, which is `genIndirPolyCore` with a default value for each of its

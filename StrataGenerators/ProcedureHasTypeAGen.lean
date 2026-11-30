@@ -375,26 +375,17 @@ theorem functional_append_of_space_disjoint
     exact absurd (hs₂ x (Map.mem_keys_of_mem m₂ x v₂ hx₂))
       (hs₁ x (Map.mem_keys_of_mem m₁ x v₁ hx₁)))
 
-/-- **Functionality of the in-out body seed.** The seed `(M ++ I) ++ (M ++ O) ++
-    oldVars M` is functional: the two signature halves `M ++ I` and `M ++ O` each
-    have distinct keys, and each of them is therefore functional. They also agree at a shared key. A key of both
-    halves is not a key of the input-only block, which is disjoint from the outputs, and it is not a key of the
-    output-only block, which is disjoint from the inputs. Therefore both entries come from the shared block
-    `M`, where `Nodup` forces equality; and `oldVars M`'s space-containing keys
-    are disjoint from the space-free generated names of `M`/`I`/`O`. -/
-theorem seed_functional
+/-- **Functionality of the signature.** With distinct keys in `M ++ I` and in `M ++ O`, the shared
+    block `M` leading both and `I`, `O` sharing no key with the other side, the inputs followed by
+    the outputs bind each key to a single type. -/
+theorem sig_functional
     (M I O : ListMap (Identifier Unit) LMonoTy)
     (hMnodup : (Map.keys M).Nodup)
     (hInNodup : (Map.keys (M ++ I)).Nodup)
     (hOutNodup : (Map.keys (M ++ O)).Nodup)
-    -- `I` shares no key with `M ++ O`, `O` shares no key with `M ++ I`:
     (hI_notMO : ∀ k ∈ Map.keys I, k ∉ Map.keys (M ++ O))
-    (hO_notMI : ∀ k ∈ Map.keys O, k ∉ Map.keys (M ++ I))
-    -- keys of M, I, O are space-free; keys of oldVars M contain a space:
-    (hMs : ∀ k ∈ Map.keys M, ' ' ∉ k.name.toList)
-    (hIs : ∀ k ∈ Map.keys I, ' ' ∉ k.name.toList)
-    (hOs : ∀ k ∈ Map.keys O, ' ' ∉ k.name.toList) :
-    Map.Functional (M ++ I ++ (M ++ O) ++ oldVars M) := by
+    (hO_notMI : ∀ k ∈ Map.keys O, k ∉ Map.keys (M ++ I)) :
+    Map.Functional (M ++ I ++ (M ++ O)) := by
   have hInFun : Map.Functional (M ++ I) := Map.functional_of_nodup _ hInNodup
   have hOutFun : Map.Functional (M ++ O) := Map.functional_of_nodup _ hOutNodup
   have hMFun : Map.Functional M := Map.functional_of_nodup _ hMnodup
@@ -411,8 +402,30 @@ theorem seed_functional
     have hxnO : x ∉ Map.keys O := fun hO => hO_notMI x hO hxMI
     have hm₂ : List.Mem (x, v₂) M := Map.mem_left_of_append_not_mem_keys M O x v₂ hx₂ hxnO
     exact hMFun x v₁ v₂ hm₁ hm₂
+  exact Map.functional_append (M ++ I) (M ++ O) hInFun hOutFun hagree
+
+/-- **Functionality of the in-out body seed.** The seed `(M ++ I) ++ (M ++ O) ++
+    oldVars M` is functional: the two signature halves `M ++ I` and `M ++ O` each
+    have distinct keys, and each of them is therefore functional. They also agree at a shared key.
+    A key of both halves is not a key of the input-only block, which is disjoint from the outputs,
+    and it is not a key of the output-only block, which is disjoint from the inputs. Therefore
+    both entries come from the shared block `M`, where `Nodup` forces equality; and `oldVars M`'s
+    space-containing keys are disjoint from the space-free generated names of `M`/`I`/`O`. -/
+theorem seed_functional
+    (M I O : ListMap (Identifier Unit) LMonoTy)
+    (hMnodup : (Map.keys M).Nodup)
+    (hInNodup : (Map.keys (M ++ I)).Nodup)
+    (hOutNodup : (Map.keys (M ++ O)).Nodup)
+    -- `I` shares no key with `M ++ O`, `O` shares no key with `M ++ I`:
+    (hI_notMO : ∀ k ∈ Map.keys I, k ∉ Map.keys (M ++ O))
+    (hO_notMI : ∀ k ∈ Map.keys O, k ∉ Map.keys (M ++ I))
+    -- keys of M, I, O are space-free; keys of oldVars M contain a space:
+    (hMs : ∀ k ∈ Map.keys M, ' ' ∉ k.name.toList)
+    (hIs : ∀ k ∈ Map.keys I, ' ' ∉ k.name.toList)
+    (hOs : ∀ k ∈ Map.keys O, ' ' ∉ k.name.toList) :
+    Map.Functional (M ++ I ++ (M ++ O) ++ oldVars M) := by
   have hSigFun : Map.Functional (M ++ I ++ (M ++ O)) :=
-    Map.functional_append (M ++ I) (M ++ O) hInFun hOutFun hagree
+    sig_functional M I O hMnodup hInNodup hOutNodup hI_notMO hO_notMI
   -- The signature keys are all space-free.
   have hSigSpace : ∀ k ∈ Map.keys (M ++ I ++ (M ++ O)), ' ' ∉ k.name.toList := by
     intro k hk
@@ -572,6 +585,106 @@ theorem procToTCtx_find_eq_ofList (sig : ListMap (Identifier Unit) LMonoTy)
   obtain ⟨rfl, rfl⟩ := hpe2
   rw [hfun a2 t1 t2 hp1 hp2]
 
+/-- For the generator's three blocks, no input-only key is an output key, and the in-out block is
+    exactly the part of the inputs whose key is an output key. -/
+theorem blocks_inout_conditions (M I O : ListMap (Identifier Unit) LMonoTy)
+    (hIdisj : ∀ k ∈ ListMap.keys I, k ∉ ListMap.keys M)
+    (hOdisj : ∀ k ∈ ListMap.keys O, k ∉ ListMap.keys (M ++ I)) :
+    (∀ k ∈ Map.keys I, k ∉ Map.keys (M ++ O)) ∧
+    (∀ p, List.Mem p I → ((ListMap.keys (M ++ O)).contains (Prod.fst p)) = false) ∧
+    (∀ p, List.Mem p M → ((ListMap.keys (M ++ O)).contains (Prod.fst p)) = true) := by
+  have hka : ∀ A B : ListMap (Identifier Unit) LMonoTy,
+      Map.keys (A ++ B) = Map.keys A ++ Map.keys B := fun A B => Map_keys_append A B
+  have hI_notMO : ∀ k ∈ Map.keys I, k ∉ Map.keys (M ++ O) := by
+    intro k hk hkMO
+    rw [hka] at hkMO
+    rcases List.mem_append.mp hkMO with h | h
+    · exact hIdisj k (by rwa [← Map_keys_eq_ListMap_keys]) (by rwa [← Map_keys_eq_ListMap_keys])
+    · refine hOdisj k (by rwa [← Map_keys_eq_ListMap_keys]) ?_
+      rw [← Map_keys_eq_ListMap_keys, hka]
+      exact List.mem_append_right _ hk
+  refine ⟨hI_notMO, ?_, ?_⟩
+  · rintro ⟨a, b⟩ hp
+    rw [Bool.eq_false_iff, ne_eq, List.contains_iff_mem, ← Map_keys_eq_ListMap_keys]
+    exact hI_notMO a (Map.mem_keys_of_mem I a b hp)
+  · rintro ⟨a, b⟩ hp
+    rw [List.contains_iff_mem, ← Map_keys_eq_ListMap_keys, hka]
+    exact List.mem_append_left _ (Map.mem_keys_of_mem M a b hp)
+
+/-- For a procedure header whose signature has the generator's three blocks, the in-out
+    parameters are the shared block. -/
+theorem getInoutParams_of_blocks (h : Procedure.Header) (M I O : ListMap (Identifier Unit) LMonoTy)
+    (hIn : h.inputs = M ++ I) (hOut : h.outputs = M ++ O)
+    (hIdisj : ∀ k ∈ ListMap.keys I, k ∉ ListMap.keys M)
+    (hOdisj : ∀ k ∈ ListMap.keys O, k ∉ ListMap.keys (M ++ I)) :
+    h.getInoutParams = M := by
+  obtain ⟨_, hI, hM⟩ := blocks_inout_conditions M I O hIdisj hOdisj
+  obtain ⟨name, tyArgs, inputs, outputs, lemmas⟩ := h
+  simp only at hIn hOut
+  subst hIn hOut
+  exact getInoutParams_inout name.name tyArgs (lemmas := lemmas) M I O hI hM
+
+/-- For a procedure whose signature has the generator's three blocks, the scope of its
+    preconditions agrees with the flat context of its inputs, and the scope of its postconditions
+    and body agrees with the flat context of its inputs, its outputs and the saved starting values
+    of its in-out block. -/
+theorem procScopes_equiv_of_blocks {P : Program} {C : LContext CoreLParams} {proc : Procedure}
+    (M I O : ListMap (Identifier Unit) LMonoTy) (hpw : ProcWellTyped P C [] proc)
+    (hIn : proc.header.inputs = M ++ I) (hOut : proc.header.outputs = M ++ O)
+    (hIdisj : ∀ k ∈ ListMap.keys I, k ∉ ListMap.keys M)
+    (hOdisj : ∀ k ∈ ListMap.keys O, k ∉ ListMap.keys (M ++ I)) :
+    Strata.Util.HMaps.Equiv (procInputScopes [] proc) (procToTCtx (M ++ I)).types ∧
+    Strata.Util.HMaps.Equiv (procBodyScopes [] proc)
+      (procToTCtx (M ++ I ++ (M ++ O) ++ oldVars M)).types := by
+  obtain ⟨⟨name, tyArgs, inputs, outputs, lemmas⟩, ⟨pre, post⟩, body⟩ := proc
+  simp only at hIn hOut
+  subst hIn hOut
+  have hka : ∀ A B : ListMap (Identifier Unit) LMonoTy,
+      Map.keys (A ++ B) = Map.keys A ++ Map.keys B := fun A B => Map_keys_append A B
+  have hInNodup : (Map.keys (M ++ I)).Nodup := by
+    rw [Map_keys_eq_ListMap_keys]; exact hpw.inputsNodup
+  have hOutNodup : (Map.keys (M ++ O)).Nodup := by
+    rw [Map_keys_eq_ListMap_keys]; exact hpw.outputsNodup
+  have hMnodup : (Map.keys M).Nodup := by
+    rw [hka] at hInNodup
+    exact (List.nodup_append.mp hInNodup).1
+  have hOk : ∀ k ∈ Map.keys O, k ∉ Map.keys (M ++ I) := by
+    simpa only [Map_keys_eq_ListMap_keys] using hOdisj
+  obtain ⟨hI_notMO, hI, hM⟩ := blocks_inout_conditions M I O hIdisj hOdisj
+  have hsig := sig_functional M I O hMnodup hInNodup hOutNodup hI_notMO hOk
+  have hinout := getInoutParams_of_blocks
+    { name := name, typeArgs := tyArgs, inputs := M ++ I, outputs := M ++ O, lemmas := lemmas }
+    M I O rfl rfl hIdisj hOdisj
+  have hfresh := hpw.oldNamesFresh
+  simp only [Procedure.Header.oldNamesFresh] at hfresh
+  rw [hinout] at hfresh
+  have hfun : Map.Functional (M ++ I ++ (M ++ O) ++ oldVars M) := by
+    refine Map.functional_append _ _ hsig
+      (Map.functional_of_nodup _ (oldVars_keys_nodup M hMnodup)) ?_
+    intro x v₁ v₂ hx₁ hx₂
+    exfalso
+    have hxo : x ∈ Map.keys (oldVars M) := Map.mem_keys_of_mem _ x v₂ hx₂
+    have hxs : x ∈ Map.keys (M ++ I ++ (M ++ O)) := Map.mem_keys_of_mem _ x v₁ hx₁
+    rw [Map.keys_eq_map_fst (oldVars M)] at hxo
+    obtain ⟨q, hq, rfl⟩ := List.mem_map.mp hxo
+    obtain ⟨p, hp, rfl⟩ := List.mem_map.mp hq
+    obtain ⟨a, b⟩ := p
+    refine hfresh a (by rw [← Map_keys_eq_ListMap_keys]; exact Map.mem_keys_of_mem M a b hp) ?_
+    rw [hka, hka, hka] at hxs
+    simp only [Map_keys_eq_ListMap_keys, ListMap_keys_append, List.mem_append] at hxs ⊢
+    tauto
+  have heq := procBodyScopes_inout name.name tyArgs (lemmas := lemmas) M I O hI hM hfun
+    pre post body
+  refine ⟨⟨fun k => ?_, True.intro⟩, heq⟩
+  have hfind := procToTCtx_find_eq_ofList _ hInNodup k
+  have hlhs : (procToTCtx (M ++ I)).types.find? k
+      = (Strata.Util.HMap.ofList (Map.fmap (fun mty => LTy.forAll [] mty) (M ++ I)).reverse).find?
+          k :=
+    Strata.Util.HMaps.find?_single_scope _ _
+  rw [hlhs, Strata.Util.HMaps.find?_single_scope] at hfind
+  exact hfind.symm
+
+
 /-- The outputs of a procedure that `genProcedure` draws have distinct names: the in-out block and
     the output-only block each have distinct names, and the output-only block avoids the in-out
     names. -/
@@ -581,7 +694,7 @@ theorem genProcedure_outputs_nodup {octx : OpCtx} {procs : ProcSigCtx} {C : LCon
       (genProcedure (G := SPMF) octx procs C Γ size len pctx (maxStmtSeqLen := maxStmtSeqLen))) :
     (ListMap.keys proc.header.outputs).Nodup := by
   simp only [genProcedure, genProcedureWith, mem_support_bind_iff, mem_support_pure_iff] at hproc
-  obtain ⟨_, _, typeArgs, _, rawM, hrawM, rawIn, _, rawOut, hrawOut, _, _, _, _, _, _, _, _,
+  obtain ⟨_, _, typeArgs, _, rawM, hrawM, rawIn, _, rawOut, hrawOut, _, _, _, _, _, _, _, _, _, _,
     rfl⟩ := hproc
   show (ListMap.keys (avoidFunctionNames C rawM ++ disjointInputs (avoidFunctionNames C rawOut)
     (avoidFunctionNames C rawM ++ disjointInputs (avoidFunctionNames C rawIn)
@@ -622,7 +735,7 @@ theorem genProcedure_sound (P : Program) (octx : OpCtx) (procs : ProcSigCtx)
   simp only [genProcedure, genProcedureWith, mem_support_bind_iff, mem_support_pure_iff] at hproc
   obtain ⟨name, _, typeArgs, htypeArgs, rawM, hrawM, rawIn, hrawIn,
           rawOut, hrawOut, pre, hpre, post, hpost,
-          ⟨body, C', ctx'⟩, hbody, lemmas, _, rfl⟩ := hproc
+          ⟨body, C', ctx'⟩, hbody, opq, _, lemmas, _, rfl⟩ := hproc
   -- The body length `l ≤ len` that the generator drew.
   obtain ⟨⟨⟨l, _⟩⟩, _, hbody⟩ := hbody
   -- The three blocks without the function names: `M` (in-out), `rawInputOnly` and
@@ -772,7 +885,7 @@ theorem genProcedure_sound (P : Program) (octx : OpCtx) (procs : ProcSigCtx)
   have heq := procBodyScopes_inout name typeArgs (lemmas := lemmas) M
     (disjointInputs rawInputOnly M)
     (disjointInputs rawOutputOnly (M ++ disjointInputs rawInputOnly M)) hIc hMc hseedFun
-    pre post (.structured body false)
+    pre post (.structured body opq)
   -- A contract clause drawn over a scope `ctx` is well-typed at `bool` in every variable
   -- scopes that bind each name of `ctx` at its type.
   have hcheck : ∀ (ctx : VarCtx) (ts : TypeScopes) (m : ListMap CoreLabel Procedure.Check),
@@ -865,7 +978,7 @@ theorem genProcedure_sound (P : Program) (octx : OpCtx) (procs : ProcSigCtx)
     exact hcheck _ _ post hseedFun hseedTyWK
       (fun x _ hx => (Strata.Util.HMaps.Equiv.find? heq x).trans hx) hpost
   · -- The body is generated with the type parameters rigid; its typing ignores rigid variables.
-    exact (ProcBodyWellTyped.structured body C' _ false
+    exact (ProcBodyWellTyped.structured body C' _ opq
       (statementsWellTyped_equiv_congr hbodyTyped heq)).withRigid C.rigidTypeVars
 
 /-- **Soundness of `genProcedure` at the ambient context.** Every procedure that `genProcedure`
@@ -897,8 +1010,8 @@ set_option maxHeartbeats 800000 in
     outputs are the shared block and then the output-only block. The shared block comes first in both. The keys
     of the input-only block are disjoint from the keys of the shared block, and the keys of the output-only
     block are disjoint from the keys of the other two. If the procedure also has a *structured*
-    body, and the sub-generators reach its name, type arguments, three signature blocks, lemma
-    names, contract and body, it is in `genProcedure`'s support.
+    body, opaque or not, and the sub-generators reach its name, type arguments, three signature
+    blocks, lemma names, contract and body, it is in `genProcedure`'s support.
 
     The three-block disjointness hypotheses (`hIdisjM`, `hOdisjMI`) are the
     completeness-only side-conditions witnessing that the generator's
@@ -940,8 +1053,8 @@ theorem genProcedure_complete (octx : OpCtx) (procs : ProcSigCtx)
     (proc : Procedure)
     (M I O : ListMap (Identifier Unit) LMonoTy)
     (bodyss : List Statement) (C' : LContext CoreLParams) (ctx' : VarCtx)
-    -- the generator makes only a structured body:
-    (hBodyEq : proc.body = .structured bodyss false)
+    -- the generator makes only a structured body, opaque or not:
+    {opq : Bool} (hBodyEq : proc.body = .structured bodyss opq)
     -- three-block decomposition (shared block `M` leading both):
     (hInputsEq : proc.header.inputs = M ++ I)
     (hOutputsEq : proc.header.outputs = M ++ O)
@@ -1024,6 +1137,7 @@ theorem genProcedure_complete (octx : OpCtx) (procs : ProcSigCtx)
           proc.spec.preconditions, ?_,
           proc.spec.postconditions, ?_,
           (bodyss, C', ctx'), ?_,
+          opq, ?_,
           proc.header.lemmas, mem_support_genNameList_iff size _ |>.mpr ⟨hLemmasLen, hLemmasReach⟩,
           ?_⟩
   · exact genTypeArgs_complete size proc.header.typeArgs hTyArgsNodup
@@ -1046,6 +1160,8 @@ theorem genProcedure_complete (octx : OpCtx) (procs : ProcSigCtx)
     -- is the body's `genStmtChain` support membership directly.
     rw [hMeq, hIeq, hI_eq, hOeq, hO_eq]
     exact ⟨⟨⟨bodyLen, Nat.zero_le _, hBodyLen⟩⟩, by simp, hBodyReach⟩
+  · -- the opacity flag is one of the two values the generator draws.
+    exact (mem_support_elements_iff (by simp)).mpr (by cases opq <;> simp)
   · -- the reassembled record equals `proc`.
     rw [hMeq, hIeq, hI_eq, hOeq, hO_eq]
     obtain ⟨⟨pname, ptyArgs, pinputs, poutputs, plemmas⟩, ⟨ppre, ppost⟩, pbody⟩ := proc
@@ -1053,5 +1169,141 @@ theorem genProcedure_complete (octx : OpCtx) (procs : ProcSigCtx)
     simp only at hInputsEq hOutputsEq hBodyEq ⊢
     subst hBodyEq hInputsEq hOutputsEq
     rfl
+
+/-- A name with a type in a signature is a key of it, with that type as an entry. -/
+theorem mem_toList_of_mem_keys {m : ListMap (Identifier Unit) LMonoTy} {x : Identifier Unit}
+    (hx : x ∈ m.keys) : ∃ τ, (x, τ) ∈ m.toList := by
+  induction m with
+  | nil => exact absurd hx List.not_mem_nil
+  | cons p rest ih =>
+    obtain ⟨y, τ⟩ := p
+    simp only [ListMap.keys, List.mem_cons] at hx
+    rcases hx with rfl | hx
+    · exact ⟨τ, List.mem_cons_self⟩
+    · obtain ⟨τ', hτ'⟩ := ih hx
+      exact ⟨τ', List.mem_cons_of_mem _ hτ'⟩
+
+/-- A variable of the scope that is not immutable has the same type in the writable part of the
+    scope. -/
+theorem find?_writable {imm : List (Identifier Unit)} {x : Identifier Unit} {ty : LMonoTy} :
+    ∀ ctx : VarCtx, Map.find? ctx x = some ty → x ∉ imm →
+    Map.find? (VarCtx.writable imm ctx) x = some ty
+  | [], h, _ => by simp only [Map.find?] at h; exact absurd h (by simp)
+  | (a, b) :: rest, h, hx => by
+    by_cases hax : a = x
+    · subst hax
+      have hkeep : (!imm.contains a) = true := by
+        simp only [Bool.not_eq_true', List.contains_eq_mem, decide_eq_false_iff_not]
+        exact hx
+      simp only [Map.find?, ite_true] at h
+      simp only [VarCtx.writable, List.filter_cons, hkeep, ite_true, Map.find?]
+      simp only [h]
+    · simp only [Map.find?, hax, ite_false] at h
+      have ih := find?_writable rest h hx
+      simp only [VarCtx.writable, List.filter_cons] at ih ⊢
+      split
+      · simp only [Map.find?, hax, ite_false]
+        exact ih
+      · exact ih
+
+/-- Instantiating the type parameters by the images of a substitution agrees with that substitution
+    on every type over the parameters, when the parameters are distinct. -/
+theorem subst_zip_map_eq {typeArgs : List TyIdentifier} (S : Lambda.Subst)
+    (hnd : typeArgs.Nodup) {ty : LMonoTy} (hty : ∀ v ∈ ty.freeVars, v ∈ typeArgs) :
+    LMonoTy.subst (Strata.Util.HMaps.ofScopes
+      [typeArgs.zip (typeArgs.map fun a => LMonoTy.subst S (.ftvar a))]) ty =
+      LMonoTy.subst S ty := by
+  refine agree_on_freeVars_implies_subst_eq (fun v hv => ?_)
+  obtain ⟨i, hi, rfl⟩ := List.mem_iff_getElem.mp (hty v hv)
+  have hfind : Strata.Util.HMaps.find? (Strata.Util.HMaps.ofScopes
+      [typeArgs.zip (typeArgs.map fun a => LMonoTy.subst S (.ftvar a))]) typeArgs[i] =
+      some (LMonoTy.subst S (.ftvar typeArgs[i])) := by
+    refine Subst.find?_ofZip_of_mem_zip hnd ?_
+    exact List.mem_iff_getElem.mpr ⟨i, by simp [hi], by simp [List.getElem_zip]⟩
+  exact LMonoTy.subst_ftvar_of_some hfind
+
+/-- A list of call arguments in which an in-out argument never follows another kind of argument
+    is a run of in-out arguments followed by arguments that are not in-out. -/
+theorem inout_split : ∀ args : List (CallArg Expression),
+    args.Pairwise (fun a b => (∃ v, b = CallArg.inoutArg v) → ∃ v, a = CallArg.inoutArg v) →
+    ∃ (ids : List (Identifier Unit)) (rest : List (CallArg Expression)),
+      args = ids.map CallArg.inoutArg ++ rest ∧ ∀ a ∈ rest, ∀ v, a ≠ CallArg.inoutArg v
+  | [], _ => ⟨[], [], rfl, fun _ ha => absurd ha List.not_mem_nil⟩
+  | a :: tl, hpw => by
+    obtain ⟨hhead, htl⟩ := List.pairwise_cons.mp hpw
+    by_cases hin : ∃ v, a = CallArg.inoutArg v
+    · obtain ⟨v, rfl⟩ := hin
+      obtain ⟨ids, rest, heq, hrest⟩ := inout_split tl htl
+      exact ⟨v :: ids, rest, by rw [heq]; rfl, hrest⟩
+    · refine ⟨[], a :: tl, rfl, fun b hb v hbv => ?_⟩
+      rcases List.mem_cons.mp hb with rfl | hb'
+      · exact hin ⟨v, hbv⟩
+      · exact hin (hhead b hb' ⟨v, hbv⟩)
+
+/-- The number of arguments that a call passes for its callee's inputs is the number of its input
+    expressions. -/
+theorem length_inputArgs (args : List (CallArg Expression)) :
+    (CallArg.inputArgs args).length = (CallArg.getInputExprs args).length := by
+  induction args with
+  | nil => rfl
+  | cons a tl ih =>
+    cases a <;> simp only [CallArg.inputArgs, CallArg.getInputExprs, Calls.getInputExprs,
+      List.filter_cons, List.filterMap_cons] at ih ⊢ <;> simp_all
+
+/-- The number of arguments that a call passes for its callee's outputs is the number of its
+    result variables. -/
+theorem length_resultArgs (args : List (CallArg Expression)) :
+    (CallArg.resultArgs args).length = (CallArg.getLhs args).length := by
+  induction args with
+  | nil => rfl
+  | cons a tl ih =>
+    cases a <;> simp only [CallArg.resultArgs, CallArg.getLhs,
+      List.filter_cons, List.filterMap_cons] at ih ⊢ <;> simp_all
+
+/-- The in-out arguments of a list of in-out arguments are their identifiers. -/
+theorem getInoutArgs_map_inoutArg (ids : List (Identifier Unit)) :
+    CallArg.getInoutArgs (ids.map (CallArg.inoutArg (P := Expression))) = ids := by
+  induction ids with
+  | nil => rfl
+  | cons i tl ih =>
+    simp only [CallArg.getInoutArgs, List.map_cons, List.filterMap_cons] at ih ⊢
+    rw [ih]
+
+/-- A list with no in-out argument has no in-out argument. -/
+theorem getInoutArgs_of_no_inout : ∀ rest : List (CallArg Expression),
+    (∀ a ∈ rest, ∀ v, a ≠ CallArg.inoutArg v) → CallArg.getInoutArgs rest = []
+  | [], _ => rfl
+  | a :: tl, h => by
+    have ih := getInoutArgs_of_no_inout tl (fun b hb => h b (List.mem_cons_of_mem _ hb))
+    cases a with
+    | inoutArg v => exact absurd rfl (h _ List.mem_cons_self v)
+    | inArg e => simpa only [CallArg.getInoutArgs, List.filterMap_cons] using ih
+    | outArg v => simpa only [CallArg.getInoutArgs, List.filterMap_cons] using ih
+
+/-- The in-out arguments for the keys of a block name each entry of the block. -/
+theorem keys_map_inoutArg (M : @LMonoTySignature Unit) :
+    (ListMap.keys M).map (CallArg.inoutArg (P := Expression)) =
+      M.map (fun p => CallArg.inoutArg p.1) := by
+  induction M with
+  | nil => rfl
+  | cons hd tl ih =>
+    obtain ⟨k, v⟩ := hd
+    simp only [ListMap.keys, List.map_cons, ih]
+
+/-- A name that a signature gives a type is a key with that type as an entry. -/
+theorem mem_toList_of_find?_some {m : ListMap (Identifier Unit) LMonoTy} {x : Identifier Unit}
+    {τ : LMonoTy} (h : m.find? x = some τ) : (x, τ) ∈ m.toList := by
+  induction m with
+  | nil => simp only [ListMap.find?, reduceCtorEq] at h
+  | cons p rest ih =>
+    obtain ⟨a, b⟩ := p
+    have h' : (if a = x then some b else ListMap.find? rest x) = some τ := h
+    by_cases hax : a = x
+    · subst hax
+      simp only [↓reduceIte, Option.some.injEq] at h'
+      rw [h']
+      exact List.mem_cons_self
+    · simp only [hax, ↓reduceIte] at h'
+      exact List.mem_cons_of_mem _ (ih h')
 
 end StrataGenerators.Procedure
