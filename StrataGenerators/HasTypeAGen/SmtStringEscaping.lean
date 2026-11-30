@@ -58,7 +58,7 @@ def isPrintableAscii (c : Char) : Bool := c ≥ ' ' && c ≤ '~'
     path includes the format option `smtStringEscaping := true`, which selects the
     SMT escape function instead of the one for the Strata source. -/
 def escapedIsPrintableAscii (s : String) : Bool :=
-  match Strata.SMTDDM.termToString (Term.string s) with
+  match Strata.SMTDDM.termToString (Term.string! s) with
   | .ok out => out.toList.all isPrintableAscii
   | .error _ => false
 
@@ -67,7 +67,7 @@ def escapedIsPrintableAscii (s : String) : Bool :=
     output for `s` is correct. The harness reports this list on a failure, so that
     the counterexample names the codepoint and not only the string. -/
 def offendingCodepoints (s : String) : List Nat :=
-  match Strata.SMTDDM.termToString (Term.string s) with
+  match Strata.SMTDDM.termToString (Term.string! s) with
   | .ok out => (out.toList.filter (fun c => !isPrintableAscii c)).map Char.toNat |>.eraseDups
   | .error _ => []
 
@@ -111,10 +111,8 @@ def escapingAction (numTrials : Nat) : IO (Bool × Nat × Nat × Option String) 
         s!"first counterexample: {repr s} emitted with unescaped {hex}"
       | none => ""
     pure (false, passed, total,
-      some s!"EXPECTED FAILURE: the SMT escape function drops non-ASCII. \
-{failed} of {total} generated string literals go out as raw UTF-8. cvc5 rejects \
-them, and z3 measures them incorrectly, because `str.len` counts bytes and not \
-codepoints. {detail}. This property must turn green after a correction to the \
-escape function.")
+      some s!"the SMT escape function leaves non-ASCII in a string literal. \
+{failed} of {total} generated string literals go out as raw UTF-8. cvc5 rejects them, and z3 \
+measures them incorrectly, because `str.len` counts bytes and not codepoints. {detail}.")
 
 end StrataGenerators.SmtStringEscaping

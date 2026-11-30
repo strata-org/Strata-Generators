@@ -727,9 +727,10 @@ structure Inv (s : GenState) : Prop where
   /-- The in-out and out-only types of every callable procedure are well kinded in `C`; a call
       declares and writes variables at instances of them. -/
   sigsWK : ∀ sig ∈ s.procs, ∀ ty ∈ (sig.M ++ sig.O).values, s.C.WellKindedTy ty
-  /-- The in-out and out-only types of every callable procedure mention only the type parameters of
-      that procedure; a call declares variables at instances of them. -/
-  sigsTyVars : ∀ sig ∈ s.procs, ∀ ty ∈ (sig.M ++ sig.O).values, ∀ v ∈ ty.freeVars,
+  /-- The in-out, input-only and out-only types of every callable procedure mention only the type
+      parameters of that procedure; a call declares variables and reads inputs at instances of
+      them. -/
+  sigsTyVars : ∀ sig ∈ s.procs, ∀ ty ∈ (sig.M ++ sig.I ++ sig.O).values, ∀ v ∈ ty.freeVars,
     v ∈ sig.typeArgs
   /-- The operators and polymorphic schemes generated expressions draw on agree with the functions
       of `C`, and `C` gives every function the type scheme of its signature. -/
@@ -950,7 +951,8 @@ theorem inv_cons_reserved {s : GenState} (hinv : Inv s) (name : String) :
 theorem inv_cons_reserved_procs {s : GenState} (hinv : Inv s) (name : String)
     (sig : StrataGenerators.Stmt.ProcSig)
     (hsigWK : ∀ ty ∈ (sig.M ++ sig.O).values, s.C.WellKindedTy ty)
-    (hsigTyVars : ∀ ty ∈ (sig.M ++ sig.O).values, ∀ v ∈ ty.freeVars, v ∈ sig.typeArgs) :
+    (hsigTyVars : ∀ ty ∈ (sig.M ++ sig.I ++ sig.O).values, ∀ v ∈ ty.freeVars,
+      v ∈ sig.typeArgs) :
     Inv { s with reserved := name :: s.reserved, procs := sig :: s.procs } := by
   -- Every `Inv` field reads only `C`/`Γ`/`baseTypes`/`tyCons`/`dtCons`/`reserved`,
   -- all of which agree with `{ s with reserved := name :: s.reserved }`.
@@ -1505,7 +1507,7 @@ theorem genDeclFunction_names {s : GenState} {b : Bounds} {ds : List Decl} {s' :
   refine IsSoundFor.of_mem_pair h ?_
   rw [IsSoundFor.iff_obs]; unfold genDeclFunction; dsimp only
   walk [(true_law (genFunction (G := SPMF) [] s.octx b.funcDepth s.derivedPctx
-      (fun x => (StrataGenerators.Stmt.functionNames s.C).contains x) s.dtCons)).obs,
+      (fun _ => false) s.dtCons)).obs,
     (isSoundFor_self_support (genDeclName (G := SPMF) s.reserved)).obs]
   all_goals first
     | exact namesStep_nil

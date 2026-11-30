@@ -284,18 +284,15 @@ def shrinkCmds (inCtx : VarCtx) (cmds : List (Cmd Expression)) : List (List (Cmd
 -- ── The wrappers around the generators ────────────────────────────────
 
 /-- Makes one well-typed command in `IO`. The result holds the command, the input context and the
-    output context. No declared variable is named after a function of `cmdSeqCheckContext`. -/
+    output context. -/
 def genCmdIO (ctx : VarCtx := []) (depth : Nat := 2) : IO (Cmd Expression × VarCtx × VarCtx) := do
   let tvars : List TyIdentifier := []
-  let ⟨cmd, ctx'⟩ ← genCmd (G := IO) coreMonoOps tvars [] ctx depth []
-    (StrataGenerators.Stmt.functionNames cmdSeqCheckContext)
+  let ⟨cmd, ctx'⟩ ← genCmd (G := IO) coreMonoOps tvars [] ctx depth [] []
   return (cmd, ctx, ctx')
 
-/-- Makes a sequence of well-typed commands in `IO`. No declared variable is named after a function
-    of `cmdSeqCheckContext`. -/
+/-- Makes a sequence of well-typed commands in `IO`. -/
 def genCmdsIO (n : Nat := 5) (ctx : VarCtx := []) (depth : Nat := 2) :
     IO (List (Cmd Expression) × VarCtx × VarCtx) := do
   let tvars : List TyIdentifier := []
-  let (cmds, ctx') ← genCmds (G := IO) coreMonoOps tvars [] ctx depth n
-    (StrataGenerators.Stmt.functionNames cmdSeqCheckContext)
+  let (cmds, ctx') ← genCmds (G := IO) coreMonoOps tvars [] ctx depth n []
   return (cmds, ctx, ctx')

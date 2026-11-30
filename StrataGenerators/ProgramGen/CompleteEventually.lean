@@ -120,7 +120,6 @@ theorem extendDistinct_eventually {nm : String} {τ : LMonoTy} {constNames : Lis
     (hτ : Eventually fun d => τ ∈ SPMF.support
       (genNonRecursiveArgTy (G := SPMF) s.baseTypes s.tyCons [] d))
     (hτAllowed : mtyAllTyConsNames isAllowedName τ = true)
-    (hlen2 : 2 ≤ constNames.length)
     (hconsts : constNames ∈ SPMF.support
       (DatatypeGen.genFreshNames (G := SPMF) (nm :: s.reserved) constNames.length))
     (hconstsAllowed : ∀ c ∈ constNames, isAllowedName c = true)
@@ -131,7 +130,7 @@ theorem extendDistinct_eventually {nm : String} {τ : LMonoTy} {constNames : Lis
       SPMF.support (genDeclStep (G := SPMF) s (Bounds.uniform N fam)) :=
   (hτ.and (le_eventually constNames.length)).mono fun _ ⟨h₁, h₂⟩ =>
     genDeclStep_complete_of_mem (.inr (.inr (.inr (.inl
-      (genDeclDistinct_complete hnm hnmAllowed h₁ hτAllowed hlen2 (le_max_of_le_right h₂) hconsts
+      (genDeclDistinct_complete hnm hnmAllowed h₁ hτAllowed (le_max_of_le_right h₂) hconsts
         hconstsAllowed hreg)))))
 
 theorem extendDatatype_eventually {block : MutualDatatype Unit} {C' : LContext CoreLParams}
@@ -167,7 +166,7 @@ theorem extendProcedure_eventually {proc : Procedure} {nm : String}
 
 theorem extendFunction_eventually {nm : String} {func : Function} {s' : GenState}
     (hfunc : Eventually fun d => func ∈ SPMF.support (genFunction (G := SPMF) [] s.octx d
-      s.derivedPctx (fun x => (StrataGenerators.Stmt.functionNames s.C).contains x) s.dtCons))
+      s.derivedPctx (fun _ => false) s.dtCons))
     (hname : func.name = ⟨nm, ()⟩) (hnonrec : func.isRecursive = false)
     (hmeasure : func.measure = none)
     (hnm : nm ∈ SPMF.support (DatatypeGen.genFreshName (G := SPMF) s.reserved))
@@ -185,7 +184,7 @@ theorem extendRecFuncBlock_eventually {names : List String} {funcs : List Functi
     (hfnames : funcs.map (fun f => f.name.name) = names)
     (hsigs : ∀ f ∈ funcs, Eventually fun d => funcStub f ∈ SPMF.support (genFuncSig (G := SPMF)
       f.name.name d
-      (fun x => (StrataGenerators.Stmt.functionNames s.C).contains x || names.contains x)
+      (fun _ => false)
       s.dtCons))
     (hstub : s.registerFuncs (funcs.map funcStub) = some sStub)
     (hparts : ∀ f ∈ funcs, Eventually fun d => f ∈ SPMF.support (genFuncParts (G := SPMF)

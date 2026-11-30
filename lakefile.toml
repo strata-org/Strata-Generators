@@ -6,34 +6,31 @@ testDriver = "test"
 [[require]]
 name = "Strata"
 git = "https://github.com/strata-org/Strata"
-rev = "e2780190a237df6355430439931fa3c421ded476"
+rev = "e40cf2a561f1ea5c0343dfddcc7e7f8533554cc4"
 
-# We use Plausible's public v4.34 tag to ensure consistency in Lean version
+# We use Plausible's public v4.35 tag to ensure consistency in Lean version
 [[require]]
 name = "plausible"
 git = "https://github.com/leanprover-community/plausible"
-rev = "v4.34.0"
+rev = "v4.35.0"
 
-# We use a branch of Basalt where the Lean version is pinned to 4.34 
-# (Basalt's `main` branch is on 4.35). 
-# (Note: this is newer than Basalt's current 4.34 tag, which is out of date)
+# Basalt, pinned to a commit that builds with Lean 4.35.
 [[require]]
 name = "basalt"
 git = "https://github.com/hgoldstein95/basalt"
-rev = "lean-4.34"
+rev = "51b3f18298b39bcec0ab1d6d73091cd823bf1665"
 
-# Note: LSpec's `main` branch is on 4.31, not 4.30, so a warning will appear 
-# when we do `lake build` -- this is a benign warning and fine to ignore.
+# LSpec is pinned to the last commit before its v3 redesign, whose API `LSpecTestRunner` uses.
 [[require]]
 name = "LSpec"
 git = "https://github.com/argumentcomputer/LSpec"
-rev = "main"
+rev = "d8eb3e0d9a8e33fc116e6700df0418a1d8114508"
 
-# The mathlib release for Lean 4.34.0
+# The mathlib release for Lean 4.35.0
 [[require]]
 name = "mathlib"
 scope = "leanprover-community"
-rev = "v4.34.0"
+rev = "v4.35.0"
 
 [[lean_lib]]
 name = "StrataGenerators"

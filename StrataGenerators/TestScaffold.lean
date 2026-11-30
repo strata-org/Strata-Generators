@@ -252,7 +252,7 @@ instance : Shrinkable GenCmdWithCtx where
 def genCmdWithCtxG [Gen G] (ctxSize : Nat) : G GenCmdWithCtx := do
   let depth := 2
   let tvars : List TyIdentifier := []
-  let avoid := StrataGenerators.Stmt.functionNames cmdSeqCheckContext
+  let avoid : List String := []
   let (_, baseCtx) ← genCmds (G := G) coreMonoOps tvars [] [] depth ctxSize avoid
   let ⟨cmd, ctx'⟩ ← genCmd (G := G) coreMonoOps tvars [] baseCtx depth [] avoid
   pure ⟨cmd, baseCtx, ctx'⟩
@@ -284,8 +284,7 @@ instance : Shrinkable GenCmdsWithCtx where
 def genCmdsWithCtxG [Gen G] (n : Nat) : G GenCmdsWithCtx := do
   let depth := 2
   let tvars : List TyIdentifier := []
-  let (cmds, ctx') ← genCmds (G := G) coreMonoOps tvars [] [] depth n
-    (StrataGenerators.Stmt.functionNames cmdSeqCheckContext)
+  let (cmds, ctx') ← genCmds (G := G) coreMonoOps tvars [] [] depth n []
   pure ⟨cmds, [], ctx'⟩
 
 instance : Arbitrary GenCmdsWithCtx where
@@ -326,8 +325,7 @@ instance : Shrinkable GenFunction where
     property can read the matching type map. The depth grows with the size parameter of the harness, as it
     does in `genCmdWithCtxG`. -/
 def genFunctionG [Gen G] (fctx : FVarCtx) (depth : Nat) : G GenFunction := do
-  let func ← genFunction (G := G) fctx coreMonoOps depth []
-    (fun s => (StrataGenerators.Stmt.functionNames funcCheckContext).contains s)
+  let func ← genFunction (G := G) fctx coreMonoOps depth [] (fun _ => false)
   pure ⟨func, fctx⟩
 
 instance : Arbitrary GenFunction where
@@ -360,8 +358,7 @@ instance : Shrinkable ClosedGenFunction where
   shrink gf := (shrinkFuncWellFormed gf.func).map fun f' => { gf with func := f' }
 
 def genClosedFunctionG [Gen G] (depth : Nat) : G ClosedGenFunction := do
-  let func ← genFunction (G := G) [] coreMonoOps depth []
-    (fun s => (StrataGenerators.Stmt.functionNames funcCheckContext).contains s)
+  let func ← genFunction (G := G) [] coreMonoOps depth [] (fun _ => false)
   pure ⟨func⟩
 
 instance : Arbitrary ClosedGenFunction where
@@ -544,14 +541,12 @@ instance : Shrinkable GenProcs where
     (shrinkProcsList gp.procs).map ({ gp with procs := · })
 
 /-- Up to two top-level functions `F0`, `F1` over the partial operators, so a precondition can call
-    one and PrecondElim emits a `$$wf` procedure for it. No formal is named after a function of the
-    factory, a measure is dropped since the checker allows one only on a recursive function, and a
-    function the checker rejects is left out. -/
+    one and PrecondElim emits a `$$wf` procedure for it. A measure is dropped since the checker
+    allows one only on a recursive function, and a function the checker rejects is left out. -/
 def genProcsFuncs [Gen G] (depth : Nat) : G (List Core.Function) := do
   let nFuncs ← chooseNat 0 2
   let fs ← (List.range nFuncs).mapM fun i => do
-    let f ← genFunction (G := G) [] corePartialOps depth []
-      (fun x => (StrataGenerators.Stmt.functionNames stmtCheckContext).contains x)
+    let f ← genFunction (G := G) [] corePartialOps depth [] (fun _ => false)
     pure { f with name := ⟨s!"F{i}", ()⟩, measure := none }
   pure (fs.filter checkFunctionTypeChecks)
 

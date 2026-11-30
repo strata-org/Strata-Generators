@@ -10,6 +10,7 @@ import StrataGenerators.HasTypeAGen.IndirSupport
 -- `HasTypeAGen.Core`, so there is no cycle.
 import StrataGenerators.HasTypeAGen.Freshening
 import Strata.DL.Lambda.LTyUnify
+import Strata.DL.Str.CarrierProps
 -- `LTyUnifyProps` gives the substitution lemmas of Strata. Each result below about the unifier
 -- states *matching* completeness, and not most generality. Nothing here proves that
 -- `Constraints.unify` gives a most general unifier, and the substitution that it gives therefore has
@@ -1258,7 +1259,7 @@ def termDepth (bctx : BVarCtx) : LExpr' → Nat
 inductive AllTypesSimple (tvars : List TyIdentifier) : Nat → BVarCtx → LExpr' → Prop where
   | boolConst   : AllTypesSimple tvars n bctx (.boolConst genLoc b)
   | intConst    : AllTypesSimple tvars n bctx (.intConst genLoc k)
-  | strConst    : (∀ c ∈ s.toList, c ∈ StrataGenerators.PrimitiveGens.interestingChars) →
+  | strConst    : (∀ n ∈ s.cps, n ∈ StrataGenerators.PrimitiveGens.interestingCodepoints) →
                   AllTypesSimple tvars n bctx (.strConst genLoc s)
   | rationalConst   : (r : Rat) →
                   AllTypesSimple tvars n bctx (.rationalConst genLoc r)
@@ -1897,9 +1898,30 @@ open StrataGenerators.PrimitiveGens in
 private theorem natArbitrary_complete : IsCompleteFor (ArbNat.Nat.arbitrary (G := SPMF)) (fun _ => True) :=
   fun n _ => Nat_arbitrary_support_set n
 open StrataGenerators.PrimitiveGens in
-/-- `genInterestingString` can draw every string whose characters are all interesting characters. -/
-private theorem genInterestingString_complete : IsCompleteFor (genInterestingString (G := SPMF)) (fun s => ∀ c ∈ s.toList, c ∈ interestingChars) :=
-  fun s hs => genInterestingString_support_set s hs
+/-- `genInterestingSmtStr` can draw every SMT-LIB string whose codepoints are all in the pool. -/
+private theorem genInterestingSmtStr_complete : IsCompleteFor (genInterestingSmtStr (G := SPMF))
+    (fun t => ∀ n ∈ t.cps, n ∈ interestingCodepoints) := by
+  intro t ht
+  have hchars : ∀ c ∈ (String.ofList (t.cps.map Char.ofNat)).toList, c ∈ interestingChars := by
+    intro c hc
+    rw [String.toList_ofList, List.mem_map] at hc
+    obtain ⟨n, hn, rfl⟩ := hc
+    unfold interestingChars
+    exact List.mem_map.mpr ⟨n, ht n hn, rfl⟩
+  have hmap : (String.ofList (t.cps.map Char.ofNat)).toList.map Char.toNat = t.cps := by
+    rw [String.toList_ofList, List.map_map]
+    conv => rhs; rw [← List.map_id t.cps]
+    apply List.map_congr_left
+    intro n hn
+    exact interestingCodepoints_isValid n (ht n hn)
+  have hofs : Strata.SmtStr.ofString? (String.ofList (t.cps.map Char.ofNat)) = some t := by
+    unfold Strata.SmtStr.ofString?
+    rw [hmap]
+    exact Strata.Str.StrOf.ofList?_val t
+  rw [genInterestingSmtStr, SPMF.mem_support_bind_iff]
+  refine ⟨_, genInterestingString_support_set _ hchars, ?_⟩
+  rw [SPMF.mem_support_pure_iff, Strata.SmtStr.ofString!, hofs]
+
 open StrataGenerators.PrimitiveGens in
 /-- `genRat` can draw every rational number. -/
 private theorem genRat_complete : IsCompleteFor (genRat (G := SPMF)) (fun _ => True) := fun r _ => genRat_support_set r
@@ -1954,7 +1976,8 @@ local macro "complete_walk_zero" : tactic => `(tactic| (
   all_goals try (exfalso; first
     | exact hArrow _ _ rfl | exact hBool rfl | exact hInt rfl
     | exact hString rfl | exact hReal rfl | exact hBitvec _ rfl)
-  all_goals walk [natArbitrary_complete.obs, genInterestingString_complete.obs, genRat_complete.obs, (genBiasedBitVec_complete _).obs, default_complete.obs]
+  all_goals walk [natArbitrary_complete.obs, genInterestingSmtStr_complete.obs,
+    genRat_complete.obs, (genBiasedBitVec_complete _).obs, default_complete.obs]
   all_goals try (exact absurd (HasTypeA_unique hwt (.const rfl)) (by
     simp [LConst.ty, LMonoTy.bool, LMonoTy.int, LMonoTy.string, LMonoTy.real, LMonoTy.arrow]))
   all_goals simp_all [List.mem_map, bvarsOfType_mem_iff, fvarsOfType_mem_iff, opsOfType_mem_iff,
@@ -1981,7 +2004,7 @@ local macro "complete_walk_succ" : tactic => `(tactic| (
   all_goals try (exfalso; first
     | exact hArrow _ _ rfl | exact hBool rfl | exact hInt rfl
     | exact hString rfl | exact hReal rfl | exact hBitvec _ rfl)
-  all_goals walk [natArbitrary_complete.obs, genInterestingString_complete.obs,
+  all_goals walk [natArbitrary_complete.obs, genInterestingSmtStr_complete.obs,
     genRat_complete.obs, (genBiasedBitVec_complete _).obs, default_complete.obs, (hC _ _).obs,
     (hA _).obs, hG.obs, (hP _ _).obs]
   all_goals clear hC hA hG hP

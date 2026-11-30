@@ -381,20 +381,6 @@ def declBoundNames (d : Decl) : List String :=
     | _ => []
   d.names.map (·.name) ++ typeParams ++ declVarNames d ++ bodyNames ++ declFuncNames d
 
-/-- Whether a variable of a declaration is named like a function of `stmtCheckContext`, of an
-    earlier declaration of `P`, or of its own recursive block. -/
-def hasVarFunctionClash (P : Program) : Bool :=
-  go [] P.decls
-where
-  go (fns : List String) : List Decl → Bool
-    | [] => false
-    | d :: rest =>
-      let inScope := match d with
-        | .recFuncBlock .. => declFuncNames d ++ fns
-        | _ => fns
-      (declVarNames d).any (fun x => decide (x ∈ stmtCheckContext.functions) || inScope.contains x)
-        || go (declFuncNames d ++ fns) rest
-
 /-- Whether two declarations of `P` of different kinds share a name. -/
 def hasDeclKindClash (P : Program) : Bool :=
   P.decls.any fun d => P.decls.any fun e =>
@@ -454,7 +440,6 @@ def expectedRejectionCauses (P : Program) : List String :=
       || declWritesReservedType d) then
     ["reserved-name"] else [])
     ++ (if hasDeclKindClash P then ["decl-kind-clash"] else [])
-    ++ (if hasVarFunctionClash P then ["var-function-clash"] else [])
     ++ (if hasLocalTypeClash P then ["local-type-clash"] else [])
     ++ (if hasUndeterminedCallTyArg P then ["undetermined-call-tyarg"] else [])
 
@@ -588,11 +573,12 @@ def funcMeasureWithoutBody (func : Function) : Bool :=
 def checkFunctionTypeCheckerComplete (func : Function) : Bool :=
   checkFunctionTypeChecks func || checkerRejectionExpected { decls := [.func func .empty] }
 
-/-- The part of the checker's message for a function, an axiom or a `distinct` declaration that is
-    typed at a generated type variable that nothing declares, which is an open polymorphic
-    instance. The specification accepts such an instance and the checker refuses it. -/
+/-- The part of the checker's message for a function, an axiom, a `distinct` declaration or a
+    procedure whose type is left undetermined by an unresolved type variable: an open polymorphic
+    instance, or a binder whose annotation nothing determines. The specification accepts both
+    and the checker refuses them. -/
 def openInstanceRejectionMsg : String :=
-  "typed at a generated type variable that is not declared"
+  "leaves a type undetermined: it mentions an unresolved type variable"
 
 -- ── Structural statement shrinker ─────────────────────────────────────────
 --
