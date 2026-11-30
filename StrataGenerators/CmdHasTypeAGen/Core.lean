@@ -102,8 +102,8 @@ def indexedFreshName (base i : Nat) : String :=
 
 /-- Makes a fresh variable name that `ctx` does not hold and that is not in `avoid`. The generator
     draws a random name with `genIdentName`, and it falls back to the argument from length when that
-    name is already in the context or in `avoid`. A caller puts the names of the functions in scope
-    in `avoid`, because the typing rule of a declaration bans a variable named after a function.
+    name is already in the context or in `avoid`. A caller lists in `avoid` the names that a
+    generated name must differ from.
 
     The support of `genIdentName` is exactly the set of legal bare Core identifiers that are not
     reserved keywords, as `mem_support_genIdentName_iff_isId` states. Each name that this generator

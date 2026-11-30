@@ -18,11 +18,8 @@ def monoProperties : List TestDecl :=
             fun gp => checkMonoAllFuncsMonomorphic gp.prog),
         ("mono: no factory entry keeps its type parameters",
             fun gp => checkMonoFactoryMonomorphic gp.prog),
-        ("mono: output of monomorphization typechecks", fun gp => checkMonoOutputTypechecks gp.prog,
-            .knownFailure "the monomorphized output of a polymorphic procedure fails to \
-              re-typecheck, with or without `inout` parameters (one shrunk counterexample is \
-              `procedure nx<P, Hh, iU> (K : string, wf : real, Os : Map real iU, out PQuaJ : \
-              real) {}`)"),
+        ("mono: output of monomorphization typechecks",
+            fun gp => checkMonoOutputTypechecks gp.prog),
         ("mono: a second run changes nothing",
             fun gp => checkMonoSecondRun gp.prog),
         -- A reference to a dropped polymorphic original, anywhere in the output.

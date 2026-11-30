@@ -216,18 +216,6 @@ theorem WellKindedOk.mono {octx : OpCtx} {procs : ProcSigCtx}
   { h.toWellKindedAmbient.mono hmono with
     ctxWK := fun ty hty => wellKindedTy_mono hmono (h.ctxWK ty hty) }
 
-/-- Every function name of `C` is in `functionNames C`. -/
-theorem mem_functionNames {C : LContext CoreLParams} {s : String} (h : s ∈ C.functions) :
-    s ∈ functionNames C := by
-  have hmem := (Lambda.Factory.memIffMemNames C.functions s).mp h
-  simpa only [functionNames, Array.mem_toList_iff] using hmem
-
-/-- Every name in `functionNames C` is a function name of `C`. -/
-theorem mem_functions_of_mem_functionNames {C : LContext CoreLParams} {s : String}
-    (h : s ∈ functionNames C) : s ∈ C.functions :=
-  (Lambda.Factory.memIffMemNames C.functions s).mpr
-    (by simpa only [functionNames, Array.mem_toList_iff] using h)
-
 /-- Soundness of `genCmdStmt` (at any depth `d`), when the operators and schemes agree with `C` and
     the scope is functional. -/
 theorem genCmdStmt_sound (P : Program) (env : GenStmtSoundEnv octx tvars pctx)
@@ -386,27 +374,6 @@ theorem outTargets_all_usableName (immutableVars : List (Identifier Unit)) (ctx 
   · simp [usableName, needsInit, freshOut,
       indexedFreshName_isFresh_of_le ctx (maxNameLen_le_outNameBase ctx avoid)]
 
-/-- **When every out target is reused, the names to avoid play no role.** A target that is not
-    reused is a new name, which has to be declared; so when no target has to be declared, each
-    target is the callee's own variable, whatever the base of the new names. -/
-theorem outTargets_eq_of_reused (immutableVars : List (Identifier Unit)) (ctx : VarCtx)
-    (O : @LMonoTySignature Unit) (avoid : List String)
-    (h : (outTargets immutableVars ctx O []).filter (needsInit ctx) = []) :
-    outTargets immutableVars ctx O avoid = outTargets immutableVars ctx O [] := by
-  unfold outTargets
-  apply List.map_congr_left
-  intro q hq
-  by_cases hre : reusable immutableVars ctx q.1 = true
-  · simp only [outTarget, hre, ite_true]
-  · exfalso
-    have hmem : outTarget immutableVars ctx (outNameBase ctx []) q.1 q.2 ∈
-        (outTargets immutableVars ctx O []).filter (needsInit ctx) := by
-      refine List.mem_filter.mpr ⟨List.mem_map.mpr ⟨q, hq, rfl⟩, ?_⟩
-      simp only [outTarget, hre, Bool.false_eq_true, ite_false, needsInit, freshOut]
-      exact indexedFreshName_isFresh_of_le ctx (maxNameLen_le_outNameBase ctx []) q.2
-    rw [h] at hmem
-    exact List.not_mem_nil hmem
-
 /-- The check about the usability of an in-out name, over the whole write-list. Each out target needs no proof,
     which `outTargets_all_usableName` gives. -/
 theorem all_usableName_append (immutableVars : List (Identifier Unit)) (ctx : VarCtx)
@@ -458,7 +425,7 @@ theorem mem_support_argMask (mask : List Bool) :
     (mem_support_elements_iff (by simp)).mpr (by cases b <;> simp))
 
 /-- **What a `genCallTail` result looks like.** A group in the support of `genCallTail` comes from
-    the three guards holding, a list of inputs `exprs` that the input generator can draw at the
+    the two guards holding, a list of inputs `exprs` that the input generator can draw at the
     instantiated input types and whose binder annotations are known, and an argument-order `mask`.
     The group is the `init` chain for the in-out names and out arguments that the scope lacks, then
     the call that `mkArgs` assembles, and the scope is extended by the declared names. -/
@@ -468,9 +435,7 @@ theorem genCallTail_support
     (hr : r ∈ SPMF.support
       (genCallTail (G := SPMF) octx tvars immutableVars C ctx d pctx s σ T)) :
     ((StrataGenerators.Stmt.substSig σ s.M).all (usableName immutableVars ctx) = true
-      ∧ (StrataGenerators.Stmt.substSig σ s.M ++ T).keys.Nodup
-      ∧ ((StrataGenerators.Stmt.substSig σ s.M).filter (needsInit ctx)).all
-          (fun q => !(functionNames C).contains q.1.name) = true) ∧
+      ∧ (StrataGenerators.Stmt.substSig σ s.M ++ T).keys.Nodup) ∧
     ∃ (exprs : List Expression.Expr) (mask : List Bool),
       List.Forall₂
         (fun e τ => e ∈ SPMF.support (genLExpr (G := SPMF) ctx.toFVarCtx octx pctx tvars [] d τ))
@@ -499,7 +464,7 @@ theorem genCallTail_support
     · simp only [mem_support_bot_iff] at hr
   · simp only [mem_support_bot_iff] at hr
 
-/-- **Forward membership for `genCallTail`.** Under the three guards, inputs `exprs` that the input
+/-- **Forward membership for `genCallTail`.** Under the two guards, inputs `exprs` that the input
     generator can draw at the instantiated input types and whose binder annotations are known, and
     any argument-order mask, the assembled group is in the support of `genCallTail`. This is the
     converse of `genCallTail_support`. -/
@@ -508,8 +473,6 @@ theorem genCallTail_mem
     {σ : List (TyIdentifier × LMonoTy)} {T : @LMonoTySignature Unit}
     (hMusable : (StrataGenerators.Stmt.substSig σ s.M).all (usableName immutableVars ctx) = true)
     (hNodup : (StrataGenerators.Stmt.substSig σ s.M ++ T).keys.Nodup)
-    (hMnotFn : ((StrataGenerators.Stmt.substSig σ s.M).filter (needsInit ctx)).all
-      (fun q => !(functionNames C).contains q.1.name) = true)
     (exprs : List Expression.Expr) (mask : List Bool)
     (hexprs : List.Forall₂
       (fun e τ => e ∈ SPMF.support (genLExpr (G := SPMF) ctx.toFVarCtx octx pctx tvars [] d τ))
@@ -525,7 +488,7 @@ theorem genCallTail_mem
           ++ T.filter (needsInit ctx))⟩ : GenStmtResult) ∈
       SPMF.support (genCallTail (G := SPMF) octx tvars immutableVars C ctx d pctx s σ T) := by
   unfold genCallTail
-  rw [ite_eq_left ⟨hMusable, hNodup, hMnotFn⟩]
+  rw [ite_eq_left ⟨hMusable, hNodup⟩]
   simp only [mem_support_bind_iff]
   refine ⟨exprs, (mem_support_mapM_iff _ _ exprs).mpr hexprs, ?_⟩
   rw [ite_eq_left hgen]
@@ -542,7 +505,7 @@ theorem genCallTail_outCtx {C : LContext CoreLParams} {ctx : VarCtx} {d : Nat} {
     (hr : r ∈ SPMF.support
       (genCallTail (G := SPMF) octx tvars immutableVars C ctx d pctx s σ T)) :
     Map.Functional r.outCtx := by
-  obtain ⟨⟨_, hNodup, _⟩, exprs, mask, _, _, rfl⟩ := genCallTail_support hr
+  obtain ⟨⟨_, hNodup⟩, exprs, mask, _, _, rfl⟩ := genCallTail_support hr
   show Map.Functional (insertAllCtx ctx _)
   rw [filter_needsInit_append]
   refine insertAllCtx_functional _ ctx hFun ?_ ?_
@@ -705,7 +668,7 @@ theorem genCallTail_sound (P : Program) (env : GenStmtSoundEnv octx tvars pctx)
       (genCallTail (G := SPMF) octx tvars immutableVars C ctx d pctx s σ T)) :
     StatementsWellTyped P C (env.toTCtx ctx).types labels r.stmts r.outC
       (env.toTCtx r.outCtx).types := by
-  obtain ⟨⟨hMusable, hNodup, _⟩, exprs, mask, hF₂, hgenAll, rfl⟩ := genCallTail_support hr
+  obtain ⟨⟨hMusable, hNodup⟩, exprs, mask, hF₂, hgenAll, rfl⟩ := genCallTail_support hr
   -- Name the instantiated signature blocks.
   generalize hMσ : StrataGenerators.Stmt.substSig σ s.M = Mσ at hMusable hNodup ⊢
   generalize hIσ : StrataGenerators.Stmt.substSig σ s.I = Iσ at hF₂
@@ -827,8 +790,7 @@ theorem genCallStmt_sound (P : Program) (env : GenStmtSoundEnv octx tvars pctx)
 
 /-- **Forward membership for `genCallStmt` (Part 2 of call completeness).** Given a
     callee `s` in the procedure context, whose in-out block is usable, whose
-    combined write-key list is `Nodup`, and whose in-out names that have to be declared are not
-    function names (the generator's own guard), and by-value inputs `exprs` each reachable by
+    combined write-key list is `Nodup`, and by-value inputs `exprs` each reachable by
     `genLExpr` at the declared input type, whose binder annotations the generator can make, the
     output of the recipe of the generator, which is the chain of the `init` statements for each missing name
     followed by the assembled call, is in the support of `genCallStmt`.
@@ -859,9 +821,7 @@ theorem genCallStmt_mem_complete (procs : ProcSigCtx)
       (usableName immutableVars ctx) = true)
     (hNodup : (StrataGenerators.Stmt.substSig (s.typeArgs.zip σvals) s.M
       ++ outTargets immutableVars ctx (StrataGenerators.Stmt.substSig (s.typeArgs.zip σvals) s.O)
-        (functionNames C)).keys.Nodup)
-    (hMnotFn : ((StrataGenerators.Stmt.substSig (s.typeArgs.zip σvals) s.M).filter
-      (needsInit ctx)).all (fun q => !(functionNames C).contains q.1.name) = true)
+        ).keys.Nodup)
     (hexprs : List.Forall₂
       (fun e τ => e ∈ SPMF.support (genLExpr (G := SPMF) ctx.toFVarCtx octx pctx tvars [] d τ))
       exprs (StrataGenerators.Stmt.substSig (s.typeArgs.zip σvals) s.I).values)
@@ -869,16 +829,19 @@ theorem genCallStmt_mem_complete (procs : ProcSigCtx)
     (⟨StrataGenerators.Stmt.initChain
         ((StrataGenerators.Stmt.substSig (s.typeArgs.zip σvals) s.M).filter (needsInit ctx)
           ++ (outTargets immutableVars ctx
-                (StrataGenerators.Stmt.substSig (s.typeArgs.zip σvals) s.O) (functionNames C)).filter (needsInit ctx))
+                (StrataGenerators.Stmt.substSig (s.typeArgs.zip σvals) s.O)).filter (needsInit
+                  ctx))
         ++ [Statement.call s.pname
               (callTyArgs s.typeArgs (s.typeArgs.zip σvals))
               (StrataGenerators.Stmt.mkArgs s.M
                 (outTargets immutableVars ctx
-                  (StrataGenerators.Stmt.substSig (s.typeArgs.zip σvals) s.O) (functionNames C)) exprs mask) default],
+                  (StrataGenerators.Stmt.substSig (s.typeArgs.zip σvals) s.O)) exprs mask)
+                    default],
       C, StrataGenerators.Stmt.insertAllCtx ctx
         ((StrataGenerators.Stmt.substSig (s.typeArgs.zip σvals) s.M).filter (needsInit ctx)
           ++ (outTargets immutableVars ctx
-                (StrataGenerators.Stmt.substSig (s.typeArgs.zip σvals) s.O) (functionNames C)).filter (needsInit ctx))⟩
+                (StrataGenerators.Stmt.substSig (s.typeArgs.zip σvals) s.O)).filter (needsInit
+                  ctx))⟩
       : GenStmtResult) ∈
       SPMF.support (genCallStmt (G := SPMF) octx tvars immutableVars procs C ctx d pctx) := by
   -- `procs` is non-empty (it contains `s`), so the `p₀ :: ps` branch fires.
@@ -887,7 +850,7 @@ theorem genCallStmt_mem_complete (procs : ProcSigCtx)
   | cons p₀ ps =>
     simp only [genCallStmt, mem_support_bind_iff]
     refine ⟨s, (mem_support_elements_iff (by simp)).mpr hs, σvals, hσvals, ?_⟩
-    exact genCallTail_mem hMusable hNodup hMnotFn exprs mask hexprs hgen
+    exact genCallTail_mem hMusable hNodup exprs mask hexprs hgen
 
 -- ── Guard / measure / invariant soundness helpers ────────────────────────
 
@@ -1255,7 +1218,7 @@ theorem genCallStmtMatch_cases {procs : ProcSigCtx} {C : LContext CoreLParams} {
       targetsMatched (StrataGenerators.Stmt.substSig (s.typeArgs.zip σvals) s.O) chosen = true ∧
       r ∈ SPMF.support (genCallTail (G := SPMF) octx tvars immutableVars C ctx d pctx s
         (s.typeArgs.zip σvals)
-        (matchOutTargets (outNameBase ctx (functionNames C))
+        (matchOutTargets (outNameBase ctx [])
           (StrataGenerators.Stmt.substSig (s.typeArgs.zip σvals) s.O) chosen)) := by
   cases procs with
   | nil => simp only [genCallStmtMatch, mem_support_bot_iff] at hr
@@ -1268,7 +1231,7 @@ theorem genCallStmtMatch_cases {procs : ProcSigCtx} {C : LContext CoreLParams} {
       intro v hv
       have hvc := List.mem_filter.mp (hpick v hv)
       refine ⟨hvc.1, ?_⟩
-      simpa using (Bool.and_eq_true _ _ |>.mp hvc.2).1
+      simpa using hvc.2
     split at hr
     · simp only [mem_support_bot_iff] at hr
     · rename_i substs hmatch

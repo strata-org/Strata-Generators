@@ -520,49 +520,19 @@ theorem genChecks_complete (fctx : FVarCtx) (octx : OpCtx) (tvars : List TyIdent
 
 -- ── Context irrelevance of function typing ───────────────────────────────
 
--- ── Formal parameters avoid function names ───────────────────────────────
+-- ── Formal parameters ────────────────────────────────────────────────────
 
-/-- A signature drawn by `genInputs` without the parameters named after a function of `C` has
-    distinct keys, types that `genLMonoTy` reaches, keys without a space, and no key named after a
-    function of `C`. -/
-theorem avoidFunctionNames_support (C : LContext CoreLParams) (tvars : List TyIdentifier)
+/-- A signature drawn by `genInputs` has distinct keys, types that `genLMonoTy` reaches, and keys
+    without a space. -/
+theorem genInputs_block_support (tvars : List TyIdentifier)
     (size : Nat) (raw : ListMap (Identifier Unit) LMonoTy)
     (hraw : raw ∈ SPMF.support
       (genInputs (G := SPMF) (genLMonoTy (G := SPMF) tvars size) size)) :
-    (ListMap.keys (avoidFunctionNames C raw)).Nodup ∧
-    (∀ ty ∈ (avoidFunctionNames C raw).values,
-      ty ∈ SPMF.support (genLMonoTy (G := SPMF) tvars size)) ∧
-    (∀ k ∈ ListMap.keys (avoidFunctionNames C raw), ' ' ∉ k.name.toList) ∧
-    (∀ k ∈ ListMap.keys (avoidFunctionNames C raw), k.name ∉ C.functions) := by
+    (ListMap.keys raw).Nodup ∧
+    (∀ ty ∈ raw.values, ty ∈ SPMF.support (genLMonoTy (G := SPMF) tvars size)) ∧
+    (∀ k ∈ ListMap.keys raw, ' ' ∉ k.name.toList) := by
   obtain ⟨hnodup, hvals⟩ := genInputs_support _ size raw hraw
-  refine ⟨keys_filter_nodup _ raw hnodup,
-    fun ty hty => hvals ty (ListMap.mem_values_filter _ raw ty hty), ?_, ?_⟩
-  · intro k hk
-    obtain ⟨y, hmem, _⟩ := mem_keys_filter _ raw k hk
-    have hkraw : k ∈ ListMap.keys raw := by
-      rw [ListMap.keys_eq_map_fst]; exact List.mem_map.mpr ⟨(k, y), hmem, rfl⟩
-    exact genInputs_key_no_space _ size raw hraw k hkraw
-  · intro k hk hfn
-    obtain ⟨y, _, hkeep⟩ := mem_keys_filter _ raw k hk
-    have hin : (functionNames C).contains k.name = true :=
-      List.contains_iff_mem.mpr (mem_functionNames hfn)
-    simp only [hin, Bool.not_true] at hkeep
-    exact Bool.false_ne_true hkeep
-
-/-- A signature with no key named after a function of `C` is unchanged by
-    `avoidFunctionNames`. -/
-theorem avoidFunctionNames_eq_self (C : LContext CoreLParams)
-    (sig : ListMap (Identifier Unit) LMonoTy)
-    (h : ∀ k ∈ ListMap.keys sig, k.name ∉ C.functions) : avoidFunctionNames C sig = sig := by
-  simp only [avoidFunctionNames]
-  apply List.filter_eq_self.mpr
-  intro p hp
-  have hk : p.1 ∈ ListMap.keys sig := by
-    rw [ListMap.keys_eq_map_fst]; exact List.mem_map.mpr ⟨p, hp, rfl⟩
-  have hnot : (functionNames C).contains p.1.name = false := by
-    rw [Bool.eq_false_iff, ne_eq, List.contains_iff_mem]
-    exact fun hmem => h p.1 hk (mem_functions_of_mem_functionNames hmem)
-  simp only [hnot, Bool.not_false]
+  exact ⟨hnodup, hvals, fun k hk => genInputs_key_no_space _ size raw hraw k hk⟩
 
 -- ── Soundness ────────────────────────────────────────────────────────────
 
@@ -696,12 +666,11 @@ theorem genProcedure_outputs_nodup {octx : OpCtx} {procs : ProcSigCtx} {C : LCon
   simp only [genProcedure, genProcedureWith, mem_support_bind_iff, mem_support_pure_iff] at hproc
   obtain ⟨_, _, typeArgs, _, rawM, hrawM, rawIn, _, rawOut, hrawOut, _, _, _, _, _, _, _, _, _, _,
     rfl⟩ := hproc
-  show (ListMap.keys (avoidFunctionNames C rawM ++ disjointInputs (avoidFunctionNames C rawOut)
-    (avoidFunctionNames C rawM ++ disjointInputs (avoidFunctionNames C rawIn)
-      (avoidFunctionNames C rawM)))).Nodup
+  show (ListMap.keys (rawM ++ disjointInputs rawOut
+    (rawM ++ disjointInputs rawIn rawM))).Nodup
   rw [ListMap_keys_append, List.nodup_append]
-  refine ⟨(avoidFunctionNames_support C typeArgs size rawM hrawM).1,
-    disjointInputs_keys_nodup _ _ (avoidFunctionNames_support C typeArgs size rawOut hrawOut).1, ?_⟩
+  refine ⟨(genInputs_block_support typeArgs size rawM hrawM).1,
+    disjointInputs_keys_nodup _ _ (genInputs_block_support typeArgs size rawOut hrawOut).1, ?_⟩
   intro a ha b hb hab
   refine disjointInputs_key_not_output _ _ b hb ?_
   rw [ListMap_keys_append, List.mem_append]
@@ -725,31 +694,42 @@ theorem genProcedure_sound (P : Program) (octx : OpCtx) (procs : ProcSigCtx)
     (size len : Nat) (C : LContext CoreLParams) (Γ : TContext Unit)
     (hWK : ∀ rv : List TyIdentifier,
       StrataGenerators.Stmt.WellKindedAmbient octx procs { C with rigidTypeVars := rv })
-    (hSigsTyVars : ∀ s ∈ procs, ∀ ty ∈ (s.M ++ s.O).values, ∀ v ∈ ty.freeVars, v ∈ s.typeArgs)
-    (pctx : PolyOpCtx) (hops : StrataGenerators.AnnotFacts.ExprCtxOk C [] [] octx pctx)
+    (hSigsTyVars : ∀ s ∈ procs, ∀ ty ∈ (s.M ++ s.I ++ s.O).values, ∀ v ∈ ty.freeVars,
+      v ∈ s.typeArgs)
+    (pctx : PolyOpCtx)
+    (hpolysClosed : ∀ nm bvs body, (nm, LTy.forAll bvs body) ∈ pctx →
+      ∀ v ∈ LMonoTy.freeVars body, v ∈ bvs)
+    (hops : StrataGenerators.AnnotFacts.ExprCtxOk C [] [] octx pctx)
     (proc : Procedure)
     (hproc : proc ∈ SPMF.support
       (genProcedure (G := SPMF) octx procs C Γ size len pctx (maxStmtSeqLen := maxStmtSeqLen))) :
     ProcWellTyped P C [] proc := by
   have hOutputsNodup := genProcedure_outputs_nodup hproc
   simp only [genProcedure, genProcedureWith, mem_support_bind_iff, mem_support_pure_iff] at hproc
-  obtain ⟨name, _, typeArgs, htypeArgs, rawM, hrawM, rawIn, hrawIn,
-          rawOut, hrawOut, pre, hpre, post, hpost,
+  obtain ⟨name, _, typeArgs, htypeArgs, M, hrawM, rawInputOnly, hrawIn,
+          rawOutputOnly, hrawOut, pre, hpre, post, hpost,
           ⟨body, C', ctx'⟩, hbody, opq, _, lemmas, _, rfl⟩ := hproc
   -- The body length `l ≤ len` that the generator drew.
   obtain ⟨⟨⟨l, _⟩⟩, _, hbody⟩ := hbody
-  -- The three blocks without the function names: `M` (in-out), `rawInputOnly` and
-  -- `rawOutputOnly`, before the disjointness filters.
-  obtain ⟨hMKeysNodup, hMVals, hMs0, _⟩ := avoidFunctionNames_support C typeArgs size rawM hrawM
-  obtain ⟨hRawInKeysNodup, hRawInVals, hRawIns, _⟩ :=
-    avoidFunctionNames_support C typeArgs size rawIn hrawIn
-  obtain ⟨_, hRawOutVals, hRawOuts, _⟩ := avoidFunctionNames_support C typeArgs size rawOut hrawOut
-  generalize avoidFunctionNames C rawM = M
-    at hMKeysNodup hMVals hMs0 hOutputsNodup hpre hpost hbody ⊢
-  generalize avoidFunctionNames C rawIn = rawInputOnly
-    at hRawInKeysNodup hRawInVals hRawIns hOutputsNodup hpre hpost hbody ⊢
-  generalize avoidFunctionNames C rawOut = rawOutputOnly
-    at hRawOutVals hRawOuts hOutputsNodup hpost hbody ⊢
+  -- The generator draws only the operators of `octx` over the type parameters.
+  have hops' : StrataGenerators.AnnotFacts.ExprCtxOk C [] [] (opsOver typeArgs octx) pctx :=
+    hops.restrict (fun p hp => absurd hp List.not_mem_nil)
+      (fun p hp => (mem_opsOver_iff.mp hp).1) (fun _ hp => hp)
+  have hWK' : ∀ rv : List TyIdentifier, StrataGenerators.Stmt.WellKindedAmbient
+      (opsOver typeArgs octx) procs { C with rigidTypeVars := rv } :=
+    fun rv => { hWK rv with octxWK := fun p hp => (hWK rv).octxWK p (mem_opsOver_iff.mp hp).1 }
+  have hsc : OpsScoped typeArgs (opsOver typeArgs octx) pctx :=
+    ⟨fun p hp => (mem_opsOver_iff.mp hp).2, hpolysClosed⟩
+  generalize opsOver typeArgs octx = octx' at hops' hWK' hsc hpre hpost hbody
+  clear hops hWK octx
+  rename' octx' => octx, hops' => hops, hWK' => hWK
+  -- The three blocks `M` (in-out), `rawInputOnly` and `rawOutputOnly`, before the disjointness
+  -- filters.
+  obtain ⟨hMKeysNodup, hMVals, hMs0⟩ := genInputs_block_support typeArgs size M hrawM
+  obtain ⟨hRawInKeysNodup, hRawInVals, hRawIns⟩ :=
+    genInputs_block_support typeArgs size rawInputOnly hrawIn
+  obtain ⟨_, hRawOutVals, hRawOuts⟩ :=
+    genInputs_block_support typeArgs size rawOutputOnly hrawOut
   -- The derived blocks `I := disjointInputs rawInputOnly M` and
   -- `O := disjointInputs rawOutputOnly (M ++ I)` appear in full below.
   have htyNodup : typeArgs.Nodup := genTypeArgs_nodup size typeArgs htypeArgs
@@ -917,7 +897,7 @@ theorem genProcedure_sound (P : Program) (octx : OpCtx) (procs : ProcSigCtx)
     oldNamesFresh := fun g _ => hOldFresh g,
     typeArgsNodup := htyNodup,
     noUndeclaredVars := ?_,
-    declTyVarsBound := ?_,
+    annotTyVarsBound := ?_,
     signatureWellKinded := ?_,
     modRights := ?_,
     preconditionsTyped := ?_,
@@ -934,17 +914,43 @@ theorem genProcedure_sound (P : Program) (octx : OpCtx) (procs : ProcSigCtx)
     obtain ⟨ty, hty_mem, hv_ty⟩ := hpiece
     have hftv : allFtvarsIn typeArgs ty := genLMonoTy_mem_ftvars (key ty hty_mem)
     exact allFtvarsIn_freeVars hftv v hv_ty
-  · -- declTyVarsBound: the body declares only within the type parameters.
+  · -- annotTyVarsBound: the contracts and the body draw only over the type parameters.
+    have hannotChk : ∀ (cctx : ListMap (Identifier Unit) LMonoTy),
+        (∀ ty ∈ cctx.values, ty ∈ SPMF.support (genLMonoTy (G := SPMF) typeArgs size)) →
+        ∀ m, m ∈ SPMF.support (genChecks (G := SPMF) (sigFctx cctx) octx typeArgs size pctx) →
+        ∀ c ∈ m.values, ∀ v ∈ annotTyVars c.expr, v ∈ typeArgs := by
+      intro cctx hcty m hm c hc
+      have he := genChecks_support (sigFctx cctx) octx typeArgs size m pctx hm c hc
+      refine StrataGenerators.AnnotFacts.genLExpr_annotTyVars ?_ (fun v hv => ?_) he
+      · refine ⟨?_, hsc.ops, hsc.polys⟩
+        intro p hp v hv
+        obtain ⟨q, hq, rfl⟩ := List.mem_map.mp hp
+        have hqv : q.2 ∈ cctx.values := by
+          rw [ListMap.values_eq_map_snd]
+          exact List.mem_map_of_mem hq
+        exact allFtvarsIn_freeVars (genLMonoTy_mem_ftvars (hcty q.2 hqv)) v hv
+      · simp [LMonoTy.freeVars, LMonoTys.freeVars] at hv
     intro v hv
-    have hdecls := genStmtChain_tyVars (octx := octx) (tvars := typeArgs) (pctx := pctx) procs []
-      { C with rigidTypeVars := C.rigidTypeVars ++ typeArgs }
-      (M ++ disjointInputs rawInputOnly M ++
+    simp only [procCollect, bodyCollect, List.mem_append] at hv
+    rcases hv with (hv | hv) | hv
+    · obtain ⟨c, hc, hvc⟩ := List.mem_flatMap.mp hv
+      refine hannotChk (M ++ disjointInputs rawInputOnly M) (fun ty hty => key ty (Or.inl hty))
+        pre hpre c hc v hvc
+    · obtain ⟨c, hc, hvc⟩ := List.mem_flatMap.mp hv
+      have hpostVals : ∀ (m : ListMap (Identifier Unit) LMonoTy) (ty : LMonoTy),
+          ty ∈ ListMap.values m → ty ∈ Map.values m := by
+        intro m ty hty
+        rw [Map_values_eq_ListMap_values]
+        exact hty
+      refine hannotChk (M ++ disjointInputs rawInputOnly M ++
         (M ++ disjointInputs rawOutputOnly (M ++ disjointInputs rawInputOnly M)) ++ oldVars M)
-      size l (fun ty hty => tyVarsWithin_of_genLMonoTy (hseedVals ty hty)) hSigsTyVars
-      (body, C', ctx') hbody
-    rw [Procedure.bodyCollect_noExprs_eq_cmds, List.mem_flatMap] at hv
-    obtain ⟨c, hc, hvc⟩ := hv
-    exact hdecls.1 c hc v hvc
+        (fun ty hty => hseedVals ty (hpostVals _ ty hty)) post hpost c hc v hvc
+    · exact (genStmtChain_tyVars hsc procs []
+        { C with rigidTypeVars := C.rigidTypeVars ++ typeArgs }
+        (M ++ disjointInputs rawInputOnly M ++
+          (M ++ disjointInputs rawOutputOnly (M ++ disjointInputs rawInputOnly M)) ++ oldVars M)
+        size l (fun ty hty => tyVarsWithin_of_genLMonoTy (hseedVals ty hty)) hSigsTyVars
+        (body, C', ctx') hbody).1 v hv
   · -- signatureWellKinded: the generator makes every declared type.
     intro ty hty
     refine genLMonoTy_mem_wellKindedTy (tvars := typeArgs) hops.arities ⟨size, key ty ?_⟩
@@ -993,14 +999,18 @@ theorem genProcedure_sound_ambient (P : Program) (octx : OpCtx) (procs : ProcSig
     (size len : Nat) (C : LContext CoreLParams) (Γ : TContext Unit)
     (hWK : ∀ rv : List TyIdentifier,
       StrataGenerators.Stmt.WellKindedAmbient octx procs { C with rigidTypeVars := rv })
-    (hSigsTyVars : ∀ s ∈ procs, ∀ ty ∈ (s.M ++ s.O).values, ∀ v ∈ ty.freeVars, v ∈ s.typeArgs)
-    (pctx : PolyOpCtx) (hops : StrataGenerators.AnnotFacts.ExprCtxOk C [] [] octx pctx)
+    (hSigsTyVars : ∀ s ∈ procs, ∀ ty ∈ (s.M ++ s.I ++ s.O).values, ∀ v ∈ ty.freeVars,
+      v ∈ s.typeArgs)
+    (pctx : PolyOpCtx)
+    (hpolysClosed : ∀ nm bvs body, (nm, LTy.forAll bvs body) ∈ pctx →
+      ∀ v ∈ LMonoTy.freeVars body, v ∈ bvs)
+    (hops : StrataGenerators.AnnotFacts.ExprCtxOk C [] [] octx pctx)
     (proc : Procedure)
     (hproc : proc ∈ SPMF.support
       (genProcedure (G := SPMF) octx procs C Γ size len pctx (maxStmtSeqLen := maxStmtSeqLen))) :
     ProcWellTyped P C [] proc :=
-  genProcedure_sound P octx procs hProcs hLocalTypes size len C Γ hWK hSigsTyVars pctx hops proc
-    hproc
+  genProcedure_sound P octx procs hProcs hLocalTypes size len C Γ hWK hSigsTyVars pctx
+    hpolysClosed hops proc hproc
 
 -- ── Completeness ─────────────────────────────────────────────────────────
 
@@ -1030,8 +1040,6 @@ set_option maxHeartbeats 800000 in
       than `size` in number, and that `genIdentName` reaches each of them.
     - The premises for each of the three blocks say that its keys are distinct, that its length is inside the
       bound, that `genIdentName` reaches each of its key names, and that `genLMonoTy` reaches each of its values.
-    - `hFormalsNotFn` says that no formal parameter is named after a function of `C`, as the
-      procedure rule asks.
     - The premises for each contract clause say that its attribute field and its metadata field hold their
       default values, that `genNameList` reaches its list of labels, and that `genLExpr … .bool`
       reaches its expression.
@@ -1083,26 +1091,25 @@ theorem genProcedure_complete (octx : OpCtx) (procs : ProcSigCtx)
     (hONamesReach : ∀ s ∈ O.keys.map (·.name), s ∈ SPMF.support (genIdentName (G := SPMF)))
     (hOTyReach : ∀ ty ∈ O.values,
       ty ∈ SPMF.support (genLMonoTy (G := SPMF) proc.header.typeArgs size))
-    -- no formal parameter is named after a function:
-    (hFormalsNotFn : ∀ id ∈ proc.header.inputs.keys ++ proc.header.outputs.keys,
-      id.name ∉ C.functions)
     -- preconditions:
     (hPreLabels : proc.spec.preconditions.keys ∈ SPMF.support (genNameList (G := SPMF) size))
     (hPreAttr : ∀ c ∈ proc.spec.preconditions.values, c.attr = .Default)
     (hPreMd : ∀ c ∈ proc.spec.preconditions.values, c.md = #[])
     (hPreExpr : ∀ c ∈ proc.spec.preconditions.values,
       c.expr ∈ SPMF.support (genLExpr (G := SPMF)
-        (sigFctx (M ++ I)) octx pctx proc.header.typeArgs [] size .bool))
+        (sigFctx (M ++ I)) (opsOver proc.header.typeArgs octx) pctx proc.header.typeArgs [] size
+        .bool))
     -- postconditions:
     (hPostLabels : proc.spec.postconditions.keys ∈ SPMF.support (genNameList (G := SPMF) size))
     (hPostAttr : ∀ c ∈ proc.spec.postconditions.values, c.attr = .Default)
     (hPostMd : ∀ c ∈ proc.spec.postconditions.values, c.md = #[])
     (hPostExpr : ∀ c ∈ proc.spec.postconditions.values,
       c.expr ∈ SPMF.support (genLExpr (G := SPMF)
-        (sigFctx (M ++ I ++ (M ++ O) ++ oldVars M)) octx pctx proc.header.typeArgs [] size .bool))
+        (sigFctx (M ++ I ++ (M ++ O) ++ oldVars M)) (opsOver proc.header.typeArgs octx) pctx
+        proc.header.typeArgs [] size .bool))
     (bodyLen : Nat) (hBodyLen : bodyLen ≤ len)
     (hBodyReach : (bodyss, C', ctx') ∈ SPMF.support
-      (genStmtChain (G := SPMF) octx proc.header.typeArgs
+      (genStmtChain (G := SPMF) (opsOver proc.header.typeArgs octx) proc.header.typeArgs
         (ListMap.keys (M ++ I) ++ ListMap.keys (oldVars M)) procs []
         { C with rigidTypeVars := C.rigidTypeVars ++ proc.header.typeArgs }
         (M ++ I ++ (M ++ O) ++ oldVars M) pctx size bodyLen maxStmtSeqLen))
@@ -1113,21 +1120,6 @@ theorem genProcedure_complete (octx : OpCtx) (procs : ProcSigCtx)
   -- The generator's `disjointInputs` filters reproduce `I` and `O` unchanged.
   have hI_eq : disjointInputs I M = I := disjointInputs_eq_self I M hIdisjM
   have hO_eq : disjointInputs O (M ++ I) = O := disjointInputs_eq_self O (M ++ I) hOdisjMI
-  -- No block has a key named after a function, so `avoidFunctionNames` keeps each of them.
-  have hFormals : ∀ id ∈ ListMap.keys (M ++ I) ++ ListMap.keys (M ++ O), id.name ∉ C.functions := by
-    rw [← hInputsEq, ← hOutputsEq]; exact hFormalsNotFn
-  have hMeq : avoidFunctionNames C M = M := by
-    refine avoidFunctionNames_eq_self C M (fun k hk => hFormals k ?_)
-    rw [ListMap_keys_append]
-    exact List.mem_append_left _ (List.mem_append_left _ hk)
-  have hIeq : avoidFunctionNames C I = I := by
-    refine avoidFunctionNames_eq_self C I (fun k hk => hFormals k ?_)
-    rw [ListMap_keys_append]
-    exact List.mem_append_left _ (List.mem_append_right _ hk)
-  have hOeq : avoidFunctionNames C O = O := by
-    refine avoidFunctionNames_eq_self C O (fun k hk => hFormals k ?_)
-    rw [ListMap_keys_append, ListMap_keys_append]
-    exact List.mem_append_right _ (List.mem_append_right _ hk)
   -- Witnesses: name, type args, the three blocks `M`/`I`/`O`, contracts, body triple.
   refine ⟨proc.header.name.name, hName,
           proc.header.typeArgs, ?_,
@@ -1148,22 +1140,22 @@ theorem genProcedure_complete (octx : OpCtx) (procs : ProcSigCtx)
       (mem_support_genNameList_iff size _ |>.mpr ⟨hINamesLen, hINamesReach⟩) hITyReach
   · exact genInputs_complete _ size O hONodup
       (mem_support_genNameList_iff size _ |>.mpr ⟨hONamesLen, hONamesReach⟩) hOTyReach
-  · rw [hMeq, hIeq, hI_eq]
+  · rw [hI_eq]
     exact genChecks_complete (sigFctx (M ++ I))
-      octx proc.header.typeArgs size proc.spec.preconditions
+      (opsOver proc.header.typeArgs octx) proc.header.typeArgs size proc.spec.preconditions
       hPreLabels hPreAttr hPreMd hPreExpr
-  · rw [hMeq, hIeq, hI_eq, hOeq, hO_eq]
+  · rw [hI_eq, hO_eq]
     exact genChecks_complete (sigFctx (M ++ I ++ (M ++ O) ++ oldVars M))
-      octx proc.header.typeArgs size proc.spec.postconditions
+      (opsOver proc.header.typeArgs octx) proc.header.typeArgs size proc.spec.postconditions
       hPostLabels hPostAttr hPostMd hPostExpr
   · -- body reachable: the generator's filtered blocks equal `M`/`I`/`O`; `hBodyReach`
     -- is the body's `genStmtChain` support membership directly.
-    rw [hMeq, hIeq, hI_eq, hOeq, hO_eq]
+    rw [hI_eq, hO_eq]
     exact ⟨⟨⟨bodyLen, Nat.zero_le _, hBodyLen⟩⟩, by simp, hBodyReach⟩
   · -- the opacity flag is one of the two values the generator draws.
     exact (mem_support_elements_iff (by simp)).mpr (by cases opq <;> simp)
   · -- the reassembled record equals `proc`.
-    rw [hMeq, hIeq, hI_eq, hOeq, hO_eq]
+    rw [hI_eq, hO_eq]
     obtain ⟨⟨pname, ptyArgs, pinputs, poutputs, plemmas⟩, ⟨ppre, ppost⟩, pbody⟩ := proc
     obtain ⟨nm, nmeta⟩ := pname
     simp only at hInputsEq hOutputsEq hBodyEq ⊢

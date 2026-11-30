@@ -13,6 +13,7 @@ import Strata.Transform.FunctionInlining
 import Strata.Transform.ProcedureInlining
 import Strata.Transform.NondetElim
 import Strata.Transform.LoopInitHoist
+import Strata.Transform.IrrelevantAxiomsPhase
 -- `toCoreProofObligationProgram`, the executable symbolic evaluator, which is the
 -- differential oracle for the two inlining eval-agreement properties below.
 import Strata.Languages.Core.Verifier
@@ -754,7 +755,12 @@ def checkLoopBareAfterPass (p : Program) : Bool :=
     The comparison is full structural equality on `Program`, which the derived
     `DecidableEq` supplies. -/
 def checkLoopVcIdempotent (p : Program) : Bool :=
-  let phase := { loopInvPhase with transform := Core.insertLoopInvariantAsserts }
+  let phase := { loopInvPhase with
+    transform := Core.insertLoopInvariantAsserts
+    establishes := ProgramFactSet.empty
+    preserves := ProgramFactSet.empty
+    establishes_ok := by unproved_contract
+    preserves_ok := by unproved_contract }
   match runPhase phase p with
   | some (_, out) =>
     match runPhase phase out with

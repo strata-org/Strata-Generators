@@ -103,6 +103,7 @@ def exprKind : LExpr' → String
   | .const _ (.bitvecConst _ _) => "bitvecConst"
   | .const _ (.mapConst ..) => "mapConst"
   | .const _ (.sequenceConst ..) => "sequenceConst"
+  | .const _ (.dataConst ..) => "dataConst"
   | .quant _ _ _ _ _ _ => "quant"
 
 /-- The name of the constructor at the top of a type. -/
@@ -338,7 +339,7 @@ private def genCmdFromRandomCtx (depth : Nat := 0) : IO (Cmd Expression × VarCt
   let d ← if depth == 0 then randomDepth else pure depth
   let tvars : List TyIdentifier := []
   let numCmds ← IO.rand 0 8
-  let avoid := StrataGenerators.Stmt.functionNames cmdSeqCheckContext
+  let avoid : List String := []
   let (_, baseCtx) ← genCmds (G := IO) coreMonoOps tvars [] [] d numCmds avoid
   let ⟨cmd, ctx'⟩ ← genCmd (G := IO) coreMonoOps tvars [] baseCtx d [] avoid
   return (cmd, baseCtx, ctx', d)

@@ -133,14 +133,14 @@ theorem mem_genStmt_cmd_inv (immutableVars : List (Identifier Unit)) (procs : Pr
       SPMF.support (genStmt (G := SPMF) octx tvars immutableVars procs labels C ctx [] n maxStmtSeqLen)) :
     (∃ c, ce = CmdExt.cmd c ∧ (⟨c, ctx'⟩ : GenCmdResult) ∈
         SPMF.support
-          (genCmd (G := SPMF) octx tvars immutableVars ctx n [] (functionNames C) C.knownTypes)) ∨
+          (genCmd (G := SPMF) octx tvars immutableVars ctx n [] [] C.knownTypes)) ∨
     (∃ (s : ProcSig) (σvals : List LMonoTy) (exprs : List Expression.Expr) (mask : List Bool),
         s ∈ procs ∧
         ce = CmdExt.call s.pname
           (callTyArgs s.typeArgs (s.typeArgs.zip σvals))
           (StrataGenerators.Stmt.mkArgs s.M
             (outTargets immutableVars ctx
-              (StrataGenerators.Stmt.substSig (s.typeArgs.zip σvals) s.O) (functionNames C))
+              (StrataGenerators.Stmt.substSig (s.typeArgs.zip σvals) s.O))
             exprs mask) default) ∨
     (∃ (s : ProcSig) (targets : @LMonoTySignature Unit) (σvals : List LMonoTy)
         (exprs : List Expression.Expr) (mask : List Bool),
@@ -372,13 +372,11 @@ def otherTargetCall : Statement :=
   Statement.call "p" (some [])
     [CallArg.inArg (LExpr.const genLoc (.intConst 1)), CallArg.outArg ⟨"z", ()⟩] default
 
-/-- The call `call p(1, out z);` is in the support of `genCallStmtMatch`, at some depth, when no
-    function of the context is named `z`. The generator draws `z` as the target of the one
-    output-only formal, and the type of `z` matches the type of the formal. The call receives the
-    result in a variable other than the callee's own parameter `r`, which `genCallStmt` cannot
-    produce. -/
-theorem otherTargetCall_mem_genCallStmtMatch (C : LContext CoreLParams) (pctx : PolyOpCtx)
-    (hz : "z" ∉ functionNames C) :
+/-- The call `call p(1, out z);` is in the support of `genCallStmtMatch`, at some depth. The
+    generator draws `z` as the target of the one output-only formal, and the type of `z` matches
+    the type of the formal. The call receives the result in a variable other than the callee's
+    own parameter `r`, which `genCallStmt` cannot produce. -/
+theorem otherTargetCall_mem_genCallStmtMatch (C : LContext CoreLParams) (pctx : PolyOpCtx) :
     ∃ d, (⟨[otherTargetCall], C, callerCtx⟩ : GenStmtResult) ∈
       SPMF.support (genCallStmtMatch (G := SPMF) octx tvars [] [sigP] C callerCtx d pctx) := by
   have hone : ∃ d, (LExpr.const genLoc (.intConst 1) : LExpr') ∈ SPMF.support
@@ -401,7 +399,7 @@ theorem otherTargetCall_mem_genCallStmtMatch (C : LContext CoreLParams) (pctx : 
     refine List.mem_cons_of_mem _ (List.mem_map.mpr
       ⟨(⟨"z", ()⟩, .int), List.mem_filter.mpr ⟨?_, ?_⟩, rfl⟩)
     · simp [callerCtx]
-    · simp [hz]
+    · simp
   · have hren : matchRenaming octx tvars callerCtx sigP = [] := by
       simp [matchRenaming, sigP]
     have hfresh : matchFreshArgs octx tvars callerCtx sigP = [] := by
@@ -422,7 +420,7 @@ theorem otherTargetCall_mem_genCallStmtMatch (C : LContext CoreLParams) (pctx : 
     rw [hzipNil, StrataGenerators.Stmt.substSig_nil]
     have hmatched : targetsMatched sigP.O [some (⟨"z", ()⟩, LMonoTy.int)] = true := by decide
     rw [ite_eq_left hmatched]
-    have hT : matchOutTargets (outNameBase callerCtx (functionNames C)) sigP.O
+    have hT : matchOutTargets (outNameBase callerCtx []) sigP.O
         [some (⟨"z", ()⟩, LMonoTy.int)] = [(⟨"z", ()⟩, LMonoTy.int)] := rfl
     rw [hT]
     have hMusable : (StrataGenerators.Stmt.substSig [] sigP.M).all
@@ -430,15 +428,12 @@ theorem otherTargetCall_mem_genCallStmtMatch (C : LContext CoreLParams) (pctx : 
       simp [sigP, StrataGenerators.Stmt.substSig]
     have hNodup : (StrataGenerators.Stmt.substSig [] sigP.M ++
         (show @LMonoTySignature Unit from [(⟨"z", ()⟩, LMonoTy.int)])).keys.Nodup := by decide
-    have hMnotFn : ((StrataGenerators.Stmt.substSig [] sigP.M).filter (needsInit callerCtx)).all
-        (fun q => !(functionNames C).contains q.1.name) = true := by
-      simp [sigP, StrataGenerators.Stmt.substSig]
     have hannots : ([LExpr.const genLoc (.intConst 1)] : List LExpr').all
         (binderAnnotsKnownIn C.knownTypes) = true := by
       simp [binderAnnotsKnownIn, LExpr.binderAnnotations]
     exact genCallTail_mem (octx := octx) (tvars := tvars) (immutableVars := [])
       (pctx := pctx) (C := C) (ctx := callerCtx) (d := d) (s := sigP) (σ := [])
-      (T := [(⟨"z", ()⟩, LMonoTy.int)]) hMusable hNodup hMnotFn
+      (T := [(⟨"z", ()⟩, LMonoTy.int)]) hMusable hNodup
       [LExpr.const genLoc (.intConst 1)] [true] (.cons hd .nil) hannots
 
 end StrataGenerators.Stmt.SpecComplete.Gaps
