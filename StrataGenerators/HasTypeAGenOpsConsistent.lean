@@ -1240,13 +1240,8 @@ theorem schemeInstAt_of_instance
     about an instance of a scheme. A caller who holds `OpsConsistentR F` for the `.op` node,
     together with `PCtxWF` and the membership of the scheme in `pctx`, builds no matcher.
 
-    The content is a change of the variables. `OpsConsistentR.op_in` gives a substitution `T` with
-    `annot = subst T monoTy`, which is an instance of the *original* body of the scheme.
-    `SchemeInstAt` asks for a matcher of the body *after* `freshenBoundVars` renames its binders.
-    `schemeMatcher` is that matcher: it sends each renamed binder to the image of the original
-    binder under `T`, which `subst_schemeMatcher` proves. The split point is the number of the
-    arguments that the term applies, and `decomposeArrow_subst_of_renaming` moves the arrow spine of
-    the scheme across the renaming.
+    The proof renames the binders of the scheme body: the substitution `T` of the original body
+    becomes a matcher for the freshened body.
 
     ### The premises, and why each of them is necessary
 
