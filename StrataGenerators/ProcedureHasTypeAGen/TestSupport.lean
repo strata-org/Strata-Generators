@@ -120,12 +120,19 @@ namespace StrataGenerators.Procedure.TestSupport
 def mkProgram (ps : List Procedure) : Program :=
   { decls := ps.map (Decl.proc · .empty) }
 
-/-- The structured statement list of the body of a procedure. The result is the empty list for a body that
-    is a control-flow graph. `genProcedure` gives a structured body only, so this function is total on
-    generated input. -/
+/-- The structured statement list of the body of a procedure. The result is the empty list for a
+    body that is a control-flow graph or abstract. `genProcedure` gives a structured body only, so
+    this function is total on generated input. -/
 def bodyStmts : Procedure.Body → List Statement
-  | .structured ss => ss
-  | .cfg _ => []
+  | .structured ss _ => ss
+  | .cfg _ _ => []
+  | .abstract => []
+
+/-- The opacity flag of a structured body, and `false` for any other body. -/
+def bodyOpaque : Procedure.Body → Bool
+  | .structured _ opq => opq
+  | .cfg _ _ => false
+  | .abstract => false
 
 /-- A fixed abstract type declaration, present in every `mkMixedProgram`. -/
 def fixedTypeDecl : Decl := .type (.con { name := "TestSupportT", params := [] }) .empty
@@ -895,7 +902,7 @@ private def procOf (name : String) (ss : List Statement) : Procedure :=
   { header := { name := ⟨name, ()⟩, typeArgs := [], inputs := [], outputs := [],
                 lemmas := [] }
     spec := { preconditions := [], postconditions := [] }
-    body := .structured ss }
+    body := .structured ss false }
 
 private def intLit (i : Int) : Expression.Expr := .const genLoc (.intConst i)
 

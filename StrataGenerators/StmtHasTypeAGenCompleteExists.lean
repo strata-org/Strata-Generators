@@ -387,8 +387,8 @@ theorem call_instantiation_tyVarsWithin (calleeTypeArgs : List TyIdentifier)
 /-- A call in the body of a well-typed procedure whose instantiation values are generable (drawn
     from `gt`, or `bool` when `gt` is empty) meets the sampler clause over its type parameters. -/
 theorem call_sampler_of_procWellTyped {P : Program} {C : LContext CoreLParams} {ts : TypeScopes}
-    {proc : Procedure} (hproc : ProcWellTyped P C ts proc) {ss : List Statement}
-    (hbody : proc.body = .structured ss) (calleeTypeArgs : List TyIdentifier)
+    {proc : Procedure} (hproc : ProcWellTyped P C ts proc) {ss : List Statement} (opq : Bool)
+    (hbody : proc.body = .structured ss opq) (calleeTypeArgs : List TyIdentifier)
     (σvals : List LMonoTy) (gt : List LMonoTy) (hnd : calleeTypeArgs.Nodup)
     (hlen : σvals.length = calleeTypeArgs.length) {pname : String}
     {args : List (CallArg Expression)} {md : Imperative.MetaData Expression}

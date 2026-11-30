@@ -67,7 +67,7 @@ def declOpNames (d : Decl) : List String :=
   | .proc p _ =>
     p.spec.preconditions.values.flatMap (fun c => opNames c.expr)
       ++ p.spec.postconditions.values.flatMap (fun c => opNames c.expr)
-      ++ (match p.body with | .structured ss => stmtOpNames ss | _ => [])
+      ++ (match p.body with | .structured ss _ => stmtOpNames ss | _ => [])
   | .ax a _ => opNames a.e
   | _ => []
 

@@ -24,7 +24,8 @@ open StrataGenerators.Procedure.TestSupport
 open ProgramGen.TestSupport
 -- `programFuncs`, `programBodies`, `declNames`, `nodup`, `evalOver`, `programFactory`.
 open StrataGenerators.Program.UnprovenTransforms
--- `mangleFuncName` / `demangleFuncName` / `demangledBaseName` / `mangleTyArgs`.
+-- `mangleFuncName` / `demangleFuncName` / `demangleFuncNameAnyPrefix` /
+-- `demangledBaseNameAnyPrefix` / `mangleTyArgs`.
 open Core.NameMangling
 
 /-!
@@ -275,8 +276,9 @@ partial def stmtOpNamesDeep (ss : List Statement) : List String :=
     one gives an empty result here, and not a wrong one. -/
 def structuredBody (q : Procedure) : List Statement :=
   match q.body with
-  | .structured ss => ss
-  | .cfg _ => []
+  | .structured ss _ => ss
+  | .cfg _ _ => []
+  | .abstract => []
 
 /-- The expressions of each declaration that the pass treats as **always live**. Those declarations are a
     procedure, with its contract clauses and its body, an axiom, and a `distinct` declaration.
@@ -351,13 +353,13 @@ abbrev checkMonoOutputTypechecks (p : Program) : Prop :=
         (Core.typeCheck Core.VerifyOptions.quiet r.1.2
           (factory := r.2.factory)).toOption.isSome = true
 
-/-- Whether a run of the pass created a specialized copy, a function named `$__mono#…`, in the
+/-- Whether a run of the pass created a specialized copy, a function with a mangled name, in the
     program or in the factory of the final state. -/
 def monoCreatedCopy (r : (Bool × Program) × Transform.CoreTransformState) : Bool :=
-  (programFuncs r.1.2).any (fun f => (demangleFuncName f.name.name).isSome) ||
-    r.2.factory.toArray.any (fun f => (demangleFuncName f.name.name).isSome)
+  (programFuncs r.1.2).any (fun f => (demangleFuncNameAnyPrefix f.name.name).isSome) ||
+    r.2.factory.toArray.any (fun f => (demangleFuncNameAnyPrefix f.name.name).isSome)
 
-/-- After a first run that created a `$__mono#` copy, a second run is rejected. Otherwise the
+/-- After a first run that created a specialized copy, a second run is rejected. Otherwise the
     second run returns the same program unchanged. -/
 abbrev checkMonoSecondRun (p : Program) : Prop :=
   ∀ r ∈ runMono p,
@@ -447,7 +449,7 @@ def monoMangledNames (p : Program) : List String :=
   | none => []
   | some p' =>
     (programFuncs p').filterMap fun f =>
-      if (demangleFuncName f.name.name).isSome then some f.name.name else none
+      if (demangleFuncNameAnyPrefix f.name.name).isSome then some f.name.name else none
 
 /-! ### The coverage
 
@@ -469,7 +471,7 @@ def monoReachedPass (p : Program) : Bool := monoSpecializationCount p != 0
 abbrev checkMonoMangledBaseWasPolymorphic
     (p : Program) (F : Lambda.Factory CoreLParams := Core.Factory) : Prop :=
   (monoMangledNames p).filter
-    (fun n => !(polyNames p F).contains (demangledBaseName n)) = []
+    (fun n => !(polyNames p F).contains (demangledBaseNameAnyPrefix n)) = []
 
 /-- **The output declares no name two times.** The pass adds one declaration for each specialization, and it
     keys each of them on the *list* of the instantiations, through the `BEq` instance and the `Hashable`
@@ -492,22 +494,37 @@ abbrev checkMonoOutputNamesNodup (p : Program) : Prop :=
     that case, and `checkMangleNullaryIsIdentity` states it. -/
 abbrev checkMangleRoundtripAt (name : String) (tys : List LMonoTy) : Prop :=
   tys ≠ [] →
-    demangleFuncName (mangleFuncName Strata.PtrCache.PtrCache.empty name tys).1.name
+    demangleFuncName monoPrefix
+        (mangleFuncName monoPrefix Strata.PtrCache.PtrCache.empty name tys).1.name
       = some (name, mangleTyArgs tys)
+
+/-- **The round trip also holds under a padded prefix.** The prefix is `choosePrefix avoid`,
+    which is longer than `monoPrefix` when a name in `avoid` starts with it, and a reader that
+    does not know the prefix, `demangleFuncNameAnyPrefix`, recovers the base name and the mangled
+    types. -/
+abbrev checkMangleRoundtripPadded
+    (avoid : List String) (name : String) (tys : List LMonoTy) : Prop :=
+  tys ≠ [] →
+    demangleFuncNameAnyPrefix
+        (mangleFuncName (choosePrefix avoid) Strata.PtrCache.PtrCache.empty name tys).1.name
+      = some (name, mangleTyArgs tys)
+
+#guard decide (checkMangleRoundtripPadded [monoPrefix ++ "x"] "f" [.tcons "int" []])
+#guard (choosePrefix [monoPrefix ++ "x"]) != monoPrefix
 
 /-- **`mangleFuncName` does not change a name at an empty instantiation.** This case needs a property of its
     own, because it is the one input where the round trip above cannot hold, and the reason is a deliberate
     special case and not a gap. -/
 abbrev checkMangleNullaryIsIdentity (name : String) : Prop :=
-  (mangleFuncName Strata.PtrCache.PtrCache.empty name []).1.name = name
+  (mangleFuncName monoPrefix Strata.PtrCache.PtrCache.empty name []).1.name = name
 
 /-- **Two different instantiations of one function get two different names.** This property is the injectivity
     of the convention, over a pair of lists of the instantiations, so that a counterexample names the pair
     that collides. -/
 abbrev checkMangleDistinctAt (name : String) (tys₁ tys₂ : List LMonoTy) : Prop :=
   tys₁ ≠ tys₂ →
-    (mangleFuncName Strata.PtrCache.PtrCache.empty name tys₁).1.name ≠
-      (mangleFuncName Strata.PtrCache.PtrCache.empty name tys₂).1.name
+    (mangleFuncName monoPrefix Strata.PtrCache.PtrCache.empty name tys₁).1.name ≠
+      (mangleFuncName monoPrefix Strata.PtrCache.PtrCache.empty name tys₂).1.name
 
 /-- Whether the program names a function that the pass would specialize. This predicate is the guard of
     `checkMonoNoPolyProgramUnchanged`, because the pass has nothing to do to a program that names no
@@ -548,9 +565,10 @@ for an expression before the pass and after it.
 
 **The comparison ignores the convention for a name, and it must do so.** A rename is the whole purpose of
 the pass, so a call becomes a call to a specialized name, and the two terms are then different terms. This
-module therefore normalizes both sides through `demangledBaseName` before the comparison, and the printer for
-concrete syntax performs exactly that normalization for its display. What survives that normalization is a
-difference in the *behaviour* of the evaluator, and that difference is the one worth a report.
+module therefore normalizes both sides through `demangledBaseNameAnyPrefix` before the comparison,
+and the printer for concrete syntax performs exactly that normalization for its display. What
+survives that normalization is a difference in the *behaviour* of the evaluator, and that difference
+is the one worth a report.
 
 **Where the risk is.** `LExpr.eval` unfolds a function with the `.inline` attribute only, so neither side
 unfolds a function of the program, and this property says little about such a function. It does bear on a
@@ -560,10 +578,10 @@ If a renamed builtin no longer matches the dispatch of the evaluator, then the f
 program still type checks, it still goes to the encoder, and it computes less. This property exists to find
 that failure. -/
 
-/-- Rewrite each `.op` name of an expression through `demangledBaseName`, so that a reference to a
-    specialization and a reference to its polymorphic original are equal. -/
+/-- Rewrite each `.op` name of an expression through `demangledBaseNameAnyPrefix`, so that a
+    reference to a specialization and a reference to its polymorphic original are equal. -/
 partial def demangleOps : Expression.Expr → Expression.Expr
-  | .op m o ty => .op m ⟨demangledBaseName o.name, o.metadata⟩ ty
+  | .op m o ty => .op m ⟨demangledBaseNameAnyPrefix o.name, o.metadata⟩ ty
   | .app m f a => .app m (demangleOps f) (demangleOps a)
   | .abs m n ty e => .abs m n ty (demangleOps e)
   | .quant m k n ty tr e => .quant m k n ty (demangleOps tr) (demangleOps e)

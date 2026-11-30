@@ -185,7 +185,7 @@ def mapProcTys (f : LMonoTy → LMonoTy) (p : Core.Procedure) : Core.Procedure :
               postconditions := p.spec.postconditions.map
                 (fun (l, c) => (l, { c with expr := mapExprTys f c.expr })) }
     body := match p.body with
-            | .structured ss => .structured (mapStmtsTys f ss)
+            | .structured ss o => .structured (mapStmtsTys f ss) o
             | b => b }
 
 /-- `mapTy` over one declaration.

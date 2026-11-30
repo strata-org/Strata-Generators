@@ -772,7 +772,7 @@ theorem genProcedure_sound (P : Program) (octx : OpCtx) (procs : ProcSigCtx)
   have heq := procBodyScopes_inout name typeArgs (lemmas := lemmas) M
     (disjointInputs rawInputOnly M)
     (disjointInputs rawOutputOnly (M ++ disjointInputs rawInputOnly M)) hIc hMc hseedFun
-    pre post (.structured body)
+    pre post (.structured body false)
   -- A contract clause drawn over a scope `ctx` is well-typed at `bool` in every variable
   -- scopes that bind each name of `ctx` at its type.
   have hcheck : ∀ (ctx : VarCtx) (ts : TypeScopes) (m : ListMap CoreLabel Procedure.Check),
@@ -865,7 +865,7 @@ theorem genProcedure_sound (P : Program) (octx : OpCtx) (procs : ProcSigCtx)
     exact hcheck _ _ post hseedFun hseedTyWK
       (fun x _ hx => (Strata.Util.HMaps.Equiv.find? heq x).trans hx) hpost
   · -- The body is generated with the type parameters rigid; its typing ignores rigid variables.
-    exact (ProcBodyWellTyped.structured body C' _
+    exact (ProcBodyWellTyped.structured body C' _ false
       (statementsWellTyped_equiv_congr hbodyTyped heq)).withRigid C.rigidTypeVars
 
 /-- **Soundness of `genProcedure` at the ambient context.** Every procedure that `genProcedure`
@@ -941,7 +941,7 @@ theorem genProcedure_complete (octx : OpCtx) (procs : ProcSigCtx)
     (M I O : ListMap (Identifier Unit) LMonoTy)
     (bodyss : List Statement) (C' : LContext CoreLParams) (ctx' : VarCtx)
     -- the generator makes only a structured body:
-    (hBodyEq : proc.body = .structured bodyss)
+    (hBodyEq : proc.body = .structured bodyss false)
     -- three-block decomposition (shared block `M` leading both):
     (hInputsEq : proc.header.inputs = M ++ I)
     (hOutputsEq : proc.header.outputs = M ++ O)

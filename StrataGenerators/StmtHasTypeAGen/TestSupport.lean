@@ -336,11 +336,12 @@ def stmtsBoundNames : List Statement → List BoundName
   | s :: rest => stmtBoundNames s ++ stmtsBoundNames rest
 end
 
-/-- The names a procedure body binds; a control-flow-graph body is not inspected. -/
+/-- The names a procedure body binds; a control-flow-graph or abstract body is not inspected. -/
 def procBoundNames (p : Procedure) : List BoundName :=
   match p.body with
-  | .structured ss => stmtsBoundNames ss
-  | .cfg _ => []
+  | .structured ss _ => stmtsBoundNames ss
+  | .cfg _ _ => []
+  | .abstract => []
 
 /-- The formals of a declaration and the local variables of its body. -/
 def declVarNames : Decl → List String
@@ -479,7 +480,8 @@ def checkTypeChecks (ss : List Statement) : Bool :=
     `dummyProc`. -/
 def checkTypeCheckerComplete (ss : List Statement) : Bool :=
   checkTypeChecks ss ||
-    checkerRejectionExpected { decls := [.proc { dummyProc with body := .structured ss } .empty] }
+    checkerRejectionExpected
+      { decls := [.proc { dummyProc with body := .structured ss false } .empty] }
 
 /-- **LoopElim preserves typeability.** A preservation property is
     inherently conditional: a transform can only be blamed for *breaking* an

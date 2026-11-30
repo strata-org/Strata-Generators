@@ -177,7 +177,7 @@ def genProcedureWith [Gen G]
       preconditions := preconditions,
       postconditions := postconditions
     },
-    body := .structured body
+    body := .structured body false
   }
 
 /-- Generate a well-typed `Procedure`.

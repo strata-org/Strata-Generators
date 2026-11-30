@@ -309,7 +309,7 @@ private def assertSt (l : String) (e : Expression.Expr) : Statement :=
 private def lawProc (name : String) (body : List Statement) : Decl :=
   .proc { header := { name := ⟨name, ()⟩, typeArgs := [], inputs := [], outputs := [] }
           spec := { preconditions := [], postconditions := [] }
-          body := .structured body } .empty
+          body := .structured body false } .empty
 
 /-- The variable names for one obligation. There are `n` names. Each name is fresh for the
     block, and the names are pairwise different, because `indexedFreshName` gives a different
@@ -607,7 +607,7 @@ def programAsserts (p : Program) : List (String × Expression.Expr) :=
     match d with
     | .proc proc _ =>
       match proc.body with
-      | .structured ss => stmtsAsserts ss
+      | .structured ss _ => stmtsAsserts ss
       | _ => []
     | _ => []
 

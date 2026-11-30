@@ -218,7 +218,7 @@ theorem genDeclsFold_complete_eventually (fam : DerivedOpFamilies) :
 theorem genProgram_complete_eventually (fam : DerivedOpFamilies)
     (steps : List (List Decl × GenState)) (h : TraceReach fam initState steps) :
     ∃ b : Bounds, b.derivedFamilies = fam ∧
-      Program.mk (decls := (steps.map Prod.fst).flatten) ∈
+      ({ decls := (steps.map Prod.fst).flatten } : Program) ∈
         SPMF.support (genProgram (G := SPMF) steps.length b) := by
   obtain ⟨N, hN⟩ := genDeclsFold_complete_eventually fam steps initState h
   exact ⟨Bounds.uniform N fam, rfl, genProgram_complete_of_fold (hN N (Nat.le_refl N))⟩

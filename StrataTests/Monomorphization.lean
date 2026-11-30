@@ -55,7 +55,7 @@ private def polyInoutOutProcDecl : Decl :=
                       outputs := [(⟨"U", ()⟩, .string), (⟨"ugb", ()⟩, .ftvar "S")],
                       lemmas := [] }
           spec := { preconditions := [], postconditions := [] }
-          body := .structured [] } .empty
+          body := .structured [] false } .empty
 
 /-- A hand-built witness for the sampled property
     `mono: output of monomorphization typechecks`, which a draw falsifies only sometimes. -/

@@ -562,7 +562,7 @@ private def procDecl : Decl :=
   .proc { header := { name := ⟨"P0", ()⟩, typeArgs := [], inputs := [], outputs := [],
                       lemmas := [] }
           spec := { preconditions := [], postconditions := [] }
-          body := .structured [] } .empty
+          body := .structured [] false } .empty
 
 /-- A constant function `function f() : bool { true }`. -/
 private def funcDecl : Decl :=
@@ -887,7 +887,7 @@ private def procWithBody (name : String) (ss : List Statement) : Decl :=
   .proc { header := { name := ⟨name, ()⟩, typeArgs := [], inputs := [], outputs := [],
                       lemmas := [] }
           spec := { preconditions := [], postconditions := [] }
-          body := .structured ss } .empty
+          body := .structured ss false } .empty
 
 /-- The function `function g0<$__ty0> (x : $__ty0) : $__ty0`, which uses its reserved type
     parameter. -/
@@ -934,7 +934,7 @@ private def undeterminedCallDecls : List Decl :=
   [ .proc { header := { name := ⟨"Q0", ()⟩, typeArgs := ["a"], inputs := [(⟨"x", ()⟩, .int)],
                         outputs := [], lemmas := [] }
             spec := { preconditions := [], postconditions := [] }
-            body := .structured [] } .empty,
+            body := .structured [] false } .empty,
     procWithBody "P4"
       [.call "Q0" (some []) [.inArg (.const genLoc (.intConst 0))] .empty] ]
 
@@ -944,7 +944,7 @@ private def determinedCallDecls : List Decl :=
   [ .proc { header := { name := ⟨"Q1", ()⟩, typeArgs := ["a"], inputs := [(⟨"x", ()⟩, .ftvar "a")],
                         outputs := [], lemmas := [] }
             spec := { preconditions := [], postconditions := [] }
-            body := .structured [] } .empty,
+            body := .structured [] false } .empty,
     procWithBody "P5"
       [.call "Q1" (some []) [.inArg (.const genLoc (.intConst 0))] .empty] ]
 
@@ -1022,7 +1022,7 @@ private def polyInoutProcDecl : Decl :=
                       outputs := [(⟨"g", ()⟩, .int), (⟨"q", ()⟩, .ftvar "a")],
                       lemmas := [] }
           spec := { preconditions := [], postconditions := [] }
-          body := .structured [] } .empty
+          body := .structured [] false } .empty
 
 /-- Whether the type checker accepts its own output for a polymorphic procedure with an
     `inout` parameter of its type variable. -/

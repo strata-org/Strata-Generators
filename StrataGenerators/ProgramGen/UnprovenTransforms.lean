@@ -663,8 +663,8 @@ def checkS2uCfgPrintable (p : Program) : Bool :=
         match d with
         | .proc q md =>
           match q.body with
-          | .structured ss => .proc { q with body := .cfg (bodyCfg ss) } md
-          | .cfg _ => .proc q md
+          | .structured ss o => .proc { q with body := .cfg (bodyCfg ss) o } md
+          | .cfg _ _ | .abstract => .proc q md
         | other => other }
   StrataGenerators.PrinterCoverage.printsWithoutError cfgProg
 
@@ -1687,7 +1687,7 @@ def mapProgramBodies (f : List Statement → List Statement) (p : Program) : Pro
   { p with decls := p.decls.map fun
       | .proc q md =>
         .proc { q with body := match q.body with
-                  | .structured ss => .structured (f ss)
+                  | .structured ss o => .structured (f ss) o
                   | cfg => cfg } md
       | other => other }
 
@@ -1880,7 +1880,7 @@ private def guardProc (name : String) (ss : List Statement) : Procedure :=
   { header := { name := ⟨name, ()⟩, typeArgs := [], inputs := [], outputs := [],
                 lemmas := [] }
     spec := { preconditions := [], postconditions := [] }
-    body := .structured ss }
+    body := .structured ss false }
 
 /-- A one-procedure program holding `ss`. -/
 private def guardProg (ss : List Statement) : Program :=
@@ -1907,7 +1907,7 @@ private def guardAssert (l : String) : Statement := Statement.assert l trueLit .
 #guard progTypeChecks (guardProg [guardAssert "a"])
 #guard progTypeChecks
   { decls := [.proc { guardProc "P" [] with
-                      body := .cfg (bodyCfg [guardAssert "a"]) } .empty] }
+                      body := .cfg (bodyCfg [guardAssert "a"]) false } .empty] }
 
 -- Every source `.block l` becomes an orphan in the emitted CFG: the pass gives the
 -- label a landing site for an `.exit l` and returns a different entry, so nothing
@@ -2130,6 +2130,7 @@ private def callerPassing (arg : Expression.Expr) : Decl :=
           body := .structured
             [ Statement.init ⟨"y", ()⟩ (.forAll [] .int) (.det arg) .empty,
               .cmd (.call "Callee" (some []) [.inArg (.fvar genLoc ⟨"y", ()⟩ (some .int))] .empty) ]
+            false
         } .empty
 
 /-- **The minimal witness for the dropped-`requires` defect.** A callee with
@@ -2155,7 +2156,7 @@ private def preconditionEmptyBodyProgram : Program :=
                             lemmas := [] }
                 spec := { preconditions := [("pre", { expr := geZeroX })],
                           postconditions := [] }
-                body := .structured [] } .empty,
+                body := .structured [] false } .empty,
         callerPassing (intLit (-1)) ] }
 
 /-- The same, with a **non-empty** callee body. Kept alongside the minimal witness
@@ -2169,7 +2170,7 @@ private def preconditionCallProgram : Program :=
                             lemmas := [] }
                 spec := { preconditions := [("pre", { expr := geZeroX })],
                           postconditions := [] }
-                body := .structured [guardAssert "inner"] } .empty,
+                body := .structured [guardAssert "inner"] false } .empty,
         callerPassing (intLit (-1)) ] }
 
 /-- The minimal witness's callee, called with a value that **satisfies** the
@@ -2182,7 +2183,7 @@ private def preconditionSatisfiedProgram : Program :=
                             lemmas := [] }
                 spec := { preconditions := [("pre", { expr := geZeroX })],
                           postconditions := [] }
-                body := .structured [] } .empty,
+                body := .structured [] false } .empty,
         callerPassing (intLit 5) ] }
 
 -- **The pass drops the obligation of the precondition, on the smallest witness.** The input type
@@ -2245,7 +2246,7 @@ private def generatedRequiresWitness : Program :=
                             lemmas := [] }
                 spec := { preconditions := [("y_", { expr := preExpr })],
                           postconditions := [] }
-                body := .structured [] } .empty,
+                body := .structured [] false } .empty,
         .proc { header := { name := ⟨"HcX", ()⟩, typeArgs := ["E", "n", "$"],
                             inputs := [(⟨"o", ()⟩, .tcons "Sequence" [.real]),
                                        (⟨"p", ()⟩, .regex), (⟨"DN", ()⟩, .bool)],
@@ -2262,6 +2263,7 @@ private def generatedRequiresWitness : Program :=
                     .cmd (.call "Mj" (some [])
                       [ .inoutArg ⟨"xB", ()⟩, .inoutArg ⟨"sRw", ()⟩, .inoutArg ⟨"w", ()⟩,
                         .outArg ⟨"xxxxxx", ()⟩, .outArg ⟨"xxxxxxx", ()⟩ ] .empty) ]
+                    false
               } .empty ] }
 
 -- The generated witness typechecks and the pass fires on it.
@@ -2322,13 +2324,14 @@ private def oldExprProgram : Program :=
                             inputs := [(⟨"T", ()⟩, .bool)],
                             outputs := [(⟨"T", ()⟩, .bool)], lemmas := [] }
                 spec := { preconditions := [], postconditions := [] }
-                body := .structured [Statement.assert "inner" oldT .empty] } .empty,
+                body := .structured [Statement.assert "inner" oldT .empty] false } .empty,
         .proc { header := { name := ⟨"Caller", ()⟩, typeArgs := [], inputs := [],
                             outputs := [], lemmas := [] }
                 spec := { preconditions := [], postconditions := [] }
                 body := .structured
                   [ Statement.init ⟨"T", ()⟩ (.forAll [] .bool) (.det trueLit) .empty,
-                    .cmd (.call "Callee" (some []) [.inoutArg ⟨"T", ()⟩] .empty) ] } .empty ] }
+                    .cmd (.call "Callee" (some []) [.inoutArg ⟨"T", ()⟩] .empty) ]
+                    false } .empty ] }
 
 -- Inlining binds `old T` to a fresh `$__inline1$old_T`, so input and output both typecheck.
 #guard progTypeChecks oldExprProgram
@@ -2674,7 +2677,7 @@ private def ensuresFalseProg (ss : List Statement) : Program :=
                     outputs := [(⟨"r", ()⟩, .int)], lemmas := [] }
         spec := { preconditions := [],
                   postconditions := [("post", { expr := .const genLoc (.boolConst false) })] }
-        body := .structured ss } .empty] }
+        body := .structured ss false } .empty] }
 
 /-- An empty nondeterministic `if *`, which contributes nothing but the name. -/
 private def emptyNdIte : Statement := .ite .nondet [] [] .empty

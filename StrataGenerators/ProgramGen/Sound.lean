@@ -1918,7 +1918,7 @@ theorem genDeclsFold_typeNames (n : Nat) {s : GenState} {b : Bounds} {ds : List 
 theorem genProgram_getNames_nodup {numDecls : Nat} {b : Bounds} {decls : List Decl}
     {sf : GenState}
     (h : (decls, sf) ∈ SPMF.support (genDeclsFold (G := SPMF) initState b numDecls)) :
-    (Program.mk (decls := decls)).getNames.Nodup := by
+    ({ decls := decls } : Program).getNames.Nodup := by
   have hnames := (genDeclsFold_names numDecls h).nodup
   -- `declNames decls = (getNames).map (·.name)` is `Nodup`; lift to the identifiers.
   simp only [Program.getNames, Program.getNames.go]
