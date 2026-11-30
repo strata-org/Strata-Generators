@@ -330,7 +330,7 @@ instance : TunableGen GenCmdWithCtx where
     pure ⟨cmd, baseCtx, ctx'⟩
   sites := genCmd.sites
 
-/-- Typed expressions over `defaultFCtx`, with `genLExprBase`'s 84 branch weights read from `θ`. The
+/-- Typed expressions over `defaultFCtx`, with `genLExprBase`'s 86 branch weights read from `θ`. The
     four expression profiles address this instance.
 
     It draws through `genLExprT`, which restates the entry point that `Arbitrary` uses. That includes
@@ -410,9 +410,9 @@ example : TunableGen.arity GenStmts = 14 := rfl
 example : TunableGen.arity GenProcs = 14 := rfl
 example : TunableGen.arity GenCmdsWithCtx = 12 := rfl
 example : TunableGen.arity GenCmdWithCtx = 12 := rfl
-example : TunableGen.arity TypedExpr = 84 := rfl
-example : TunableGen.arity ClosedTypedExpr = 84 := rfl
-example : TunableGen.arity ResolveTypedExpr = 84 := rfl
+example : TunableGen.arity TypedExpr = 86 := rfl
+example : TunableGen.arity ClosedTypedExpr = 86 := rfl
+example : TunableGen.arity ResolveTypedExpr = 86 := rfl
 example : TunableGen.arity GenProgram = 10 := rfl
 
 end Tunable

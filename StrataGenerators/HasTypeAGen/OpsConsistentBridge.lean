@@ -1,6 +1,7 @@
 module
 public import Strata.DL.Lambda.LExpr
 public import Strata.DL.Lambda.Factory
+import StrataGenerators.Typing.FactoryLookup
 import all Strata.DL.Lambda.Factory
 import all Strata.DL.Lambda.FactoryProps
 import Std.Data.HashMap.Lemmas
@@ -26,8 +27,9 @@ here:
   theorem is in a module whose declarations are not `public` under the module system of
   Strata, so a plain import cannot name it.
 
-The statement generators use `Factory.memIffMemNames`, an export of `Factory.mem_iff_mem_names`
-for the same reason, to list the function names of a context, and the annotation facts use
+The statement generators use `Factory.memIffMemNames`, a restatement of
+`Factory.mem_iff_mem_array_names`, to list the function names of a context, and the annotation
+facts use
 `Factory.memOfGetElem?`, an export of `Factory.getElem?_some_implies_mem`. The facts about the
 initial program context use `Factory.memToArrayOfGetElem?`, an export of
 `Factory.getElem?_is_some_implies_mem`, and `Factory.nameOfGetElem?`, an export of
@@ -50,11 +52,10 @@ public theorem Factory.memNameGetElem {F : @Factory T} {fn : LFunc T} {s : Strin
     ∃ (hs : s ∈ F), F[s]'hs = fn :=
   Factory.mem_name_eq_getElem hmem hname
 
-/-- A public export of `Factory.mem_iff_mem_names`. `F` holds `s` exactly when some function of
-    `F.toArray` has the name `s`. -/
+/-- `F` holds `s` exactly when some function of `F.toArray` has the name `s`. -/
 public theorem Factory.memIffMemNames (F : @Factory T) (s : String) :
     s ∈ F ↔ s ∈ F.toArray.map (·.name.name) :=
-  Factory.mem_iff_mem_names F s
+  Factory.mem_iff_mem_array_names F s
 
 /-- A public export of `Factory.getElem?_some_implies_mem`: a successful lookup in `F` names a
     member of `F`. -/

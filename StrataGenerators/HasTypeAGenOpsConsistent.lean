@@ -66,25 +66,13 @@ excludes it, and it gives the instantiating substitution. The two directions the
 on the side of soundness, both judgments are theorems about a generated term, and on the side of
 completeness, both are assumptions about the target term.
 
-### A defect in `freshenBoundVars` that this section exposes
+### The renaming of `freshenBoundVars` is injective on the binders
 
-The construction of the matcher needs the renaming of `freshenBoundVars` to be injective on the binders
-of the scheme, which the hypothesis `hfreshNodup` gives. That condition does *not* always hold:
-
-```lean
-#eval freshenBoundVars ["a", "b"] (LMonoTy.arrow (.ftvar "a") (.ftvar "b")) ["a"]
--- (["b", "b"], b → b)
-```
-
-`freshenBoundVars` renames the binders that clash with the set of the names in use, and it draws each
-replacement name outside that set. It does not draw a name outside **the other binders of the scheme**.
-Therefore a renamed binder can take the name of another binder, and two different type variables become
-one. The scheme `∀ a b. a → b` then instantiates at `b → b` only, and no matcher exists for a true
-instance such as `int → bool`. That is a real hole in completeness, and it is narrow. A filter of the
-supply of the fresh names against the set of the names in use *and* the binders of the scheme would
-close it. Such a change changes the output of `freshenBoundVars`, so it belongs to a change of that
-function. A scheme with one binder cannot suffer this collapse, and most entries of `corePolyOps` have
-one binder.
+The construction of the matcher needs the renaming of `freshenBoundVars` to send two different
+binders to two different names. `freshenBoundVars` draws each replacement name outside the names in
+use *and* outside every binder of the scheme, and the replacements have no duplicate. For example,
+`freshenBoundVars ["a", "b"] (a → b) ["a"]` renames `a` to `c`, not to `b`. `renameTyVar_injOn`
+proves the injectivity, so the matcher exists for each scheme.
 -/
 
 -- ── The description of `factoryOps` ──────────────────────────────────
@@ -869,12 +857,6 @@ theorem genLExpr_opsConsistentR_nil (F : @Factory LExprParams') (fctx : FVarCtx)
 -- judgment that excludes it, so the side of completeness takes it as a premise. That is symmetric to
 -- `HasTypeA'`, and on the side of soundness it is a *theorem*, which is
 -- `genLExpr_opsConsistentR_factory`.
---
--- The work is a change of the variables. `OpsConsistentR` gives an instance of the *original* body of the
--- scheme. `SchemeInstAt` needs a matcher for the body *after* `freshenBoundVars` renames its binders.
--- Therefore the matcher is that substitution together with the *inverse* of the renaming. That inverse
--- exists exactly when the renaming sends no two different binders to one name, which the hypothesis
--- `hfreshNodup` gives.
 
 /-- The renaming of the type variables that `freshenBoundVars` performs, as an association list.
 
@@ -884,7 +866,7 @@ theorem genLExpr_opsConsistentR_nil (F : @Factory LExprParams') (fctx : FVarCtx)
 def renamingPairs (boundVars varsAlreadyInUse : List TyIdentifier) :
     List (TyIdentifier × TyIdentifier) :=
   let conflictingTyVars := boundVars.filter (· ∈ varsAlreadyInUse)
-  let allTypeVarsInUse := varsAlreadyInUse ++ conflictingTyVars
+  let allTypeVarsInUse := varsAlreadyInUse ++ boundVars
   let numFreshNames := allTypeVarsInUse.length + conflictingTyVars.length + 1
   let freshNames := (freshNameSupply numFreshNames).filter (· ∉ allTypeVarsInUse)
   conflictingTyVars.zip freshNames
@@ -921,6 +903,41 @@ theorem subst_freshenRenaming_ftvar (boundVars varsAlreadyInUse : List TyIdentif
   rw [LMonoTy.subst_unfold, freshenRenaming]
   simp only [Freshening.find?_substScope_eq_lookup, Freshening.lookup_map_snd, renameTyVar]
   rcases h : (renamingPairs boundVars varsAlreadyInUse).lookup v with _ | w <;> simp
+
+/-- A renaming that `zip` of a list of keys with a list of fresh names builds is injective on a
+    list of binders, when the fresh names have no duplicate and none of them is a binder. -/
+theorem getD_lookup_zip_injOn (ks fresh bv : List TyIdentifier) (hnodup : fresh.Nodup)
+    (hnotin : ∀ x ∈ fresh, x ∉ bv) (u w : TyIdentifier) (hu : u ∈ bv) (hw : w ∈ bv)
+    (h : ((ks.zip fresh).lookup u).getD u = ((ks.zip fresh).lookup w).getD w) : u = w := by
+  cases hlu : (ks.zip fresh).lookup u with
+  | none =>
+    cases hlw : (ks.zip fresh).lookup w with
+    | none => simpa only [hlu, hlw, Option.getD_none] using h
+    | some b =>
+      simp only [hlu, hlw, Option.getD_some, Option.getD_none] at h
+      exact absurd hu (h ▸ hnotin b (List.of_mem_zip (Freshening.lookup_mem _ _ _ hlw)).2)
+  | some a =>
+    cases hlw : (ks.zip fresh).lookup w with
+    | none =>
+      simp only [hlu, hlw, Option.getD_some, Option.getD_none] at h
+      exact absurd hw (h ▸ hnotin a (List.of_mem_zip (Freshening.lookup_mem _ _ _ hlu)).2)
+    | some b =>
+      simp only [hlu, hlw, Option.getD_some] at h
+      subst h
+      exact Freshening.lookup_zip_inj ks fresh hnodup u w a hlu hlw
+
+/-- The renaming of `freshenBoundVars` sends two different binders to two different names. The
+    fresh names avoid each binder, and they have no duplicate. -/
+theorem renameTyVar_injOn (boundVars varsAlreadyInUse : List TyIdentifier)
+    (u : TyIdentifier) (hu : u ∈ boundVars) (w : TyIdentifier) (hw : w ∈ boundVars)
+    (h : renameTyVar boundVars varsAlreadyInUse u = renameTyVar boundVars varsAlreadyInUse w) :
+    u = w := by
+  refine getD_lookup_zip_injOn _ _ boundVars
+    (Freshening.nodup_filter _ (freshNameSupply_nodup _)) ?_ u w hu hw h
+  intro x hx hxb
+  have hxnot := (List.mem_filter.mp hx).2
+  simp only [decide_eq_true_eq, List.mem_append, not_or] at hxnot
+  exact hxnot.2 hxb
 
 -- ── The general lemmas about a substitution and `decomposeArrow` ─────
 
@@ -1051,23 +1068,26 @@ theorem foldr_arrow_inj (as bs : List LMonoTy) (A B : LMonoTy)
 
 /-- A `lookup` through an association list whose keys come from `f`, when `f` is injective on the list of the
     keys. Without that condition, the first key that matches wins, and its value need not be the one that the
-    caller wants. That case is exactly the collision that the hypothesis `hfreshNodup` of
-    `schemeInstAt_of_opsConsistentR` excludes. -/
-theorem lookup_map_of_nodup {β} (f : TyIdentifier → TyIdentifier) (g : TyIdentifier → β)
-    (l : List TyIdentifier) (hnodup : (l.map f).Nodup) (v : TyIdentifier) (hv : v ∈ l) :
+    caller wants. -/
+theorem lookup_map_of_injOn {β} (f : TyIdentifier → TyIdentifier) (g : TyIdentifier → β)
+    (l : List TyIdentifier) (hinj : ∀ u ∈ l, ∀ w ∈ l, f u = f w → u = w) (v : TyIdentifier)
+    (hv : v ∈ l) :
     (l.map (fun u => (f u, g u))).lookup (f v) = some (g v) := by
   induction l with
   | nil => simp at hv
   | cons w ws ih =>
     simp only [List.map_cons, List.lookup_cons]
-    rw [List.map_cons, List.nodup_cons] at hnodup
-    obtain ⟨hnotmem, hnodup'⟩ := hnodup
-    rcases List.mem_cons.mp hv with rfl | hvws
-    · simp
-    · by_cases hfv : f v = f w
-      · exact absurd (hfv ▸ List.mem_map_of_mem hvws) hnotmem
-      · simp only [show (f v == f w) = false from by simp [hfv]]
-        exact ih hnodup' hvws
+    by_cases hfv : f v = f w
+    · have hvw : v = w := hinj v hv w List.mem_cons_self hfv
+      subst hvw
+      simp
+    · have hvws : v ∈ ws := by
+        rcases List.mem_cons.mp hv with hvw | hvws
+        · exact absurd (congrArg f hvw) hfv
+        · exact hvws
+      simp only [show (f v == f w) = false from by simp [hfv]]
+      exact ih (fun u hu x hx => hinj u (List.mem_cons_of_mem _ hu) x (List.mem_cons_of_mem _ hx))
+        hvws
 
 /-- **The matcher that `SchemeInstAt` needs.** It sends each *renamed* binder to the type that the
     substitution gives to the original binder. Therefore an application of it after the renaming gives the same
@@ -1079,7 +1099,6 @@ def schemeMatcher (boundVars varsAlreadyInUse : List TyIdentifier)
 
 theorem subst_schemeMatcher_ftvar (boundVars varsAlreadyInUse : List TyIdentifier)
     (tySubst : Lambda.Subst)
-    (hnodup : (boundVars.map (renameTyVar boundVars varsAlreadyInUse)).Nodup)
     (v : TyIdentifier) (hv : v ∈ boundVars) :
     LMonoTy.subst (schemeMatcher boundVars varsAlreadyInUse tySubst)
         (LMonoTy.subst (freshenRenaming boundVars varsAlreadyInUse) (.ftvar v))
@@ -1088,7 +1107,7 @@ theorem subst_schemeMatcher_ftvar (boundVars varsAlreadyInUse : List TyIdentifie
       LMonoTy.subst tySubst (LMonoTy.ftvar u)))).lookup
         (renameTyVar boundVars varsAlreadyInUse v)
       = some (LMonoTy.subst tySubst (.ftvar v)) :=
-    lookup_map_of_nodup _ _ boundVars hnodup v hv
+    lookup_map_of_injOn _ _ boundVars (renameTyVar_injOn boundVars varsAlreadyInUse) v hv
   rw [subst_freshenRenaming_ftvar, LMonoTy.subst_unfold]
   simp only [schemeMatcher, Freshening.find?_substScope_eq_lookup, hlk]
 
@@ -1096,13 +1115,12 @@ theorem subst_schemeMatcher_ftvar (boundVars varsAlreadyInUse : List TyIdentifie
     followed by the substitution is one substitution by `schemeMatcher`. -/
 theorem subst_schemeMatcher (boundVars varsAlreadyInUse : List TyIdentifier)
     (tySubst : Lambda.Subst)
-    (hnodup : (boundVars.map (renameTyVar boundVars varsAlreadyInUse)).Nodup)
     (t : LMonoTy) (hclosed : ∀ v ∈ t.freeVars, v ∈ boundVars) :
     LMonoTy.subst (schemeMatcher boundVars varsAlreadyInUse tySubst)
         (LMonoTy.subst (freshenRenaming boundVars varsAlreadyInUse) t)
       = LMonoTy.subst tySubst t :=
   subst_subst_of_pointwise _ _ _ t
-    (fun v hv => subst_schemeMatcher_ftvar boundVars varsAlreadyInUse tySubst hnodup v
+    (fun v hv => subst_schemeMatcher_ftvar boundVars varsAlreadyInUse tySubst v
       (hclosed v hv))
 
 /-- The split of an arrow type that nests to the right, at a point `k`. The result is the first `k` argument
@@ -1127,68 +1145,29 @@ theorem opsConsistentR_op_inv (F : @Factory LExprParams') (name : String)
   | op_in hfn hty => exact Or.inr ⟨_, _, hfn, hty⟩
 
 set_option maxHeartbeats 800000 in
-/-- **`SchemeInstAt` from an `OpsConsistentR` of the caller.**
+/-- **`SchemeInstAt` from an instance of the scheme.**
 
-    This theorem is the intended route to the premise of `genLExpr_complete_poly_fullySpecShaped` about an
-    instance of a scheme. A caller who holds `OpsConsistentR F` for the `.op` node, together with `PCtxWF` and
-    the membership of the scheme in `pctx`, builds no matcher.
-
-    The content is a change of the variables. `OpsConsistentR.op_in` gives a substitution `T` with
-    `annot = subst T monoTy`, which is an instance of the *original* body of the scheme. `SchemeInstAt` asks
-    for a matcher of the body *after* `freshenBoundVars` renames its binders. `schemeMatcher` is that matcher:
-    it sends each renamed binder to the image of the original binder under `T`, which `subst_schemeMatcher`
-    proves. The split point is the number of the arguments that the term applies, and
-    `decomposeArrow_subst_of_renaming` moves the arrow spine of the scheme across the renaming.
-
-    ### The premises, and why each of them is necessary
-
-    - `hPctx` and `hmem` say *which* scheme of `pctx` the operator is, and they tie it to the factory. `hmem`
-      also *is* the first part of `SchemeInstAt`.
-    - `hops` is the `OpsConsistentR` premise, and it gives `T`. `HasTypeA'` cannot give `T`, because its `.op`
-      rule accepts each annotation that the node carries. Therefore a well-typed term can carry an annotation
-      that is not an instance of the scheme.
-    - `hAnnot` gives the shape of the spine, which the typing derivation at the call site forces.
-    - `hclosed`, `harity`, `hsplit` and `hdet` are decidable facts about the scheme and about the split point.
-      They give closedness, a limit on the arity, a split point in range, and the determinacy of the split. For
-      a concrete factory, `decide` or `simp` proves each of them.
-    - `hfreshNodup` says that **the renaming sends no two binders to one name.** That is a true side condition.
-      `freshenBoundVars` renames the binders that clash with the context, and it draws each replacement outside
-      the context *and not outside the other binders*. Therefore it can send two different binders to one name.
-      For an example, `freshenBoundVars ["a", "b"] (a → b) ["a"]` gives `(["b", "b"], b → b)`. In that case no
-      matcher exists, because the two images under `T` would have to be equal. `SchemeInstAt` is then false, and
-      the generator truly cannot reach the instance. -/
-theorem schemeInstAt_of_opsConsistentR
-    (F : @Factory LExprParams') (fctx : FVarCtx) (octx : OpCtx) (pctx : PolyOpCtx)
-    (bctx : BVarCtx) (τ : LMonoTy) (name : String) (annot : LMonoTy)
+    The annotation of an `.op` node that instantiates a scheme of `pctx` at the applied arguments
+    gives the witness `SchemeInstAt`, from an instance `T` of the original body of the scheme. The
+    premises `hclosed`, `harity`, `hsplit` and `hdet` are decidable facts about the scheme and about
+    the split point. -/
+theorem schemeInstAt_of_instance
+    (fctx : FVarCtx) (octx : OpCtx) (pctx : PolyOpCtx)
+    (bctx : BVarCtx) (τ : LMonoTy) (name : String)
     (concreteArgTys : List LMonoTy) (maxNumArgs : Nat)
     (boundVars : List TyIdentifier) (monoTy : LMonoTy)
-    (hPctx : PCtxWF F pctx)
     (hmem : (name, Lambda.LTy.forAll boundVars monoTy) ∈ pctx)
-    (hops : Lambda.OpsConsistentR F (.op genLoc ⟨name, ()⟩ (some annot)))
-    (hAnnot : annot = concreteArgTys.foldr (fun σ acc => LMonoTy.arrow σ acc) τ)
+    (hinst : ∃ T : Lambda.Subst,
+      LMonoTy.subst T monoTy = concreteArgTys.foldr (fun σ acc => LMonoTy.arrow σ acc) τ)
     (hclosed : ∀ v ∈ monoTy.freeVars, v ∈ boundVars)
     (harity : (decomposeArrow monoTy).1.length ≤ maxNumArgs)
     (hsplit : concreteArgTys.length ≤ (decomposeArrow monoTy).1.length)
-    (hfreshNodup : (boundVars.map (renameTyVar boundVars
-      ((LMonoTy.freeVars τ ++ (generableTypesFromCtx bctx fctx octx).flatMap
-        LMonoTy.freeVars).eraseDups))).Nodup)
     (hdet : ∀ σ ∈ (decomposeArrow monoTy).1.take concreteArgTys.length,
       ∀ v ∈ σ.freeVars,
       v ∈ (((decomposeArrow monoTy).1.drop concreteArgTys.length).foldr
         (fun σ acc => LMonoTy.arrow σ acc) (decomposeArrow monoTy).2).freeVars) :
     SchemeInstAt fctx octx pctx bctx τ name concreteArgTys maxNumArgs := by
-  -- The scheme is the generic type of a factory function.
-  obtain ⟨fn, hget, hlty⟩ := hPctx name (.forAll boundVars monoTy) hmem
-  rw [LTy.forAll.injEq] at hlty
-  obtain ⟨_, hmono⟩ := hlty
-  -- `OpsConsistentR` gives the instantiating substitution `T`.
-  obtain ⟨T, hTannot⟩ : ∃ T : Lambda.Subst,
-      LMonoTy.subst T monoTy = concreteArgTys.foldr (fun σ acc => LMonoTy.arrow σ acc) τ := by
-    rcases opsConsistentR_op_inv F name annot hops with hnone | ⟨fn', T, hfn, hty⟩
-    · rw [hget] at hnone; exact absurd hnone (by simp)
-    · have hfneq : fn' = fn := Option.some.inj (hfn.symm.trans hget)
-      rw [hfneq] at hty
-      exact ⟨T, by rw [hmono, ← hty]; exact hAnnot⟩
+  obtain ⟨T, hTannot⟩ := hinst
   -- Name the arrow decomposition of the *original* body of the scheme.
   obtain ⟨origArgs, origRet, hdecEq⟩ : ∃ a b, decomposeArrow monoTy = (a, b) := ⟨_, _, rfl⟩
   rw [hdecEq] at harity hsplit hdet
@@ -1219,7 +1198,6 @@ theorem schemeInstAt_of_opsConsistentR
   -- Name the set of the names in use that the generator gives to `freshenBoundVars`.
   obtain ⟨viu, hviu⟩ : ∃ l, (LMonoTy.freeVars τ ++
       (generableTypesFromCtx bctx fctx octx).flatMap LMonoTy.freeVars).eraseDups = l := ⟨_, rfl⟩
-  rw [hviu] at hfreshNodup
   unfold SchemeInstAt
   rw [hviu]
   -- The data of the renaming, and the matcher.
@@ -1235,7 +1213,7 @@ theorem schemeInstAt_of_opsConsistentR
         (fun v => ⟨_, subst_freshenRenaming_ftvar boundVars viu v⟩) monoTy, hdecEq]
   · -- the matcher matches the leftover suffix against `τ`
     rw [← List.map_drop, ← subst_foldr_arrow,
-      subst_schemeMatcher _ _ T hfreshNodup _ hfvSuffix]
+      subst_schemeMatcher _ _ T _ hfvSuffix]
     exact hτT.symm
   · -- split determinacy transports across the renaming
     intro σ' hσ' v' hv'
@@ -1251,18 +1229,132 @@ theorem schemeInstAt_of_opsConsistentR
         = (origArgs.take concreteArgTys.length).map (LMonoTy.subst T) := by
       apply List.map_congr_left
       intro σ hσ
-      exact subst_schemeMatcher _ _ T hfreshNodup σ
+      exact subst_schemeMatcher _ _ T σ
         (fun v hv => hfvArgs σ (List.mem_of_mem_take hσ) v hv)
     rw [← List.map_take, List.map_map, hmapeq]
     exact hprefixT
 
+/-- **`SchemeInstAt` from an `OpsConsistentR` of the caller.**
+
+    This theorem is the intended route to the premise of `genLExpr_complete_poly_fullySpecShaped`
+    about an instance of a scheme. A caller who holds `OpsConsistentR F` for the `.op` node,
+    together with `PCtxWF` and the membership of the scheme in `pctx`, builds no matcher.
+
+    The content is a change of the variables. `OpsConsistentR.op_in` gives a substitution `T` with
+    `annot = subst T monoTy`, which is an instance of the *original* body of the scheme.
+    `SchemeInstAt` asks for a matcher of the body *after* `freshenBoundVars` renames its binders.
+    `schemeMatcher` is that matcher: it sends each renamed binder to the image of the original
+    binder under `T`, which `subst_schemeMatcher` proves. The split point is the number of the
+    arguments that the term applies, and `decomposeArrow_subst_of_renaming` moves the arrow spine of
+    the scheme across the renaming.
+
+    ### The premises, and why each of them is necessary
+
+    - `hPctx` and `hmem` say *which* scheme of `pctx` the operator is, and they tie it to the
+      factory. `hmem` also *is* the first part of `SchemeInstAt`.
+    - `hops` is the `OpsConsistentR` premise, and it gives `T`. `HasTypeA'` cannot give `T`, because
+      its `.op` rule accepts each annotation that the node carries. Therefore a well-typed term can
+      carry an annotation that is not an instance of the scheme.
+    - `hAnnot` gives the shape of the spine, which the typing derivation at the call site forces.
+    - `hclosed`, `harity`, `hsplit` and `hdet` are decidable facts about the scheme and about the
+      split point. They give closedness, a limit on the arity, a split point in range, and the
+      determinacy of the split. For a concrete factory, `decide` or `simp` proves each of them. -/
+theorem schemeInstAt_of_opsConsistentR
+    (F : @Factory LExprParams') (fctx : FVarCtx) (octx : OpCtx) (pctx : PolyOpCtx)
+    (bctx : BVarCtx) (τ : LMonoTy) (name : String) (annot : LMonoTy)
+    (concreteArgTys : List LMonoTy) (maxNumArgs : Nat)
+    (boundVars : List TyIdentifier) (monoTy : LMonoTy)
+    (hPctx : PCtxWF F pctx)
+    (hmem : (name, Lambda.LTy.forAll boundVars monoTy) ∈ pctx)
+    (hops : Lambda.OpsConsistentR F (.op genLoc ⟨name, ()⟩ (some annot)))
+    (hAnnot : annot = concreteArgTys.foldr (fun σ acc => LMonoTy.arrow σ acc) τ)
+    (hclosed : ∀ v ∈ monoTy.freeVars, v ∈ boundVars)
+    (harity : (decomposeArrow monoTy).1.length ≤ maxNumArgs)
+    (hsplit : concreteArgTys.length ≤ (decomposeArrow monoTy).1.length)
+    (hdet : ∀ σ ∈ (decomposeArrow monoTy).1.take concreteArgTys.length,
+      ∀ v ∈ σ.freeVars,
+      v ∈ (((decomposeArrow monoTy).1.drop concreteArgTys.length).foldr
+        (fun σ acc => LMonoTy.arrow σ acc) (decomposeArrow monoTy).2).freeVars) :
+    SchemeInstAt fctx octx pctx bctx τ name concreteArgTys maxNumArgs := by
+  -- The scheme is the generic type of a factory function.
+  obtain ⟨fn, hget, hlty⟩ := hPctx name (.forAll boundVars monoTy) hmem
+  rw [LTy.forAll.injEq] at hlty
+  obtain ⟨_, hmono⟩ := hlty
+  -- `OpsConsistentR` gives the instantiating substitution `T`.
+  refine schemeInstAt_of_instance fctx octx pctx bctx τ name concreteArgTys maxNumArgs boundVars
+    monoTy hmem ?_ hclosed harity hsplit hdet
+  rcases opsConsistentR_op_inv F name annot hops with hnone | ⟨fn', T, hfn, hty⟩
+  · rw [hget] at hnone; exact absurd hnone (by simp)
+  · have hfneq : fn' = fn := Option.some.inj (hfn.symm.trans hget)
+    rw [hfneq] at hty
+    exact ⟨T, by rw [hmono, ← hty]; exact hAnnot⟩
+
+/-- A context with an operator has a generable type. -/
+theorem generableTypesFromCtx_ne_nil (bctx : BVarCtx) (fctx : FVarCtx) (octx : OpCtx)
+    (hops : octx.ops ≠ []) : generableTypesFromCtx bctx fctx octx ≠ [] := by
+  have hadd : ∀ (fuel : Nat) (tys : List LMonoTy), tys ≠ [] → addNewTypes fuel tys ≠ [] := by
+    intro fuel
+    induction fuel with
+    | zero => intro tys h; simpa only [addNewTypes] using h
+    | succ k ih =>
+      intro tys h
+      simp only [addNewTypes]
+      split
+      · exact h
+      · refine ih _ ?_
+        intro hnil
+        exact h (List.append_eq_nil_iff.mp hnil).1
+  have hself : ∀ t : LMonoTy, t ∈ syntacticSubtypes t := by
+    intro t
+    unfold syntacticSubtypes
+    split <;> simp
+  obtain ⟨⟨name, ty⟩, hmem⟩ := List.exists_mem_of_ne_nil _ hops
+  unfold generableTypesFromCtx
+  refine hadd _ _ ?_
+  rw [dedupTys_eq]
+  intro hnil
+  have hmem' : ty ∈ (bctx ++ fctx.map Prod.snd ++ octx.ops.map Prod.snd).flatMap
+      syntacticSubtypes := by
+    refine List.mem_flatMap.mpr ⟨ty, ?_, hself ty⟩
+    simp only [List.mem_append, List.mem_map]
+    exact Or.inr ⟨(name, ty), hmem, rfl⟩
+  have hin := List.mem_eraseDups.mpr hmem'
+  rw [hnil] at hin
+  exact List.not_mem_nil hin
+
+/-- An operator whose scheme is in `pctx`, closed, of arity at most three, drawn at an instance of
+    its scheme with no argument applied, is a polymorphic leaf, when the context has a generable
+    type. -/
+theorem polyLeafAt_of_scheme (fctx : FVarCtx) (octx : OpCtx) (pctx : PolyOpCtx) (bctx : BVarCtx)
+    (name : String) (boundVars : List TyIdentifier) (body : LMonoTy) (T : Lambda.Subst)
+    (hmem : (name, Lambda.LTy.forAll boundVars body) ∈ pctx)
+    (hclosed : ∀ v ∈ body.freeVars, v ∈ boundVars)
+    (harity : (decomposeArrow body).1.length ≤ 3)
+    (hgen : generableTypesFromCtx bctx fctx octx ≠ []) :
+    PolyLeafAt fctx octx pctx bctx name (LMonoTy.subst T body) := by
+  have hdet : ∀ σ ∈ (decomposeArrow body).1.take ([] : List LMonoTy).length,
+      ∀ v ∈ σ.freeVars,
+      v ∈ (((decomposeArrow body).1.drop ([] : List LMonoTy).length).foldr
+        (fun σ acc => LMonoTy.arrow σ acc) (decomposeArrow body).2).freeVars := by
+    intro σ hσ
+    simp only [List.length_nil, List.take_zero, List.not_mem_nil] at hσ
+  have hInst := schemeInstAt_of_instance fctx octx pctx bctx (LMonoTy.subst T body) name [] 3
+    boundVars body hmem ⟨T, rfl⟩ hclosed harity (Nat.zero_le _) hdet
+  obtain ⟨σ₀, hσ₀⟩ := List.exists_mem_of_ne_nil _ hgen
+  refine ⟨List.replicate (max 3 (maxBinders pctx)) σ₀, List.length_replicate .., ?_,
+    findPolymorphicOps_of_schemeInstAt fctx octx pctx bctx _ name [] 3 _ hgen hInst⟩
+  intro σ hσ
+  have hσeq : σ = σ₀ := List.eq_of_mem_replicate hσ
+  subst hσeq
+  exact ⟨fun _ => hσ₀, fun hlen => absurd (List.length_pos_iff.mpr hgen) hlen⟩
+
 -- ── The premises about a scheme hold for a real scheme ───────────────
 --
--- The premises of `schemeInstAt_of_opsConsistentR` about a scheme are `hclosed`, `harity`, `hsplit`, `hdet`
--- and `hfreshNodup`. Each of them is a decidable fact about the scheme and about the split point, so `decide`
--- proves each of them at a call site. The guards below confirm that on a real entry of `corePolyOps`, which is
--- `Sequence.append : ∀a. Seq a → Seq a → Seq a`. Therefore the premises are satisfiable, and they are not only
--- plausible.
+-- The premises of `schemeInstAt_of_opsConsistentR` about a scheme are `hclosed`, `harity`,
+-- `hsplit` and `hdet`. Each of them is a decidable fact about the scheme and about the split
+-- point, so `decide` proves each of them at a call site. The guards below confirm that on a real
+-- entry of `corePolyOps`, which is `Sequence.append : ∀a. Seq a → Seq a → Seq a`. Therefore the
+-- premises are satisfiable, and they are not only plausible.
 --
 -- Read the second guard about `hdet`. The determinacy holds even at a *full* application here, because the
 -- variable `a` still occurs in the result type. Therefore `hdet` excludes more than a partial application. It
@@ -1284,10 +1376,6 @@ example : ∀ σ ∈ (decomposeArrow appendScheme).1.take 1, ∀ v ∈ σ.freeVa
 example : ∀ σ ∈ (decomposeArrow appendScheme).1.take 2, ∀ v ∈ σ.freeVars,
     v ∈ (((decomposeArrow appendScheme).1.drop 2).foldr
       (fun σ acc => LMonoTy.arrow σ acc) (decomposeArrow appendScheme).2).freeVars := by decide
-
-/-- A scheme with one binder can never suffer the collapse of the renaming. Therefore `hfreshNodup` holds for
-    each scheme of `corePolyOps` that has one type argument. -/
-example (viu : List TyIdentifier) : (["a"].map (renameTyVar ["a"] viu)).Nodup := by simp
 
 /-- An `OpsConsistentR` of an application spine gives an `OpsConsistentR` of the head of that spine. The
     `.app` constructor is the only way to build the spine, so each step of the proof is one inversion. -/
@@ -1316,11 +1404,10 @@ theorem mkApps_opsConsistentR_inv (F : @Factory LExprParams') (base : LExpr')
     soundness, both judgments are *theorems* about a generated term. On the side of completeness, both are
     *assumptions* about the target term.
 
-    The other premises are the bundle for the recursive completeness of each argument, as in each other
-    statement of completeness here, the facts about the context of the samples, and the side conditions of
-    `schemeInstAt_of_opsConsistentR` about the scheme. Those side conditions include `hfreshNodup`, which says
-    that the renaming sends no two binders to one name, and `hdet`, which gives the determinacy of the split
-    point. -/
+    The other premises are the bundle for the recursive completeness of each argument, as in each
+    other statement of completeness here, the facts about the context of the samples, and the side
+    conditions of `schemeInstAt_of_opsConsistentR` about the scheme. Those side conditions include
+    `hdet`, which gives the determinacy of the split point. -/
 theorem genLExpr_complete_poly_opsConsistentR
     (F : @Factory LExprParams') (fctx : FVarCtx) (octx : OpCtx) (pctx : PolyOpCtx)
     (tvars : List TyIdentifier) (bctx : BVarCtx) (depth : Nat) (τ : LMonoTy)
@@ -1350,9 +1437,6 @@ theorem genLExpr_complete_poly_opsConsistentR
     (hclosed : ∀ v ∈ monoTy.freeVars, v ∈ boundVars)
     (harity : (decomposeArrow monoTy).1.length ≤ maxNumArgs)
     (hsplit : concreteArgTys.length ≤ (decomposeArrow monoTy).1.length)
-    (hfreshNodup : (boundVars.map (renameTyVar boundVars
-      ((LMonoTy.freeVars τ ++ (generableTypesFromCtx bctx fctx octx).flatMap
-        LMonoTy.freeVars).eraseDups))).Nodup)
     (hdet : ∀ σ ∈ (decomposeArrow monoTy).1.take concreteArgTys.length,
       ∀ v ∈ σ.freeVars,
       v ∈ (((decomposeArrow monoTy).1.drop concreteArgTys.length).foldr
@@ -1364,4 +1448,4 @@ theorem genLExpr_complete_poly_opsConsistentR
     hwt sampledTys concreteArgTys hLen hValid hAnnot hArgLen hArgsComplete hgen
     (schemeInstAt_of_opsConsistentR F fctx octx pctx bctx τ name annot concreteArgTys
       maxNumArgs boundVars monoTy hPctx hmem
-      (mkApps_opsConsistentR_inv F _ args hops) hAnnot hclosed harity hsplit hfreshNodup hdet)
+      (mkApps_opsConsistentR_inv F _ args hops) hAnnot hclosed harity hsplit hdet)

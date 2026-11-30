@@ -361,6 +361,70 @@ theorem genNonRecursiveArgTy_complete {baseTypes : BaseTys} {tyCons : TyCons}
   · exact ⟨by simp, fun kc hkc => htyCons kc hkc, by simp, by simp⟩
   · simp
 
+/-- A type that `genArgTy` makes over the pool `tyCons ++ dtCons`, and that names no constructor of
+    `dtCons`, is made over the pool `tyCons` alone at the same size. The two pools differ only in
+    `dtCons`, and the type uses none of its names, so each application it makes comes from
+    `tyCons`. -/
+theorem genArgTy_restrict_pool {baseTypes : List String} {tyCons dtCons : List KnownTyCon}
+    {tyParams : List TyIdentifier} :
+    ∀ (size : Nat) (rca : Bool) (ty : LMonoTy),
+      ty ∈ SPMF.support (genArgTy (G := SPMF) baseTypes (tyCons ++ dtCons) [] tyParams rca size) →
+      (∀ r ∈ getTypeRefs ty, ∀ kc ∈ dtCons, kc.1 ≠ r) →
+      ty ∈ SPMF.support (genArgTy (G := SPMF) baseTypes tyCons [] tyParams rca size) := by
+  intro size
+  induction size using Nat.strongRecOn with
+  | _ size ih =>
+    intro rca ty hty hno
+    rcases (genArgTy_mem_iff _ _ _ _ _ _ _).mp hty with
+      hleaf | ⟨hne, t1, t2, rfl, h1, h2⟩ | ⟨hne, k, args, rfl, hk, hargs⟩
+    · exact (genArgTy_mem_iff _ _ _ _ _ _ _).mpr (Or.inl hleaf)
+    · have hno1 : ∀ r ∈ getTypeRefs t1, ∀ kc ∈ dtCons, kc.1 ≠ r := by
+        intro r hr kc hkc
+        refine hno r ?_ kc hkc
+        simp only [LMonoTy.arrow, getTypeRefs, List.flatMap_cons, List.flatMap_nil,
+          List.append_nil, List.mem_cons, List.mem_append]
+        exact Or.inr (Or.inl hr)
+      have hno2 : ∀ r ∈ getTypeRefs t2, ∀ kc ∈ dtCons, kc.1 ≠ r := by
+        intro r hr kc hkc
+        refine hno r ?_ kc hkc
+        simp only [LMonoTy.arrow, getTypeRefs, List.flatMap_cons, List.flatMap_nil,
+          List.append_nil, List.mem_cons, List.mem_append]
+        exact Or.inr (Or.inr hr)
+      exact (genArgTy_mem_iff _ _ _ _ _ _ _).mpr (Or.inr (Or.inl ⟨hne, t1, t2, rfl,
+        ih (size / 2) (by omega) false t1 h1 hno1, ih (size / 2) (by omega) rca t2 h2 hno2⟩))
+    · have hkpool : (k, args.length) ∈ tyCons := by
+        rcases List.mem_append.mp hk with hk' | hk'
+        · exact hk'
+        · exact absurd rfl (hno k (by simp only [getTypeRefs, List.mem_cons, true_or])
+            (k, args.length) hk')
+      refine (genArgTy_mem_iff _ _ _ _ _ _ _).mpr (Or.inr (Or.inr ⟨hne, k, args, rfl, hkpool, ?_⟩))
+      intro a ha
+      refine ih (size / 2) (by omega) false a (hargs a ha) ?_
+      intro r hr kc hkc
+      refine hno r ?_ kc hkc
+      simp only [getTypeRefs, List.mem_cons, List.mem_flatMap]
+      exact Or.inr ⟨a, ha, hr⟩
+
+/-- **Reachability of `genNonRecursiveArgTy` when the context stores datatypes.** The generator
+    draws over `tyCons`, which lacks the datatypes that earlier blocks give, so `VocabOk` is
+    stated at the combined pool `tyCons ++ dtCons`. A type that names no constructor of `dtCons`
+    is still reachable at some size from `tyCons` alone. The other hypotheses are those of
+    `genNonRecursiveArgTy_complete`. -/
+theorem genNonRecursiveArgTy_complete_of_datatypePool {baseTypes : BaseTys}
+    {tyCons dtCons : TyCons} {C : LContext CoreLParams}
+    (htyCons : ∀ kc ∈ tyCons ++ dtCons, kc.1 ≠ "arrow")
+    (hvocab : VocabOk C baseTypes (tyCons ++ dtCons))
+    (tyParams : List TyIdentifier) (ty : LMonoTy)
+    (hfv : ∀ v ∈ LMonoTy.freeVars ty, v ∈ tyParams)
+    (hwk : ArgsWellKinded C [] ty)
+    (hbv : BitvecWidthOnly ty)
+    (hnodt : ∀ r ∈ getTypeRefs ty, ∀ kc ∈ dtCons, kc.1 ≠ r) :
+    ∃ size, ty ∈ SPMF.support
+      (genNonRecursiveArgTy (G := SPMF) baseTypes tyCons tyParams size) := by
+  obtain ⟨size, hsize⟩ := genNonRecursiveArgTy_complete htyCons hvocab tyParams ty hfv hwk hbv
+  unfold genNonRecursiveArgTy at hsize ⊢
+  exact ⟨size, genArgTy_restrict_pool size false ty hsize hnodt⟩
+
 /-! ## Extending the state with an abstract type
 
 The abstract-type step draws a fresh name and an arity in `[0, maxTyConArity]`. It
@@ -490,25 +554,24 @@ directly as an annotated `.op` node, and the step does not call `genLExpr`. Thus
 as for the two steps above, this step does not depend on the completeness of the
 expression generator.
 
-The step has two branches. It declares the constants through `addConstants`, which
-is a fold of `addFactoryFunctionWithError` over the names, and it emits nothing
-when any one of those adds fails. So the caller supplies the `some` result as the
-hypothesis `hadd`, just as the abstract-type step takes an `.ok` result. Fresh
+The step has two branches. It declares the constants through `GenState.registerFuncs`, which
+adds each constant to the factory and registers it as the function step does, and it emits
+nothing when any one of those adds fails. So the caller supplies the `some` result as the
+hypothesis `hreg`, just as the abstract-type step takes an `.ok` result. Fresh
 names do not clash, so this is no true restriction. -/
 
 /-- **Reachability of the `distinct` step, on the branch that emits.** The caller
     supplies a fresh name, a reachable monotype `τ` whose constructor names use no reserved
     prefix, a reachable list of at least two constant names whose length is not more than
     `max 2 b.maxDistinctVars`, none of which uses a reserved prefix, and the `some` result
-    of `addConstants`. Then the step emits the constant declarations followed by the
-    `distinct` declaration over those names, each element annotated at `τ`.
+    of `registerFuncs` over the constants. Then the step emits the constant declarations followed
+    by the `distinct` declaration over those names, each element annotated at `τ`.
 
     The constant names are drawn against `nm :: s.reserved`, which is what the
     generator does, so they are distinct from each other *and* from the
     declaration's own name. -/
 theorem genDeclDistinct_complete {s : GenState} {b : Bounds} {nm : String}
-    {τ : LMonoTy} {constNames : List String} {C' : LContext CoreLParams}
-    {constDecls : List Decl}
+    {τ : LMonoTy} {constNames : List String} {s₁ : GenState}
     (hnm : nm ∈ SPMF.support (DatatypeGen.genFreshName (G := SPMF) s.reserved))
     (hnmAllowed : isAllowedName nm = true)
     (hτ : τ ∈ SPMF.support
@@ -519,9 +582,9 @@ theorem genDeclDistinct_complete {s : GenState} {b : Bounds} {nm : String}
     (hconsts : constNames ∈ SPMF.support
       (DatatypeGen.genFreshNames (G := SPMF) (nm :: s.reserved) constNames.length))
     (hconstsAllowed : ∀ c ∈ constNames, isAllowedName c = true)
-    (hadd : addConstants s.C τ constNames = some (C', constDecls)) :
-    ((constDecls ++ [mkDistinctDecl nm (distinctElems τ constNames)]),
-        { s with C := C', reserved := constNames ++ nm :: s.reserved }) ∈
+    (hreg : s.registerFuncs (constNames.map (constantFunc · τ)) = some s₁) :
+    ((constNames.map (mkConstantDecl · τ) ++ [mkDistinctDecl nm (distinctElems τ constNames)]),
+        { s₁ with reserved := constNames ++ nm :: s.reserved }) ∈
       SPMF.support (genDeclDistinct (G := SPMF) s b) := by
   rw [SPMF.mem_support_iff_may]; unfold genDeclDistinct genDistinctAssertion
   walk [(mem_law (genDeclName_complete hnm hnmAllowed)).obs, (mem_law hτ).obs]
@@ -529,7 +592,7 @@ theorem genDeclDistinct_complete {s : GenState} {b : Bounds} {nm : String}
       mtyAllTyConsNames isAllowedName τ) = true := by
     simp [List.filter_eq_self.mpr hconstsAllowed, hlen2, hτAllowed]
   exact ⟨_, rfl, _, rfl, _, ⟨hlen2, hlen⟩, _, hconsts, by
-    rw [ite_eq_left hgate, List.filter_eq_self.mpr hconstsAllowed, hadd]⟩
+    rw [ite_eq_left hgate, List.filter_eq_self.mpr hconstsAllowed, hreg]⟩
 
 /-! ## Extending the state with a datatype block
 
@@ -614,10 +677,14 @@ theorem genDeclDatatype_complete_of_MutualADTWF {s : GenState} {b : Bounds}
     (hctors_len : ∀ d ∈ block, ∀ c ∈ d.constrs, c.args.length ≤ b.maxArgs)
     (hnames_ident : ∀ d ∈ block, ∀ nm' ∈ ctorsNames d.constrs,
       nm' ∈ SPMF.support (genIdentName (G := SPMF)))
-    (hnames_nd : ∀ d ∈ block, (ctorsNames d.constrs).Nodup)
-    (hnames_fresh : ∀ d ∈ block, ∀ nm' ∈ ctorsNames d.constrs,
-      nm' ∉ d.typeArgs ++ (block.map (·.name)
-        ++ initialReserved s.baseTypes (s.tyCons ++ s.dtCons) s.reserved))
+    (hctors_nd : ∀ d ∈ block, (constrNameList d.constrs).Nodup)
+    (hfields_nd : ∀ d ∈ block, (fieldNameList d.constrs).Nodup)
+    (hctors_fresh : ∀ d ∈ block, ∀ nm' ∈ constrNameList d.constrs,
+      nm' ∉ block.map (·.name)
+        ++ initialReserved s.baseTypes (s.tyCons ++ s.dtCons) s.reserved)
+    (hfields_fresh : ∀ d ∈ block, ∀ nm' ∈ fieldNameList d.constrs,
+      nm' ∉ block.map (·.name)
+        ++ initialReserved s.baseTypes (s.tyCons ++ s.dtCons) s.reserved)
     (hreclen : ∀ d ∈ block, d.constrs.length ≤ b.maxRecConstrs + 1)
     (hvocab : VocabOk s.C s.baseTypes (s.tyCons ++ s.dtCons))
     (hbv : ∀ d ∈ block, ∀ c ∈ d.constrs, ∀ arg ∈ c.args, BitvecWidthOnly arg.2)
@@ -638,8 +705,8 @@ theorem genDeclDatatype_complete_of_MutualADTWF {s : GenState} {b : Bounds}
     (maxExtraBaseConstrs := b.maxExtraBaseConstrs) (maxRecConstrs := b.maxRecConstrs)
     (maxArgs := b.maxArgs) (extraReserved := s.reserved)
     hn hwf hnew hcount hnamesIdent hnamesFresh hparamsLen hparamsIdent
-    hparamsFresh hparamsAllowed hctors_nf hctors_len hnames_ident hnames_nd hnames_fresh hreclen
-    hvocab hbv
+    hparamsFresh hparamsAllowed hctors_nf hctors_len hnames_ident hctors_nd hfields_nd
+    hctors_fresh hfields_fresh hreclen hvocab hbv
   exact ⟨sz, genDeclDatatype_complete (b := { b with maxDatatypeSize := sz }) hblock
     hnamesAllowed hnamesNotLocal hC⟩
 

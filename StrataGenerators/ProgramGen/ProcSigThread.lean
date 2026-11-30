@@ -155,7 +155,7 @@ theorem genProcedure_sig_decomp {octx : OpCtx} {pctx : PolyOpCtx} {procs : ProcS
   simp only [genProcedure, genProcedureWith, mem_support_bind_iff, mem_support_pure_iff] at hp
   obtain ⟨name, _, typeArgs, _, M, _, rawInputOnly, _,
           rawOutputOnly, _, pre, _, post, _,
-          ⟨body, C', ctx'⟩, _, _, _, rfl⟩ := hp
+          ⟨body, C', ctx'⟩, _, opq, _, _, _, rfl⟩ := hp
   generalize avoidFunctionNames C M = M at hnd
   generalize avoidFunctionNames C rawInputOnly = rawInputOnly at hnd
   generalize avoidFunctionNames C rawOutputOnly = rawOutputOnly at hnd
