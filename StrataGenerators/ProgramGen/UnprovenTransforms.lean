@@ -1448,13 +1448,44 @@ What holds, and is worth pinning:
    `symbolicEval` phase chokes on would break the pipeline immediately after itself,
    since `ProcedureInlining` runs before that phase. -/
 
+/-- Strip one leading `(Origin_<proc>_Requires)` or `(Origin_<proc>_Ensures)` marker, which the symbolic
+    evaluator puts on the label of a callee condition, or one leading `$__inline<N>_` prefix, which
+    procedure inlining puts on each label it copies. Gives `none` when neither prefix is present. -/
+def stripObligationDecoration (l : String) : Option String :=
+  let originEnds := [s!"_{Core.Statement.CondType.Requires})", s!"_{Core.Statement.CondType.Ensures})"]
+  let inlinePfx := "$__inline"
+  if l.startsWith "(Origin_" then
+    let rest := (l.drop "(Origin_".length).toString
+    originEnds.findSome? fun e =>
+      match rest.splitOn e with
+      | _ :: tl@(_ :: _) => some (e.intercalate tl)
+      | _ => none
+  else if l.startsWith inlinePfx then
+    let rest := (l.drop inlinePfx.length).toString
+    let tail := (rest.dropWhile Char.isDigit).toString
+    if tail.length < rest.length && tail.startsWith "_" then some (tail.drop 1).toString else none
+  else none
+
+/-- The label of an obligation without the decorations the symbolic evaluator and procedure inlining
+    add. Both can stack when inlined code is inlined again, so the stripping repeats. -/
+def baseObligationLabel (l : String) : String :=
+  go l.length l
+where
+  go : Nat → String → String
+    | 0, l => l
+    | fuel + 1, l => match stripObligationDecoration l with
+      | some l' => go fuel l'
+      | none => l
+
 /-- **Inlining loses no proof obligation, and does not break symbolic evaluation.**
 
     Two claims in one predicate, both conditional on the input typechecking and on
     symbolic evaluation succeeding on it:
 
     * each `assert` label of the pre-inlining obligation program still occurs in the
-      post-inlining one;
+      post-inlining one, compared by `baseObligationLabel`: the evaluator marks a callee
+      precondition with its origin, and inlining prefixes each label it copies, so the same
+      obligation carries a different decoration on the two sides;
     * symbolic evaluation still succeeds after the pass.
 
     The count is deliberately *not* compared: inlining duplicates the callee's
@@ -1488,8 +1519,8 @@ def checkInlineProcSymbolicAgreement (p : Program) : Bool :=
           (match symbolicObligations out with
            | none => false   -- the pass broke symbolic evaluation: a real failure
            | some after =>
-             let la := (programBodies before).flatMap stmtsAssertLabels
-             let lb := (programBodies after).flatMap stmtsAssertLabels
+             let la := ((programBodies before).flatMap stmtsAssertLabels).map baseObligationLabel
+             let lb := ((programBodies after).flatMap stmtsAssertLabels).map baseObligationLabel
              la.all lb.contains)))
 
 /-! ## `NondetElim` and `LoopInitHoist`: the postconditions with no proof
