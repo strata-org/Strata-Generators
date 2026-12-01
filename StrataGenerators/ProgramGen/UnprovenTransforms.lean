@@ -1278,7 +1278,9 @@ where
        evaluate the body. `inlineFuncDefs` *does* recurse under a binder. So on
        `fun q : bool => P` the evaluator leaves `P` in place while the transform
        rewrites it to `false`, and the two results differ for a legitimate reason.
-       `exprHasBinder` therefore excludes such an expression.
+       `exprHasBinder` therefore excludes an expression when either it or its inlined
+       output holds a binder: the binder can sit in the body that a bare call unfolds to,
+       and then only the output shows it.
     2. **`eval` unfolds only an `.inline`-attributed function.** Handled by
        `inlineEvalFactory`, above.
 
@@ -1297,9 +1299,10 @@ def checkInlineEvalAgreement (p : Program) : Bool :=
   let Finl := inlineEvalFactory p
   (programExprs p).all fun e =>
     let out := Strata.inlineFuncDefs Fplain (e := e)
-    -- Vacuous when the transform did nothing or when a binder puts the two
-    -- traversals on different footings; a genuine claim otherwise.
-    decide (out = e) || exprHasBinder e ||
+    -- Vacuous when the transform did nothing or when a binder, in `e` or in the
+    -- inlined output, puts the two traversals on different footings; a genuine
+    -- claim otherwise.
+    decide (out = e) || exprHasBinder e || exprHasBinder out ||
       decide (evalOver Finl e = evalOver Finl out)
 
 /-! ## `ProcedureInlining`: the renaming of the labels
@@ -2495,6 +2498,27 @@ private def nfCall : Expression.Expr := .op genLoc ⟨"NF", ()⟩ (some .bool)
         -- Without the exclusion this pair would be reported as a disagreement.
         decide (out = e) == false &&
           decide (evalOver (inlineEvalFactory p) e = evalOver (inlineEvalFactory p) out) == false)
+
+/-- A program whose function `s` unfolds to a body holding a binder, while the bare call `s`
+    holds none. `g` is `1`, and `s` is `fun q : int => g`. -/
+private def binderInBodyProgram : Program :=
+  { decls :=
+      [ .func { name := ⟨"g", ()⟩, typeArgs := [], inputs := [], output := .int,
+                body := some (intLit 1) } .empty,
+        .func { name := ⟨"s", ()⟩, typeArgs := [], inputs := [],
+                output := .tcons "arrow" [.int, .int],
+                body := some (.abs genLoc "q" (some .int)
+                  (.op genLoc ⟨"g", ()⟩ (some .int))) } .empty ] }
+
+-- The binder is only in the body that the call `s` unfolds to. Inlining gives `fun q => 1`, and
+-- evaluation of `s` gives `fun q => g`, because the evaluator stops at the binder. The exclusion
+-- therefore looks at the inlined output too.
+#guard (programExprs binderInBodyProgram).any fun e =>
+  let out := Strata.inlineFuncDefs (programFactory binderInBodyProgram) (e := e)
+  !exprHasBinder e && exprHasBinder out &&
+    decide (evalOver (inlineEvalFactory binderInBodyProgram) e =
+      evalOver (inlineEvalFactory binderInBodyProgram) out) == false
+#guard checkInlineEvalAgreement binderInBodyProgram
 
 -- ── The measure that `DetToKleene` drops ──────────────────────────────────
 
