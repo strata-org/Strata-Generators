@@ -233,14 +233,14 @@ theorem decl_proc_names (p : Procedure) (md : MetaData Expression) :
 theorem procedure_find?_of_mem {decls : List Decl} {p : Procedure}
     {md : MetaData Expression}
     (hmem : Decl.proc p md ∈ decls)
-    (hnodup : (Program.mk (decls := decls)).getNames.Nodup) :
+    (hnodup : ({ decls := decls } : Program).getNames.Nodup) :
     Program.Procedure.find? { decls := decls } p.header.name = some p := by
   obtain ⟨pre, suf, rfl⟩ := List.append_of_mem hmem
   refine procedure_find?_of_split (md := md) ?_
   intro d' hd' ⟨hkind, hname⟩
   -- The name of each declaration is a member of its own list of the names. Therefore the shared name occurs two
   -- times in the list of the names of the program, and that list holds no duplicate.
-  have hgn : (Program.mk (decls := pre ++ Decl.proc p md :: suf)).getNames
+  have hgn : ({ decls := pre ++ Decl.proc p md :: suf } : Program).getNames
       = (pre.flatMap Decl.names) ++ (Decl.proc p md).names ++ (suf.flatMap Decl.names) := by
     simp only [Program.getNames, Program.getNames.go, List.flatMap_append,
       List.flatMap_cons, List.append_assoc]
@@ -270,7 +270,7 @@ theorem procedure_find?_of_mem {decls : List Decl} {p : Procedure}
     context. -/
 theorem procSigCorresponds_of_emitted {procs : ProcSigCtx} {decls : List Decl}
     (hem : ProcsEmitted procs decls)
-    (hnodup : (Program.mk (decls := decls)).getNames.Nodup) :
+    (hnodup : ({ decls := decls } : Program).getNames.Nodup) :
     ProcSigCorresponds procs { decls := decls } := by
   intro sig hsig
   obtain ⟨p, md, hmem, hname, htyArgs, hins, houts, hdisj, hnd⟩ := hem sig hsig
