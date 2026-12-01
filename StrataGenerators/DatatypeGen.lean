@@ -443,10 +443,11 @@ def genArgTy [Gen G] (baseTypes : List String) (tyCons : List KnownTyCon)
 
 /-! ## The constructors and the datatype
 
-`genConstrArgs` and `genConstrs` thread the list of reserved names. They return the
-longer list with their result, therefore the caller can continue to collect the names.
-The generator draws each field name and each constructor name fresh against that list.
-Therefore all of the names of one generated datatype are different in pairs. -/
+`genConstrArgs` and `genConstrs` thread lists of reserved names. They return the longer
+lists with their result, therefore the caller can continue to collect the names. The
+generator draws each field name fresh against the field names of the datatype, and each
+constructor name fresh against the constructor names of the datatype. Therefore the field
+names are different in pairs, and the constructor names are different in pairs. -/
 
 /-- Make the argument list of one constructor. The list has `maxArgs` arguments or less.
     The generator draws the size of each argument independently in the range
@@ -466,20 +467,24 @@ def genConstrArgs [Gen G] (baseTypes : List String) (tyCons : List KnownTyCon)
         fieldNames ++ reserved)
 
 /-- Make `n` constructors. Each constructor gets a fresh name and fresh field names. The
-    result holds the constructors and the longer list of reserved names. -/
+    constructor names are drawn fresh against `ctorReserved`, and the field names against
+    `fieldReserved`. The two lists are separate, because Strata names the accessor of a field
+    `D..f`, which never clashes with a constructor name. The result holds the constructors
+    and the two longer lists of reserved names. -/
 def genConstrs [Gen G] (baseTypes : List String) (tyCons : List KnownTyCon)
     (blockRefs : List BlockRef) (tyParams : List TyIdentifier)
     (recCallsAllowed : Bool) (maxArgs maxSize : Nat) (n : Nat)
-    (reserved : List String) : G (List (LConstr Unit) × List String) :=
+    (ctorReserved fieldReserved : List String) :
+    G (List (LConstr Unit) × List String × List String) :=
   match n with
-  | 0 => pure ([], reserved)
+  | 0 => pure ([], ctorReserved, fieldReserved)
   | n + 1 => do
-    let cname ← genFreshName reserved
-    let (args, reserved) ← genConstrArgs baseTypes tyCons blockRefs tyParams
-      recCallsAllowed maxArgs maxSize (cname :: reserved)
-    let (rest, reserved) ← genConstrs baseTypes tyCons blockRefs tyParams
-      recCallsAllowed maxArgs maxSize n reserved
-    pure ({ name := ⟨cname, ()⟩, args := args } :: rest, reserved)
+    let cname ← genFreshName ctorReserved
+    let (args, fieldReserved) ← genConstrArgs baseTypes tyCons blockRefs tyParams
+      recCallsAllowed maxArgs maxSize fieldReserved
+    let (rest, ctorReserved, fieldReserved) ← genConstrs baseTypes tyCons blockRefs tyParams
+      recCallsAllowed maxArgs maxSize n (cname :: ctorReserved) fieldReserved
+    pure ({ name := ⟨cname, ()⟩, args := args } :: rest, ctorReserved, fieldReserved)
 
 /-! ## The headers and the set of visible references
 
@@ -641,8 +646,10 @@ def genRanks [Gen G] (maxRank : Nat) : Nat → G (List Nat)
       a lower rank.
     * `reserved`, which holds the block names and the reserved keywords.
 
-    This function also reserves the type parameters of the datatype for its field names
-    and its constructor names.
+    The constructor names are different in pairs, and the field names are different in pairs
+    across all constructors of the datatype, because Strata rejects two accessors `D..f` with
+    one name. A field name can equal a constructor name or a type parameter, because those
+    names do not clash in Strata.
 
     The first constructor is always present, and it is a constructor that is inhabited.
     This function makes it from `inhabRefs`, with `recCallsAllowed := true`. Therefore each
@@ -661,18 +668,17 @@ def genConstructors [Gen G] (baseTypes : List String) (tyCons : List KnownTyCon)
   -- datatypes of a rank less than the rank of this datatype. Read `visibleRefs` and
   -- `lowerRankHeaders`.
   let blockRefs := visibleRefs allHeaders params
-  let reserved := params ++ reserved
   -- The inhabited constructor can refer to the members of `inhabRefs`, which all have a
   -- lower rank. This is what makes this datatype inhabited.
   let cname₀ ← genFreshName reserved
-  let (args₀, reserved) ← genConstrArgs baseTypes tyCons inhabRefs params
-    true maxArgs maxSize (cname₀ :: reserved)
+  let (args₀, fieldReserved) ← genConstrArgs baseTypes tyCons inhabRefs params
+    true maxArgs maxSize reserved
   let numExtraBase ← chooseNat 0 maxExtraBaseConstrs (by omega)
-  let (baseConstrs, reserved) ← genConstrs baseTypes tyCons blockRefs params
-    false maxArgs maxSize numExtraBase reserved
+  let (baseConstrs, ctorReserved, fieldReserved) ← genConstrs baseTypes tyCons blockRefs
+    params false maxArgs maxSize numExtraBase (cname₀ :: reserved) fieldReserved
   let numRec ← chooseNat 0 maxRecConstrs (by omega)
-  let (recConstrs, _) ← genConstrs baseTypes tyCons blockRefs params
-    true maxArgs maxSize numRec reserved
+  let (recConstrs, _, _) ← genConstrs baseTypes tyCons blockRefs params
+    true maxArgs maxSize numRec ctorReserved fieldReserved
   -- The inhabited constructor comes first. Then put the constructors into a random order,
   -- because their order in one datatype has no effect. The `Perm` proof discharges
   -- `constrs_ne`, because a permutation of a list that is not empty is not empty.
