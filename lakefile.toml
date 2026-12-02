@@ -6,7 +6,7 @@ testDriver = "test"
 [[require]]
 name = "Strata"
 git = "https://github.com/strata-org/Strata"
-rev = "888d6ef9beb70ce12a7ef6b6fdb43fe00ba6ba8e"
+rev = "3fc082b1ae9a4c771e133359c383fc1f7b29911c"
 
 # We use Plausible's public v4.35 tag to ensure consistency in Lean version
 [[require]]
