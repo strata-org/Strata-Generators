@@ -492,7 +492,7 @@ def cmdObligations : Command → Nat
 
 mutual
 /-- The number of asserts PrecondElim should insert for a statement, mirroring
-    `transformStmt` branch for branch. A `loop`'s guard and measure are each
+    `transformStmt` branch for branch. A `loop`'s guard, measure and each invariant are
     asserted **twice** (once before the loop, once at the end of the body). -/
 def stmtObligations (s : Statement) : Nat :=
   match s with
@@ -504,7 +504,7 @@ def stmtObligations (s : Statement) : Nat :=
   | .loop guard measure invariant b _ =>
     2 * (match guard with | .det g => obligationCount g | .nondet => 0) +
     2 * (match measure with | some m => obligationCount m | none => 0) +
-    (invariant.map (fun (_, inv) => obligationCount inv)).sum +
+    2 * (invariant.map (fun (_, inv) => obligationCount inv)).sum +
     stmtsObligations b
   | .exit _ _ => 0
   | .typeDecl _ _ => 0

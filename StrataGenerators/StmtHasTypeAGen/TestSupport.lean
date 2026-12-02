@@ -214,7 +214,7 @@ def iterateStmtsRecM (f : Statement → Transform.CoreTransformM (Option (List S
     function are of the shape "if the input type-checks, so does the output". -/
 def loopElimStmts (ss : List Statement) : List Statement :=
   match (StateT.run (ExceptT.run
-      (iterateStmtsRecM Core.removeLoop (countLoopsStmts ss + 1) ss))
+      (iterateStmtsRecM (Core.removeLoop {}) (countLoopsStmts ss + 1) ss))
       Transform.CoreTransformState.emp).fst with
   | .ok ss' => ss'
   | .error _ => ss
@@ -223,7 +223,7 @@ def loopElimStmts (ss : List Statement) : List Statement :=
     `insertLoopInvariantAsserts` does over a program. One round decorates the outermost loops
     that carry an invariant or a measure, so `fuel` rounds reach nesting depth `fuel`. -/
 def insertLoopInvStmtsM : Nat → List Statement → Transform.CoreTransformM (List Statement) :=
-  iterateStmtsRecM Core.insertInvariantAsserts
+  iterateStmtsRecM (Core.insertInvariantAsserts {})
 
 /-- Apply the pipeline's two loop passes to a statement list in pipeline order:
     `InsertLoopInvariantAsserts`, which strips every invariant and measure, then `LoopElim`,
@@ -232,7 +232,7 @@ def insertLoopInvStmtsM : Nat → List Statement → Transform.CoreTransformM (L
 def loopPipelineStmts (ss : List Statement) : List Statement :=
   let run : Transform.CoreTransformM (List Statement) := do
     let bare ← insertLoopInvStmtsM (countLoopsStmts ss + 1) ss
-    iterateStmtsRecM Core.removeLoop (countLoopsStmts ss + 1) bare
+    iterateStmtsRecM (Core.removeLoop {}) (countLoopsStmts ss + 1) bare
   match (StateT.run (ExceptT.run run) Transform.CoreTransformState.emp).fst with
   | .ok ss' => ss'
   | .error _ => ss
