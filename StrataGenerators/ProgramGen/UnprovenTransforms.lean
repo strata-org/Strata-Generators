@@ -941,12 +941,10 @@ def bodyInitNames (ss : List Statement) : List String :=
   (stmtsInits ss).map fun (n, _) => CoreIdent.toPretty n
 
 /-- **A fresh CSE name does not collide.** No `$__cse.N` name may be declared two
-    times in an output body. The index comes from a counter that starts at 0 for
-    each program and never reads a program name
-    (`CommonSubexprElim.lean`), so a body that already declares `$__cse.0`
-    gets a second declaration of that name when the pass mints its first fresh
-    variable, and the reference the pass inserts then resolves to whichever
-    declaration is in scope rather than to the extracted subexpression.
+    times in an output body. A body that already declares `$__cse.0` would otherwise
+    get a second declaration of that name, and the reference the pass inserts would
+    resolve to whichever declaration is in scope rather than to the extracted
+    subexpression.
 
     Stated on the output rather than as "the minted name is not an input name",
     because those two differ on the input that matters: a body that declares
@@ -954,8 +952,8 @@ def bodyInitNames (ss : List Statement) : List String :=
 
     The generator cannot draw such a name: `genIdentName` excludes a reserved
     keyword and draws no `$`-prefixed name. So this is a regression gate on
-    generated input, and the deterministic guard at the end of this file pins the
-    collision on a hand-built body. -/
+    generated input, and the deterministic guard at the end of this file covers a
+    hand-built body that declares such a name. -/
 def checkCseFreshNamesFresh (p : Program) : Bool :=
   match runPhase Core.commonSubexprElimPhase p with
   | some (_, out) =>
@@ -2007,10 +2005,9 @@ private def cseFiringBody : List Statement :=
   [ Statement.init ⟨"a", ()⟩ (.forAll [] .int) (.det cseDup) .empty,
     Statement.init ⟨"b", ()⟩ (.forAll [] .int) (.det cseDup) .empty ]
 
-/-- The same body, with `$__cse.0` already declared. The counter that mints the
-    index never reads a program name (`CommonSubexprElim.lean`), so this is
-    where the collision lands. `genIdentName` draws no `$`-prefixed name, so only
-    a hand-built program reaches it. -/
+/-- The same body, with `$__cse.0` already declared, so the pass must mint a name that
+    differs from it. `genIdentName` draws no `$`-prefixed name, so only a hand-built
+    program reaches this. -/
 private def cseCollisionBody : List Statement :=
   Statement.init ⟨s!"{Core.CSE.cseVarPrefix}0", ()⟩ (.forAll [] .int) (.det (intLit 9)) .empty
     :: cseFiringBody
@@ -2091,16 +2088,12 @@ private def cseTwoExtractionsBody : List Statement :=
 #guard checkCseFreshDeclOrder (guardProg cseTwoExtractionsBody)
 #guard checkCseFreshNamesFresh (guardProg cseTwoExtractionsBody)
 
--- **A real collision.** On a body that already declares `$__cse.0`, the pass
--- declares it a second time: the output holds `var $__cse.0 : int := 3 + 4;`
--- immediately followed by the body's own `var $__cse.0 : int := 9;`. The two
--- references the pass inserted then resolve to the second declaration, which holds
--- `9` rather than the extracted `3 + 4`, so the rewrite changes the meaning of the
--- program. `Program.typeCheck` accepts the input and rejects the output, which is
--- the sharpest available statement of the defect.
-#guard !checkCseFreshNamesFresh (guardProg cseCollisionBody)
+-- **A name collision is avoided.** On a body that already declares `$__cse.0`, the
+-- pass skips that name and mints `$__cse.1`, so no name is declared twice and the
+-- output type-checks.
+#guard checkCseFreshNamesFresh (guardProg cseCollisionBody)
 #guard progTypeChecks (guardProg cseCollisionBody)
-#guard !checkCseOutputTypechecks (guardProg cseCollisionBody)
+#guard checkCseOutputTypechecks (guardProg cseCollisionBody)
 
 /-- Two procedures, the second calling the first two times, with the callee
     holding a local variable. This is the shape the `ProcedureInlining` label
