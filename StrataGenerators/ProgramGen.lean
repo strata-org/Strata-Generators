@@ -453,13 +453,13 @@ theorem registerFuncs_spec : ∀ {fs : List Function} {s s₁ : GenState},
     does it (`GenState.registerFuncs`), so a later axiom or body may name it. The step is
     all-or-nothing: when the factory rejects any name it emits nothing, so the group never
     references an undeclared constant. It also reserves `numVars + 1` names; `Γ` and the type
-    vocabulary are unchanged. It emits nothing when fewer than two constants are drawn or when
-    the element type names a constructor with a reserved prefix, since `DeclHasType'.distinct`
-    asks for two elements and each constant's signature must use allowed constructor names. -/
+    vocabulary are unchanged. It emits nothing when the element type names a constructor with a
+    reserved prefix, since each constant's signature must use allowed constructor names. A group
+    may have no constant or one constant, which `DeclHasType'.distinct` accepts. -/
 def genDeclDistinct [Gen G] (s : GenState) (b : Bounds) : G StepResult := do
   let (name, τ, constNames) ←
     genDistinctAssertion s.baseTypes s.tyCons s.reserved b.maxDistinctVars b.tySize
-  if decide (2 ≤ constNames.length) && mtyAllTyConsNames isAllowedName τ then
+  if mtyAllTyConsNames isAllowedName τ then
     match s.registerFuncs (constNames.map (constantFunc · τ)) with
     | some s₁ =>
       pure (constNames.map (mkConstantDecl · τ) ++
@@ -490,9 +490,7 @@ def genDeclDistinct [Gen G] (s : GenState) (b : Bounds) : G StepResult := do
     the monomorphic minority (measured: 44 of 158 declared functions are
     monomorphic, so the `pctx` half covers the other 114). -/
 def genDeclFunction [Gen G] (s : GenState) (b : Bounds) : G StepResult := do
-  -- No formal is named after a function of `s.C`.
-  let func₀ ← genFunction [] s.octx b.funcDepth s.derivedPctx
-    (fun x => (StrataGenerators.Stmt.functionNames s.C).contains x) s.dtCons
+  let func₀ ← genFunction [] s.octx b.funcDepth s.derivedPctx (fun _ => false) s.dtCons
   let name ← genDeclName s.reserved
   let func := { func₀ with name := ⟨name, ()⟩, isRecursive := false, measure := none }
   match s.registerFuncs [func] with
@@ -504,7 +502,7 @@ def dropInline (f : Function) : Function :=
   { f with attr := f.attr.filter (fun a => decide (a ≠ .inline)) }
 
 /-- Generate a block of between one and `maxRecFuncs` mutually recursive functions. Each member has
-    a fresh name and a signature whose formals are named after no function of `s.C` and no member.
+    a fresh name and a signature.
     The signatures alone (the stubs) are added to the context first, and each member's parts are
     drawn against that context and the stubs' operator entries, so a body may call any member.
     The members are recursive, carry no `inline` attribute, and are added and registered. A failed
@@ -512,8 +510,7 @@ def dropInline (f : Function) : Function :=
 def genDeclRecFuncBlock [Gen G] (s : GenState) (b : Bounds) : G StepResult := do
   let k ← chooseNat 1 (max 1 b.maxRecFuncs) (Nat.le_max_left 1 _)
   let names ← genDeclNames s.reserved k
-  let avoid := fun x => (StrataGenerators.Stmt.functionNames s.C).contains x || names.contains x
-  let stubs ← names.mapM (fun nm => genFuncSig nm b.funcDepth avoid s.dtCons)
+  let stubs ← names.mapM (fun nm => genFuncSig nm b.funcDepth (fun _ => false) s.dtCons)
   match s.registerFuncs stubs with
   | none => pure ([], s)
   | some sStub =>

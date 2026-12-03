@@ -156,9 +156,6 @@ theorem genProcedure_sig_decomp {octx : OpCtx} {pctx : PolyOpCtx} {procs : ProcS
   obtain ⟨name, _, typeArgs, _, M, _, rawInputOnly, _,
           rawOutputOnly, _, pre, _, post, _,
           ⟨body, C', ctx'⟩, _, opq, _, _, _, rfl⟩ := hp
-  generalize avoidFunctionNames C M = M at hnd
-  generalize avoidFunctionNames C rawInputOnly = rawInputOnly at hnd
-  generalize avoidFunctionNames C rawOutputOnly = rawOutputOnly at hnd
   refine ⟨M, disjointInputs rawInputOnly M,
           disjointInputs rawOutputOnly (M ++ disjointInputs rawInputOnly M), rfl, rfl, ?_, hnd⟩
   intro i hi
@@ -408,7 +405,7 @@ theorem genDeclStep_procs_step {s s' : GenState} {b : Bounds} {ds : List Decl}
       b.maxExtraDatatypes b.maxTyParams b.maxExtraBaseConstrs b.maxRecConstrs
       b.maxArgs b.maxDatatypeSize s.reserved)).obs,
     (true_law (genFunction (G := SPMF) [] s.octx b.funcDepth s.derivedPctx
-      (fun x => (StrataGenerators.Stmt.functionNames s.C).contains x) s.dtCons)).obs,
+      (fun _ => false) s.dtCons)).obs,
     (true_law (genDeclName (G := SPMF) s.reserved)).obs,
     (isSoundFor_self_support (genProcedure (G := SPMF) s.octx s.procs s.C s.Γ b.procSize
       b.procLen s.derivedPctx b.maxStmtSeqLen)).obs,

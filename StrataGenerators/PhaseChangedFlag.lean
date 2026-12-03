@@ -4,6 +4,7 @@ import StrataGenerators.ProcedureHasTypeAGen.TestSupport
 -- `programHasLoop`.
 import StrataGenerators.StmtHasTypeAGen.TestSupport
 import Strata.Transform.IrrelevantAxioms
+import Strata.Transform.IrrelevantAxiomsPhase
 import Strata.Languages.Core.Verifier
 
 /-!
@@ -13,19 +14,23 @@ import Strata.Languages.Core.Verifier
 `ChangedFlagValid` says that the `Bool` means "this phase changed the program", which is
 `changed = true ↔ progOut ≠ progIn`.
 
-Five phases return the literal `true`, and they do so whether or not they changed anything.
+Eight phases return the literal `true`, and they do so whether or not they changed anything.
 This module states the contract **uniformly over a list of phases**, so it also covers a phase
-that someone adds later and no one must write a new property.
+that someone adds later and no one must write a new property. The sweep covers the phases of
+`corePipelinePhases` under each of the VC generation modes `symbolic`, `wp` and `symexec`.
 
 | Phase | Flag |
 |---|---|
 | `RemoveIrrelevantAxioms` | `return (true, pruned)` |
 | `typeCheck` | `return (true, prog')` |
-| `symbolicEval` | `return (true, prog')` |
-| `nondetElim` | `return (true, { decls := decls })` |
+| `symbolicEval` (mode `symbolic`) | `return (true, prog')` |
+| `symExec` (mode `symexec`) | `return (true, prog')` |
 | `betaReduce` | `return (true, Core.BetaReduce.betaReduceProgram prog)` |
+| `declObligations` | `return (true, prog')` |
+| `wp` (mode `wp`) | `return (true, prog')` |
+| `ssa` (mode `wp`) | `return (true, prog')` |
 
-Each *other* phase computes the flag correctly, and this is what makes these five phases
+Each *other* phase computes the flag correctly, and this is what makes these eight phases
 look like an oversight and not a different convention. `CSE.runCSE` uses
 `changed || idx' > idx`. `loopElim`, `insertLoopInvariantAsserts`, `CallElim` and
 `ProcedureInlining` thread the flag through `runProgramUntil`, which collects `anyChanged`.
@@ -89,16 +94,30 @@ def phaseTargets : List String := ["P0"]
 def phaseTargetOptions : Core.VerifyOptions :=
   { phaseOptions with proceduresToVerify := some phaseTargets }
 
-/-- The phase of `corePipelinePhases` whose name is `name`, or `none`.
+/-- The phases of `corePipelinePhases` under one VC generation mode. -/
+def pipelinePhasesUnder (mode : Core.VCGenMode) : List Core.PipelinePhase :=
+  Core.corePipelinePhases (options := { phaseTargetOptions with vcgen := mode })
+
+/-- The phases of `corePipelinePhases` under each VC generation mode (`symbolic`, `wp` and
+    `symexec`), where the phases of a later mode are added when no earlier mode has a phase of
+    the same name. The VC generation phases differ by mode (`symbolicEval` runs only under
+    `symbolic`), so a single mode would miss some of them. -/
+def sweptPipelinePhases : List Core.PipelinePhase :=
+  [Core.VCGenMode.wp, .symexec Core.MergeMode.default].foldl
+    (fun acc mode =>
+      acc ++ (pipelinePhasesUnder mode).filter
+        (fun ph => !acc.any (fun a => a.phase.name == ph.phase.name)))
+    (pipelinePhasesUnder .symbolic)
+
+/-- The swept phase whose name is `name`, or `none`.
 
     `typeCheck` and `symbolicEval` are not top-level definitions. A `let` inside
-    `Core.corePipelinePhases` binds them. This function finds them in `corePipelinePhases` by
+    `Core.corePipelinePhases` binds them. This function finds them in `sweptPipelinePhases` by
     their `phase.name`, and it does not copy their bodies. A copy would test the code of this
     package and not the code of Strata. If Strata renames or removes a phase, this function
     returns `none` and the suite skips the property, and it does not test another phase. -/
 def verifierPhase (name : String) : Option Core.PipelinePhase :=
-  (Core.corePipelinePhases (options := phaseTargetOptions)).find?
-    (fun ph => ph.phase.name == name)
+  sweptPipelinePhases.find? (fun ph => ph.phase.name == name)
 
 /-- The phases that set `changed := true` without a test, as far as a name addresses them. -/
 def hardcodedPhases : List NamedPhase :=
@@ -107,14 +126,14 @@ def hardcodedPhases : List NamedPhase :=
       | some ph => [⟨"typeCheck", ph⟩] | none => [])
   ++ (match verifierPhase "symbolicEval" with
       | some ph => [⟨"symbolicEval", ph⟩] | none => [])
-  ++ (match verifierPhase "nondetElim" with
-      | some ph => [⟨"nondetElim", ph⟩] | none => [])
+  ++ (match verifierPhase "symExec" with
+      | some ph => [⟨"symExec", ph⟩] | none => [])
   ++ (match verifierPhase "betaReduce" with
       | some ph => [⟨"betaReduce", ph⟩] | none => [])
 
-/-- Each phase of the standard Core pipeline, for the uniform sweep. This list is what keeps
-    the property correct in the future: the sweep covers a phase that someone adds to
-    `corePipelinePhases`, and no one edits this file.
+/-- Each phase of the standard Core pipeline under each VC generation mode, for the uniform
+    sweep. This list is what keeps the property correct in the future: the sweep covers a phase
+    that someone adds to `corePipelinePhases`, and no one edits this file.
 
     The list also holds `RemoveIrrelevantAxioms`, which is *not* a part of
     `corePipelinePhases`. Strata offers it as `Core.passRemoveIrrelevantAxioms` for a caller to
@@ -125,22 +144,22 @@ def hardcodedPhases : List NamedPhase :=
     tests both configurations. Two labels can therefore be equal, and `violators` removes a
     duplicate for the report. -/
 def allCorePhases : List NamedPhase :=
-  (Core.corePipelinePhases (options := phaseTargetOptions)).map
-    (fun ph => ⟨ph.phase.name, ph⟩)
+  sweptPipelinePhases.map (fun ph => ⟨ph.phase.name, ph⟩)
   ++ [⟨"RemoveIrrelevantAxioms", Core.irrelevantAxiomsPipelinePhase phaseTargets⟩]
 
 -- ── The contract ──────────────────────────────────────────────────────────
 
 /-- What one phase did to one program. The result holds the `changed` flag that the phase
     *reported*, and whether the program *really* changed. The second value comes from full
-    structural equality of two `Program` values. The result is `none` when the phase gave a
-    diagnostic.
+    structural equality of the declarations of two `Program` values. The recorded identifier
+    prefixes of a program are bookkeeping that a phase may extend without changing the program.
+    The result is `none` when the phase gave a diagnostic.
 
     The verdict in `changedFlagValid` and the report in `outcomeDescription` both read this one
     function, and so do the features of the Tyche panels. A panel can therefore never show a
     flag other than the flag that gave its verdict. -/
 def phaseOutcome (ph : Core.PipelinePhase) (prog : Program) : Option (Bool × Bool) :=
-  (runPhase ph prog).map (fun (changed, out) => (changed, !decide (out = prog)))
+  (runPhase ph prog).map (fun (changed, out) => (changed, !decide (out.decls = prog.decls)))
 
 /-- `ChangedFlagValid` for one phase on one program: `changed = true ↔ progOut ≠ progIn`, on
     full structural equality of two `Program` values.
@@ -288,24 +307,24 @@ def checkFilterNoOpFlag : Bool := filterNoOp.check
     it quantifies over `corePipelinePhases`. It therefore finds a phase that someone adds later
     and that sets its flag without a test, and no one writes a new property.
 
-    `typeCheck`, `symbolicEval`, `nondetElim` and `betaReduce` are in the list, and each sets the
-    flag to `true` without a test. `phaseChangedFlagDiagnostic` shows which phases cause a failure on a given program.
-    That report is useful only when the set of such phases is exactly the known set. -/
+    The phases of `knownDefectivePhases` are in the list, and each sets the flag to `true`
+    without a test. `phaseChangedFlagDiagnostic` shows which phases cause a failure on a given
+    program. That report is useful only when the set of such phases is exactly the known set. -/
 def checkAllPhasesChangedFlag (ps : List Procedure) : Bool :=
   (violators allCorePhases (mkProgram ps)).isEmpty
 
 /-- The phases with a *known* defect in the `changed` flag. The second half of the sweep below
     does not cover them.
 
-    These five phases set the flag to `true` without a test, as the documentation of this
-    module says. Each entry is the phase's `phase.name` in the pinned pipeline, and
+    These phases set the flag to `true` without a test, as the documentation of this module
+    says. Each entry is the phase's `phase.name` in the pinned pipeline, and
     `RemoveIrrelevantAxioms` is the label that `allCorePhases` gives it. -/
 def knownDefectivePhases : List String :=
-  [ "RemoveIrrelevantAxioms", "typeCheck", "symbolicEval",
-    -- Returns `true` after rewriting every body, also when no body holds a nondeterministic guard.
-    "nondetElim",
+  [ "RemoveIrrelevantAxioms", "typeCheck", "symbolicEval", "symExec",
     -- Returns `true` after beta-reducing the program, also when it holds no redex.
-    "betaReduce" ]
+    "betaReduce",
+    -- Returns `true` after building the obligations of a program, whatever the program holds.
+    "declObligations", "wp", "ssa" ]
 
 /-- The phases that the second half of the sweep covers: each phase of the pipeline, without the
     phases that have a known defect. This list has a name, so that a report can sweep *exactly*
@@ -324,5 +343,25 @@ def honestPhases : List NamedPhase :=
     scope. -/
 def checkHonestPhasesChangedFlag (ps : List Procedure) : Bool :=
   (violators honestPhases (mkProgram ps)).isEmpty
+
+/-- The phases with a known defect, each as swept in `allCorePhases`. -/
+def defectivePhases : List NamedPhase :=
+  allCorePhases.filter (fun np => knownDefectivePhases.contains np.label)
+
+/-- The one-sided check for a phase with a known defect: when the phase reports
+    `changed = false`, its declarations are unchanged. A phase that reports `true` is not
+    scored, since it does so whatever it did. A skipped phase counts as passing, as in
+    `changedFlagValidGuarded`. -/
+def reportsNoChangeFaithfully (np : NamedPhase) (prog : Program) : Bool :=
+  if requiresLoopFree.contains np.label && programHasLoop prog then true
+  else match phaseOutcome np.phase prog with
+    | some (reported, actuallyChanged) => reported || !actuallyChanged
+    | none => true
+
+/-- A phase with a known defect never reports `changed = false` for a program that it changed.
+    The defect is a flag that is too eager, and a flag that denies a real change is a different
+    defect. -/
+def checkDefectivePhasesNoFalseDenial (ps : List Procedure) : Bool :=
+  defectivePhases.all (fun np => reportsNoChangeFaithfully np (mkProgram ps))
 
 end StrataGenerators.PhaseChangedFlag

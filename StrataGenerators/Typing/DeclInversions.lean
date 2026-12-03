@@ -36,17 +36,15 @@ theorem DeclsWellTyped.append {P : Program} {ts : TypeScopes} :
   | _ :: _, _, _, _, _, .cons _ _ _ _ _ _ hd hrest, h =>
     .cons _ _ _ _ _ _ hd (DeclsWellTyped.append hrest h)
 
-/-- The names of two consecutive lists of declarations are well formed when those of the first
-    are, and those of the second are with the functions that the first introduces. -/
+/-- The names of two consecutive lists of declarations are well formed exactly when those of each
+    list are. -/
 theorem declsNamesWF_append (P : Program) :
-    ∀ (xs ys : List Decl) (fns : String → Prop),
-      DeclsNamesWF P fns (xs ++ ys) ↔
-        DeclsNamesWF P fns xs ∧ DeclsNamesWF P (xs.foldl (fun f d => d.extendScope f) fns) ys
-  | [], ys, fns => by
-    simp only [List.nil_append, DeclsNamesWF, List.foldl_nil, true_and]
-  | d :: xs, ys, fns => by
-    simp only [List.cons_append, DeclsNamesWF, List.foldl_cons, and_assoc]
-    exact and_congr_right fun _ => declsNamesWF_append P xs ys (d.extendScope fns)
+    ∀ (xs ys : List Decl), DeclsNamesWF P (xs ++ ys) ↔ DeclsNamesWF P xs ∧ DeclsNamesWF P ys
+  | [], ys => by
+    simp only [List.nil_append, DeclsNamesWF, true_and]
+  | d :: xs, ys => by
+    simp only [List.cons_append, DeclsNamesWF, and_assoc]
+    exact and_congr_right fun _ => declsNamesWF_append P xs ys
 
 /-- A typing derivation for one procedure declaration gives the typing of the procedure and leaves
     the context unchanged. -/
@@ -59,15 +57,6 @@ theorem declsWellTyped_proc_inv {P : Program} {C C' : LContext CoreLParams} {p :
     | proc _ _ _ hp =>
       cases hrest with
       | nil => exact ⟨hp, rfl⟩
-
-/-- The names of a statement list that are well formed with one predicate on function names are
-    well formed with an equivalent predicate. -/
-theorem statementsNamesWF_congr {P : Program} {fns fns' : String → Prop}
-    (h : ∀ n, fns n ↔ fns' n) {ss : List Statement} (hss : StatementsNamesWF P fns ss) :
-    StatementsNamesWF P fns' ss := by
-  have heq : fns = fns' := funext fun n => propext (h n)
-  rw [← heq]
-  exact hss
 
 /-- A typed statement leaves the function table of the context unchanged. -/
 theorem statementWellTyped_functions {P : Program} {C C' : LContext CoreLParams}
@@ -162,15 +151,6 @@ theorem declsWellTyped_distinct_inv {P : Program} {C C' : LContext CoreLParams}
     cases hd
     cases hrest
     rfl
-
-/-- A typing derivation for one `distinct` declaration gives that it has at least two elements. -/
-theorem declsWellTyped_distinct_len {P : Program} {C C' : LContext CoreLParams}
-    {n : Expression.Ident} {es : List Expression.Expr} {md : MetaData Expression}
-    (h : DeclsWellTyped P C [] [.distinct n es md] C') : 2 ≤ es.length := by
-  cases h with
-  | cons _ _ _ _ _ _ hd hrest =>
-    cases hd
-    assumption
 
 /-- A typing derivation for one axiom declaration gives the typing of its expression as a boolean
     without annotation type variables, and leaves the context unchanged. -/
