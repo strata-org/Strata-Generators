@@ -432,9 +432,19 @@ def hasUndeterminedCallTyArg (P : Program) : Bool :=
       | .cmd _ => false
     | _ => false
 
+/-- Whether `P` declares a function, alone or in a recursive block, marked as a constructor.
+    Strata's checker rejects such a function while its specification still admits it; this cause
+    is expected until the specification requires `isConstr = false`. -/
+def declaresConstrFunc (P : Program) : Bool :=
+  P.decls.any fun
+    | .func f _ => f.isConstr
+    | .recFuncBlock fs _ => fs.any (·.isConstr)
+    | _ => false
+
 /-- The reasons the checker may reject `P` that the typing spec allows, as tags: a reserved
-    name (one `Lambda.isAllowedName` refuses), a clash between names of different kinds, or a call
-    that leaves a type parameter of the callee undetermined. -/
+    name (one `Lambda.isAllowedName` refuses), a clash between names of different kinds, a call
+    that leaves a type parameter of the callee undetermined, or a function marked as a
+    constructor. -/
 def expectedRejectionCauses (P : Program) : List String :=
   (if P.decls.any (fun d => (declBoundNames d).any (!Lambda.isAllowedName ·)
       || declWritesReservedType d) then
@@ -442,10 +452,11 @@ def expectedRejectionCauses (P : Program) : List String :=
     ++ (if hasDeclKindClash P then ["decl-kind-clash"] else [])
     ++ (if hasLocalTypeClash P then ["local-type-clash"] else [])
     ++ (if hasUndeterminedCallTyArg P then ["undetermined-call-tyarg"] else [])
+    ++ (if declaresConstrFunc P then ["constructor-function"] else [])
 
 /-- Whether a checker rejection of `P` is expected: `P` has a reserved name, a clash between names
-    of different kinds, or a call that leaves a type parameter undetermined. Every other rejection
-    of a generated program is a failure. -/
+    of different kinds, a call that leaves a type parameter undetermined, or a function marked as
+    a constructor. Every other rejection of a generated program is a failure. -/
 def checkerRejectionExpected (P : Program) : Bool := !(expectedRejectionCauses P).isEmpty
 
 -- ── The six `Bool` check predicates ──────────────────────────────────────

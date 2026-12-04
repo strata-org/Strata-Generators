@@ -160,8 +160,9 @@ variable {octx : OpCtx} {tvars : List TyIdentifier} {pctx : PolyOpCtx} {maxStmtS
     procedure's written-to blocks is well-kinded in `C`. -/
 structure WellKindedAmbient (octx : OpCtx) (procs : ProcSigCtx)
     (C : LContext CoreLParams) : Prop where
-  /-- `C` registers `bool`/`int`/`string`/`real`/`regex` at 0, `arrow`/`Map` at 2 and
-      `Sequence` at 1. This is enough to make every generable type well-kinded in `C`. -/
+  /-- `C` registers `bool`, `int`, the five string types, `real` and `regex` at 0, `arrow` and
+      `Map` at 2, and `Sequence` at 1. This is enough to make every generable type well-kinded in
+      `C`. -/
   arities : SimpleTyArities C
   /-- Every operator's type is well-kinded in `C`. Together with `ctxWK` this is what
       makes the call generator's sampled instantiations well-kinded (`generable`). -/

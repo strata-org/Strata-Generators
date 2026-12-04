@@ -366,13 +366,13 @@ theorem genLExprBase_closed (H : ClosureHyps fctx octx pctx tvars T P) :
     split
     all_goals first
       | (exfalso; omega)
-      | (dsimp only
+      | (dsimp only [genStrCarrierLeaf]
          walk_prims [(hB bctx _ _).obs, (hF _ _).obs, (hO _ _).obs,
           fun w => (true_law (StrataGenerators.PrimitiveGens.genBiasedBitVec (G := SPMF) w)).obs])
     all_goals first
       | assumption
-      | (simp only [LExpr.boolConst, LExpr.intConst, LExpr.strConst, LExpr.rationalConst,
-           LExpr.bitvecConst]; exact H.const _)
+      | (simp only [LExpr.boolConst, LExpr.intConst, LExpr.strConst, LExpr.strConstOf,
+           LExpr.rationalConst, LExpr.bitvecConst]; exact H.const _)
   | succ n ih =>
     intro bctx τ hb hτ
     -- The induction hypothesis as a fact: its type conditions move into the postcondition.
@@ -388,15 +388,15 @@ theorem genLExprBase_closed (H : ClosureHyps fctx octx pctx tvars T P) :
     all_goals first
       | (exfalso; omega)
       | (obtain rfl := Nat.succ.inj ‹_ = Nat.succ _›
-         dsimp only
+         dsimp only [genStrCarrierNode, strCarrierChoice]
          walk_prims [(hB bctx _ _).obs, (hF _ _).obs, (hO _ _).obs,
           fun w => (true_law (StrataGenerators.PrimitiveGens.genBiasedBitVec (G := SPMF) w)).obs,
           (hQ _ _).obs, (hA _).obs, hG.obs, fun hi => (closed_genIndir H ih hb hi).obs,
           (closed_poly H ih hb hτ (ih bctx _ hb hτ)).obs])
     all_goals first
       | assumption
-      | (simp only [LExpr.boolConst, LExpr.intConst, LExpr.strConst, LExpr.rationalConst,
-           LExpr.bitvecConst]; exact H.const _)
+      | (simp only [LExpr.boolConst, LExpr.intConst, LExpr.strConst, LExpr.strConstOf,
+           LExpr.rationalConst, LExpr.bitvecConst]; exact H.const _)
       | exact ‹(∀ x ∈ bctx, T x) → T _ → P _› hb hτ
       | exact H.app_of ‹_› ‹_› hb hτ ‹_›
       | exact H.ite_of ‹_› ‹_› ‹_› hb hτ
@@ -833,8 +833,8 @@ theorem type_eq_of_sigWF {f : LFunc CoreLParams} {ks : KnownTypes}
 /-- The built-in arities survive growing the registered types. -/
 theorem simpleTyArities_mono {C C' : LContext CoreLParams} (h : SimpleTyArities C)
     (hk : KnownTypesExtends C.knownTypes C'.knownTypes) : SimpleTyArities C' :=
-  ⟨hk _ _ h.bool, hk _ _ h.int, hk _ _ h.string, hk _ _ h.real, hk _ _ h.regex, hk _ _ h.arrow,
-    hk _ _ h.map, hk _ _ h.seq⟩
+  ⟨hk _ _ h.bool, hk _ _ h.int, fun c => hk _ _ (h.strings c), hk _ _ h.real, hk _ _ h.regex,
+    hk _ _ h.arrow, hk _ _ h.map, hk _ _ h.seq⟩
 
 /-- The context conditions survive growing the registered types of `C` with its functions
     unchanged. -/

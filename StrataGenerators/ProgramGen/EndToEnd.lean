@@ -57,8 +57,7 @@ def FormalTy (dts : List (String × Nat)) (tvars : List TyIdentifier) (ty : LMon
     ∃ n args, ty = .tcons n args ∧ (n, args.length) ∈ dts ∧ ∀ a ∈ args, SimpleTy tvars a
 
 /-- A generated expression over the type variables `tvars`: binders are unnamed, annotations are
-    simple, every node carries the generator's metadata, and string literals use the generator's
-    alphabet. -/
+    simple, and every node carries the generator's metadata. -/
 def ExprShaped (tvars : List TyIdentifier) (e : Expression.Expr) : Prop :=
   emptyNames e ∧ ∃ n, AllTypesSimple tvars n [] e
 
@@ -1681,6 +1680,7 @@ theorem allVarsInCtxP_of_scope {C : LContext CoreLParams} {ts : TypeScopes} {fct
   | boolConst => intro _ _ _ _ d _; simp only [allVarsInCtxP]
   | intConst => intro _ _ _ _ d _; simp only [allVarsInCtxP]
   | strConst => intro _ _ _ _ d _; simp only [allVarsInCtxP]
+  | strConstOf => intro _ _ _ _ d _; simp only [allVarsInCtxP]
   | rationalConst => intro _ _ _ _ d _; simp only [allVarsInCtxP]
   | bitvecConst => intro _ _ _ _ d _; simp only [allVarsInCtxP]
   | bvar => intro _ _ _ _ d _; simp only [allVarsInCtxP]

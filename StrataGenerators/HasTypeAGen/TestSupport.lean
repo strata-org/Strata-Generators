@@ -45,7 +45,8 @@ def ppExpr (e : LExpr') (prec : Nat := 0) : String :=
   match e with
   | .const _ (.boolConst b) => s!"#{b}"
   | .const _ (.intConst i) => s!"#{i}"
-  | .const _ (.strConst s) => s!"\"{s}\""
+  | .const _ (.strConst .smt s) => s!"\"{s}\""
+  | .const _ (.strConst c s) => s!"{Lambda.strTyName c}{s.val}"
   | .const _ (.rationalConst r) => s!"#{r}"
   | .const _ (.bitvecConst _ b) => s!"#{b.toNat}"
   | .const _ (.mapConst ..) => "mapConst"
@@ -163,6 +164,7 @@ def resolveKnownTypes : Lambda.KnownTypes :=
   open Lambda.LTy.Syntax in
   Lambda.makeKnownTypes ([t[∀a b. %a → %b],
     t[bool], t[int], t[string], t[real], t[regex],
+    t[cpString], t[u16String], t[u8String], t[u32String],
     t[Triggers], t[TriggerGroup],
     t[∀n. bitvec n],
     t[∀a b. Map %a %b],

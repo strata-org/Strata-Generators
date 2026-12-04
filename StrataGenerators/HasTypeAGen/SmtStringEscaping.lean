@@ -1,6 +1,7 @@
 import StrataGenerators.PrimitiveGens
 import Strata.DL.SMT.DDMTransform.Translate
 import Strata.DL.SMT.Term
+import Strata.Languages.Core.SMTEncoder
 
 open Strata.SMT StrataGenerators.PrimitiveGens
 
@@ -33,12 +34,12 @@ Three things make this test better than a test that drives a solver:
 
 ## What the generator contributes
 
-The property is not vacuous, because `genInterestingString` draws a non-ASCII codepoint. The
-`String.arbitrary` of Basalt gives an alphanumeric character only. On that generator, this
-property holds on each input and the defect stays hidden. Therefore the property draws
-from the *same* generator that the `strConst` leaf of the expression generator
-uses. Thus a verdict here is evidence about the true generation path, and not
-about a hand-picked pool.
+The property draws each string from `genStrOf .smt`, the generator of the `string` constants of
+the expression generator, and serializes the term that Strata's SMT encoder emits for that
+constant. A verdict here is therefore evidence about the real generation path. The property is not
+vacuous, because the element pool of `genStrOf` holds a codepoint at each boundary of the escape
+function. The `String.arbitrary` of Basalt gives an alphanumeric character only, and on that
+generator the defect stays hidden.
 -/
 
 namespace StrataGenerators.SmtStringEscaping
@@ -48,38 +49,45 @@ namespace StrataGenerators.SmtStringEscaping
     Every other codepoint must appear as a `\u{...}` escape. -/
 def isPrintableAscii (c : Char) : Bool := c ≥ ' ' && c ≤ '~'
 
-/-- The specification that `escapeSMTStringLit` must satisfy: the SMT-LIB literal
-    for `s` holds only printable ASCII.
+/-- The SMT-LIB text that goes to the solver for the `string` constant `s`: the term that Strata's
+    SMT encoder emits for the constant, serialized by `Strata.SMTDDM.termToString`. `none` when
+    either step fails.
 
-    This predicate uses `Strata.SMTDDM.termToString`, which is the *true*
-    serializer for each `Term` on its way to the solver, because
-    `Solver.termToSMTString` calls it. The predicate does not use
-    `escapeSMTStringLit` directly. Thus the property tests the real path, and that
-    path includes the format option `smtStringEscaping := true`, which selects the
-    SMT escape function instead of the one for the Strata source. -/
-def escapedIsPrintableAscii (s : String) : Bool :=
-  match Strata.SMTDDM.termToString (Term.string! s) with
-  | .ok out => out.toList.all isPrintableAscii
-  | .error _ => false
+    `termToString` is the *true* serializer for each `Term` on its way to the solver, because
+    `Solver.termToSMTString` calls it. The path includes the format option
+    `smtStringEscaping := true`, which selects the SMT escape function instead of the one for the
+    Strata source. -/
+def emittedLiteral? (s : Strata.SmtStr) : Option String :=
+  match Core.litToSMTTerm default (.strConst .smt s) Core.SMT.Context.default default with
+  | .ok (t, _, _) =>
+    match Strata.SMTDDM.termToString t with
+    | .ok out => some out
+    | .error _ => none
+  | .error _ => none
+
+/-- The specification that `escapeSMTStringLit` must satisfy: the SMT-LIB literal
+    for `s` holds only printable ASCII. -/
+def escapedIsPrintableAscii (s : Strata.SmtStr) : Bool :=
+  match emittedLiteral? s with
+  | some out => out.toList.all isPrintableAscii
+  | none => false
 
 /-- The codepoints in `s` that cause a failure, which are the ones that go into
     the emitted literal without an escape. The list is empty if and only if the
     output for `s` is correct. The harness reports this list on a failure, so that
     the counterexample names the codepoint and not only the string. -/
-def offendingCodepoints (s : String) : List Nat :=
-  match Strata.SMTDDM.termToString (Term.string! s) with
-  | .ok out => (out.toList.filter (fun c => !isPrintableAscii c)).map Char.toNat |>.eraseDups
-  | .error _ => []
+def offendingCodepoints (s : Strata.SmtStr) : List Nat :=
+  match emittedLiteral? s with
+  | some out => (out.toList.filter (fun c => !isPrintableAscii c)).map Char.toNat |>.eraseDups
+  | none => []
 
 -- ── The property ──────────────────────────────────────────────────────
 
 /-- **Property: each generated string literal goes to SMT-LIB as printable
     ASCII.**
 
-    The property runs over strings from `genInterestingString`, which is the exact
-    generator that the `strConst` leaf of the expression generator uses. It
-    serializes each string with `Strata.SMTDDM.termToString`, the real path to the
-    solver.
+    The property runs over the `string` constants of `genStrOf .smt`, and it checks the text
+    `emittedLiteral?` gives for each.
 
     The result is `(success, passed, attempted, message)` for the `individualIO` or
     `runIOProperty` node of the harness. On a failure, the message names the
@@ -90,11 +98,9 @@ def escapingAction (numTrials : Nat) : IO (Bool × Nat × Nat × Option String) 
   let total := max 1 (min numTrials 400)
   let mut passed := 0
   let mut failed := 0
-  let mut firstBad : Option (String × List Nat) := none
+  let mut firstBad : Option (Strata.SmtStr × List Nat) := none
   for _ in List.range total do
-    -- Draw from the same generator that the `strConst` leaf of the expression
-    -- generator uses. Thus a pass here is evidence about the real generation path.
-    let s ← genInterestingString (G := IO)
+    let s ← genStrOf (G := IO) .smt
     if escapedIsPrintableAscii s then
       passed := passed + 1
     else
@@ -108,7 +114,7 @@ def escapingAction (numTrials : Nat) : IO (Bool × Nat × Nat × Option String) 
       | some (s, cps) =>
         let hex := String.intercalate ", " (cps.map (fun n =>
           s!"U+{(String.ofList (Nat.toDigits 16 n)).toUpper}"))
-        s!"first counterexample: {repr s} emitted with unescaped {hex}"
+        s!"first counterexample: code points {s.val} emitted with unescaped {hex}"
       | none => ""
     pure (false, passed, total,
       some s!"the SMT escape function leaves non-ASCII in a string literal. \

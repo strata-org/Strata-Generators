@@ -129,8 +129,9 @@ which are the ones of an arity of 1 or more, as a list of a name and an arity. T
 parameterized primitives of Strata Core, which are `Sequence` and `Map`, and each abstract
 type of arity ≥ 1. Nullary abstract types extend the base-type pool. -/
 
-/-- The base (arity-0) referenceable type names: the datatype generator's
-    defaults (`bool`, `int`, `string`, `real`, `regex`). -/
+/-- The base (arity-0) referenceable type names. The pool starts as
+    `DatatypeGen.defaultBaseTypes`, the nullary type constructors that Strata Core knows, and
+    each nullary abstract type joins it. -/
 abbrev BaseTys := List String
 
 /-- The applied (arity ≥ 1) referenceable type constructors with their arity. -/

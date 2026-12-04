@@ -29,13 +29,16 @@ theorem coreKnownTypes_allowed {n : String} (h : n ∈ (Core.KnownTypes : Lambda
     isAllowedName n = true := by
   have hn := Core.mem_knownArities_of_mem_knownTypes h
   have hnames : Core.knownArities.map Prod.fst = ["Set", "Sequence", "Map", "arrow", "bitvec",
-      "TriggerGroup", "Triggers", "real", "regex", "string", "int", "bool"] := by rfl
+      "TriggerGroup", "Triggers", "real", "regex", "u32String", "u8String", "u16String", "cpString",
+      "string", "int", "bool"] := by rfl
   rw [hnames] at hn
   have hall : ∀ m ∈ ["Set", "Sequence", "Map", "arrow", "bitvec", "TriggerGroup", "Triggers",
-      "real", "regex", "string", "int", "bool"], isAllowedName m = true := by
+      "real", "regex", "u32String", "u8String", "u16String", "cpString", "string", "int",
+      "bool"], isAllowedName m = true := by
     intro m hm
     simp only [List.mem_cons, List.not_mem_nil, or_false] at hm
-    rcases hm with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl <;>
+    rcases hm with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl |
+        rfl | rfl | rfl <;>
       exact isAllowedName_eq_toList ▸ rfl
   exact hall n hn
 

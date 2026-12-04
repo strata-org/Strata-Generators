@@ -62,7 +62,7 @@ private def exprKind : LExpr' → String
   | .eq _ _ _ => "eq"
   | .const _ (.boolConst _) => "boolConst"
   | .const _ (.intConst _) => "intConst"
-  | .const _ (.strConst _) => "strConst"
+  | .const _ (.strConst _ _) => "strConst"
   | .const _ (.rationalConst _) => "realConst"
   | .const _ (.bitvecConst _ _) => "bitvecConst"
   | .const _ (.mapConst ..) => "mapConst"

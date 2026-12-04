@@ -98,7 +98,7 @@ def exprKind : LExpr' → String
   | .eq _ _ _ => "eq"
   | .const _ (.boolConst _) => "boolConst"
   | .const _ (.intConst _) => "intConst"
-  | .const _ (.strConst _) => "strConst"
+  | .const _ (.strConst _ _) => "strConst"
   | .const _ (.rationalConst _) => "realConst"
   | .const _ (.bitvecConst _ _) => "bitvecConst"
   | .const _ (.mapConst ..) => "mapConst"
@@ -1260,14 +1260,15 @@ def bvWidthAgreementSamples : List BvWidthAgreementResult :=
 
 -- ── The panel for the escape function of SMT ─────────────────────────
 --
--- Each sample is one string from `genInterestingString`, which the panel serializes through
--- `Strata.SMTDDM.termToString`. That function is the real path to the solver. A sample satisfies the
--- property when each character of the emitted literal is printable ASCII, which is what SMT-LIB 2.6 and
--- later require.
+-- Each sample is one `string` constant from `genStrOf .smt`, which the panel encodes and serializes
+-- as `SmtStringEscaping.emittedLiteral?` does, on the real path to the solver. A sample satisfies
+-- the property when each character of the emitted literal is printable ASCII, which is what
+-- SMT-LIB 2.6 and later require.
 
 /-- One sample for the property about the SMT escape function. -/
 structure EscapingResult where
-  /-- The drawn string. -/
+  /-- The drawn string, one character per code point. A surrogate, which no `Char` holds, shows as
+      U+0000. -/
   s : String
   /-- Whether the emitted literal holds only printable ASCII. -/
   passed : Bool
@@ -1341,10 +1342,10 @@ instance : Tyche.TycheSample EscapingResult where
 
 /-- Draw one string and record whether its SMT-LIB literal is printable ASCII. -/
 def genEscapingSample : IO EscapingResult := do
-  let s ← StrataGenerators.PrimitiveGens.genInterestingString (G := IO)
-  return { s := s,
-           passed := StrataGenerators.SmtStringEscaping.escapedIsPrintableAscii s,
-           offenders := StrataGenerators.SmtStringEscaping.offendingCodepoints s }
+  let t ← StrataGenerators.PrimitiveGens.genStrOf (G := IO) .smt
+  return { s := String.ofList (t.val.map Char.ofNat),
+           passed := StrataGenerators.SmtStringEscaping.escapedIsPrintableAscii t,
+           offenders := StrataGenerators.SmtStringEscaping.offendingCodepoints t }
 
 -- ── The panels for the boundary between a `Rat` and a `Decimal` ──────
 --

@@ -80,8 +80,9 @@ def exprResolveAfterErase : TestDecl :=
 /-- Each SMT string literal that Strata emits holds only printable ASCII characters.
 
     The property needs no solver, because the oracle is the rule for a string literal in
-    SMT-LIB 2.6. The property is not vacuous, because `genInterestingString` draws
-    characters that are not ASCII. -/
+    SMT-LIB 2.6. It draws the `string` constants of the expression generator, `genStrOf .smt`,
+    and checks the term that the SMT encoder emits for each. The property is not vacuous,
+    because `genStrOf` draws characters that are not ASCII. -/
 @[strata_property]
 def exprSmtStringEscaping : TestDecl :=
   (TestDecl.action "expr: SMT string literals are printable ASCII"
