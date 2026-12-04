@@ -1,5 +1,6 @@
 import Strata.Languages.Core.Typing.Spec.TypingSpec
 import Strata.Languages.Core.Typing.Props.FactoryRegistrationProps
+import Strata.Languages.Core.Typing.Props.TypingSpecProps
 import StrataGenerators.Typing.FactoryLookup
 
 /-!
@@ -256,7 +257,9 @@ theorem ProcBodyWellTyped.transport {P : Program} {C D : LContext CoreLParams} {
   · rename_i hss
     obtain ⟨D', -, hssD⟩ := StatementsWellTyped.transport h hss
     exact .structured _ _ _ _ hssD
-  · exact .cfg _ _
+  · rename_i hcfg
+    exact .cfg _ _ _ _ (hcfg.map (fun _ _ _ _ _ _ _ hc => CmdExtWellTyped.transport h hc)
+      (fun _ _ he => ExprWellTyped.transport h he))
   · exact .abstract
 
 /-- A procedure that is well typed in a context is well typed in every lookup-equivalent
