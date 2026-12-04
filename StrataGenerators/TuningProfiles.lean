@@ -102,8 +102,10 @@ def assume'     : Nat := 10
 def cover'      : Nat := 11
 end CmdIdx
 
-/-! Flat indices of `genLExprBase`'s eleven sites, one per generated type. All eleven sit at `n + 1`,
-because the `n = 0` arms are uniform `oneOf`s and have no weight to tune.
+/-! Flat indices of `genLExprBase`'s eleven sites. All eleven sit at `n + 1`, because the `n = 0`
+arms are uniform `oneOf`s and have no weight to tune. The five string types share the compound
+case `genStrCarrierNode`; only `string` passes it a tunable `frequency`, and the other four pass
+the fixed weights `strCarrierChoice`, so they have no site.
 
 Every site offers the same *roles*, in the same order, with three exceptions. `bool` also offers
 `eq`, `∀` and `∃`. The sites whose type has no literal have no constant branch, and those are

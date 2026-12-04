@@ -765,7 +765,7 @@ theorem simpleTyArities_of_inv {s : GenState} (hinv : Inv s) : SimpleTyArities s
   refine ⟨?_, ?_, ?_, ?_, ?_, hinv.ctxOk.arrow_arity, ?_, ?_⟩
   · exact hbase "bool" (coreKnownTypes_getElem? _ _ (by decide))
   · exact hbase "int" (coreKnownTypes_getElem? _ _ (by decide))
-  · exact hbase "string" (coreKnownTypes_getElem? _ _ (by decide))
+  · exact fun c => hbase _ (coreKnownTypes_strTyName c)
   · exact hbase "real" (coreKnownTypes_getElem? _ _ (by decide))
   · exact hbase "regex" (coreKnownTypes_getElem? _ _ (by decide))
   · exact htc ("Map", 2) (DatatypeGen.mem_defaultTyCons_iff.mpr
@@ -2115,7 +2115,7 @@ theorem wellKindedTy_of_mkArrow'_out {C : LContext CoreLParams} {out : LMonoTy} 
 /-- `programContext` registers the built-in types at their arities. -/
 theorem simpleTyArities_programContext : SimpleTyArities programContext :=
   ⟨coreKnownTypes_getElem? _ _ (by decide), coreKnownTypes_getElem? _ _ (by decide),
-    coreKnownTypes_getElem? _ _ (by decide), coreKnownTypes_getElem? _ _ (by decide),
+    coreKnownTypes_strTyName, coreKnownTypes_getElem? _ _ (by decide),
     coreKnownTypes_getElem? _ _ (by decide), coreKnownTypes_getElem? _ _ (by decide),
     coreKnownTypes_getElem? _ _ (by decide), coreKnownTypes_getElem? _ _ (by decide)⟩
 
