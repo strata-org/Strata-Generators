@@ -109,7 +109,7 @@ def adtDisjSmt : TestDecl :=
     removes a block first, and this is the difference from the properties for injectivity
     and disjointness.
 
-    Two separate defects break this property, and a legal Core datatype causes each one:
+    Three separate causes break this property, and a legal Core datatype causes each one:
 
     1. A `bitvec 0` field becomes `(_ BitVec 0)`. SMT-LIB 2.6 needs a positive index, so
        cvc5 reports `Illegal bitvector size: 0` and z3 reports `bit-vector size must be
@@ -118,14 +118,17 @@ def adtDisjSmt : TestDecl :=
        change. Such a name holds a `'` character, or it is an SMT-LIB reserved word such as
        `_`. Where the *same* name occurs in a field type, pipes quote it, as in
        `(par (vx' NK) (… (U |vx'| NK) …))`.
+    3. A field of a string type other than `string`, such as `cpString`, has no SMT encoding,
+       so the encoder refuses each query that mentions the datatype.
 
-    Hand-built witnesses and generated blocks both pin the two defects. The `--smt` gate
-    controls the property. -/
+    Hand-built witnesses pin all three causes, and generated blocks also reach them. The
+    `--smt` gate controls the property. -/
 @[strata_property]
 def adtSolverAcceptsQuery : TestDecl :=
   knownFailure "reported upstream: (1) a `bitvec 0` field is emitted as `(_ BitVec 0)`, \
 whose index SMT-LIB 2.6 requires to be positive; (2) a name that is not a bare SMT-LIB \
-symbol is interpolated verbatim into `declare-datatype`" <|
+symbol is interpolated verbatim into `declare-datatype`; not yet supported by Strata's SMT \
+encoder: (3) a field of a string type other than `string`" <|
     TestDecl.action "adt: every emitted law query reaches a solver verdict"
       (fun cfg => ActionResult.ofTuple <$>
         adtSolverAcceptsQueryAction cfg.numTrials StrataGenerators.SmtEval.solverName)
