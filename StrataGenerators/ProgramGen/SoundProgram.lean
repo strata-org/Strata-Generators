@@ -233,6 +233,7 @@ theorem procWellTyped_rename {P : Program} {C : LContext CoreLParams} {ts : Type
   { inputsNodup := h.inputsNodup
     outputsNodup := h.outputsNodup
     oldNamesFresh := h.oldNamesFresh
+    inoutTypesEqual := h.inoutTypesEqual
     typeArgsNodup := h.typeArgsNodup
     noUndeclaredVars := h.noUndeclaredVars
     annotTyVarsBound := h.annotTyVarsBound

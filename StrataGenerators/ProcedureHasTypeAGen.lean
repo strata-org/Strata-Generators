@@ -891,10 +891,20 @@ theorem genProcedure_sound (P : Program) (octx : OpCtx) (procs : ProcSigCtx)
     · exact hIs _ (by rw [Map_keys_eq_ListMap_keys]; exact h') hspace
     · exact hMs _ (by rw [Map_keys_eq_ListMap_keys]; exact h') hspace
     · exact hOs _ (by rw [Map_keys_eq_ListMap_keys]; exact h') hspace
+  -- Inputs and outputs both lie in the functional seed, so an in-out parameter has one type.
+  have hInoutTypes : ∀ x ty ty',
+      (x, ty) ∈ (M ++ disjointInputs rawInputOnly M).toList →
+      (M ++ disjointInputs rawOutputOnly (M ++ disjointInputs rawInputOnly M)).find? x =
+        some ty' → ty' = ty := by
+    intro x ty ty' hin hfind
+    have hout := ListMap.mem_toList_of_find? hfind
+    exact hseedFun x ty' ty (List.mem_append_left _ (List.mem_append_right _ hout))
+      (List.mem_append_left _ (List.mem_append_left _ hin))
   refine {
     inputsNodup := hInputsNodup,
     outputsNodup := hOutputsNodup,
     oldNamesFresh := fun g _ => hOldFresh g,
+    inoutTypesEqual := hInoutTypes,
     typeArgsNodup := htyNodup,
     noUndeclaredVars := ?_,
     annotTyVarsBound := ?_,

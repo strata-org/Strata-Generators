@@ -607,7 +607,7 @@ private theorem genLExprBase_opsConsistentR_aux (F : @Factory LExprParams') (fct
     all_goals first
       | assumption
       | (simp only [LExpr.boolConst, LExpr.intConst, LExpr.strConst, LExpr.strConstOf,
-          LExpr.rationalConst, LExpr.bitvecConst]; exact .const)
+          LExpr.rationalConst, LExpr.bitvecConst]; exact .const rfl)
   | succ n ih =>
     intro bctx τ
     have hI : ∀ σ h, IsSoundFor (genIndir (G := SPMF) (factoryOps F) σ
@@ -632,7 +632,7 @@ private theorem genLExprBase_opsConsistentR_aux (F : @Factory LExprParams') (fct
     all_goals first
       | assumption
       | (simp only [LExpr.boolConst, LExpr.intConst, LExpr.strConst, LExpr.strConstOf,
-          LExpr.rationalConst, LExpr.bitvecConst]; exact .const)
+          LExpr.rationalConst, LExpr.bitvecConst]; exact .const rfl)
       | (constructor <;> assumption)
 
 theorem genLExprBase_opsConsistentR (F : @Factory LExprParams') (fctx : FVarCtx) (pctx : PolyOpCtx) (tvars : List TyIdentifier)
