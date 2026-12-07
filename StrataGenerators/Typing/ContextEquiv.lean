@@ -275,6 +275,7 @@ theorem ProcWellTyped.transport {P : Program} {C D : LContext CoreLParams} {ts :
   annotTyVarsBound := hp.annotTyVarsBound
   signatureWellKinded := fun ty hty => h.wellKindedTy (hp.signatureWellKinded ty hty)
   modRights := hp.modRights
+  inoutTypesEqual := hp.inoutTypesEqual
   preconditionsTyped := fun c hc => ExprWellTyped.transport h (hp.preconditionsTyped c hc)
   postconditionsTyped := fun c hc => ExprWellTyped.transport h (hp.postconditionsTyped c hc)
   bodyTyped := ProcBodyWellTyped.transport h hp.bodyTyped
