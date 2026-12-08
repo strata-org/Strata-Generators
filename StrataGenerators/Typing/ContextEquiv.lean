@@ -308,7 +308,7 @@ theorem FuncWellTyped.transport {C D : LContext CoreLParams} {ts : TypeScopes}
   preconditionsTyped := fun p hp => ExprWellTyped.transport h (hf.preconditionsTyped p hp)
   axiomsTyped := fun ax hax => ExprWellTyped.transport h (hf.axiomsTyped ax hax)
   annotsScoped := hf.annotsScoped
-  constrNoBody := hf.constrNoBody
+  notConstr := hf.notConstr
 
 /-- Extending a context by some functions can be done in every lookup-equivalent context, and
     the two extended contexts are lookup-equivalent. -/

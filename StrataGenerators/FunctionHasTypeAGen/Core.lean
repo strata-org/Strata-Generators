@@ -408,9 +408,7 @@ def genFuncParts [Gen G] (genRecursive : G Bool) (fctx : FVarCtx) (octx : OpCtx)
     (pctx : PolyOpCtx) (dts : List (String × Nat)) (sig : Function) : G Function := do
   let exprFctx := funcFctx fctx sig.inputs sig.typeArgs
   let exprOctx := opsOver sig.typeArgs octx
-  let isConstr ← genRareFlag
-  let body ← (if isConstr then pure none
-    else genOptExpr exprFctx exprOctx sig.typeArgs depth sig.output pctx)
+  let body ← genOptExpr exprFctx exprOctx sig.typeArgs depth sig.output pctx
   let preconditions ← genPreconditions exprOctx sig.inputs sig.typeArgs depth pctx
     (ambientFctx fctx sig.inputs sig.typeArgs)
   let axioms ← listOfMaxLength maxFuncClauses
@@ -424,7 +422,7 @@ def genFuncParts [Gen G] (genRecursive : G Bool) (fctx : FVarCtx) (octx : OpCtx)
   pure {
     name := sig.name,
     typeArgs := sig.typeArgs,
-    isConstr := isConstr,
+    isConstr := false,
     isRecursive := isRecursive,
     inputs := sig.inputs,
     output := sig.output,
@@ -446,7 +444,6 @@ def genFuncParts [Gen G] (genRecursive : G Bool) (fctx : FVarCtx) (octx : OpCtx)
     - `inputs`: a signature whose keys hold no duplicate, whose types are over the type arguments
       and may be datatypes of `dts`, and whose names `avoid` does not flag;
     - `output`: a type over the type arguments;
-    - `isConstr`: a rare flag; a constructor has no body;
     - `body`: an optional expression of the type `output`;
     - `preconditions` and `axioms`: at most `maxFuncClauses` expressions of the type `bool` each;
     - `isRecursive`: a rare flag; a recursive function has an optional measure from `genMeasure`;

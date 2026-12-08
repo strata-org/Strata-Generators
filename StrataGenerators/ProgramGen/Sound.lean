@@ -1183,7 +1183,7 @@ theorem constantFunc_wellTyped {C : LContext CoreLParams} {ts : TypeScopes}
       preconditionsTyped := by intro p hp; simp [constantFunc] at hp
       axiomsTyped := by intro ax hax; simp [constantFunc] at hax
       annotsScoped := by intro e he; simp [constantFunc, Strata.DL.Util.Func.exprs] at he
-      constrNoBody := by intro h; simp [constantFunc] at h }
+      notConstr := rfl }
   · intro v hv
     simp only [constantFunc, ListMap.values, LMonoTy.mkArrow'_nil, hτ] at hv
     exact absurd hv (by simp)
