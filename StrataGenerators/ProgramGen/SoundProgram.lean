@@ -472,7 +472,7 @@ theorem funcWellTyped_rename_nonrec {C : LContext CoreLParams} {ts : TypeScopes}
       simp only [Strata.DL.Util.Func.exprs, List.mem_append, Option.toList_none,
         List.not_mem_nil, or_false] at he ⊢
       exact Or.inl he
-    constrNoBody := h.constrNoBody }
+    notConstr := h.notConstr }
 
 /-- Every datatype of the fold's datatype pool is declared in the context and registered among its
     known types with its arity. -/
@@ -629,7 +629,7 @@ theorem funcWellTyped_dropInline {C : LContext CoreLParams} {ts : TypeScopes} {f
     preconditionsTyped := h.preconditionsTyped
     axiomsTyped := h.axiomsTyped
     annotsScoped := h.annotsScoped
-    constrNoBody := h.constrNoBody }
+    notConstr := h.notConstr }
 
 /-- A function without its `inline` attributes carries none. -/
 theorem dropInline_attr {f : Function} : ∀ a ∈ (dropInline f).attr, a ≠ .inline := by
