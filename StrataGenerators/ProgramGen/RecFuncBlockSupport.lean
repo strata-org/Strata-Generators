@@ -65,8 +65,7 @@ theorem genDeclRecFuncBlock_support {s : GenState} {b : Bounds} {ds : List Decl}
       (drawn : List Function) (s₁ : GenState),
       1 ≤ k ∧ names ∈ SPMF.support (genDeclNames (G := SPMF) s.reserved k) ∧
       List.Forall₂ (fun st nm => st ∈ SPMF.support (genFuncSig (G := SPMF) nm b.funcDepth
-        (fun x => (StrataGenerators.Stmt.functionNames s.C).contains x || names.contains x)
-        s.dtCons)) stubs names ∧
+        (fun _ => false) s.dtCons)) stubs names ∧
       s.registerFuncs stubs = some sStub ∧
       List.Forall₂ (fun f st => f ∈ SPMF.support (genFuncParts (G := SPMF) (pure true) []
         sStub.octx b.funcDepth (stubs.filterMap funcPolyOpEntry ++ s.derivedPctx) s.dtCons st))

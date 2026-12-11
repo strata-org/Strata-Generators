@@ -214,7 +214,7 @@ def iterateStmtsRecM (f : Statement → Transform.CoreTransformM (Option (List S
     function are of the shape "if the input type-checks, so does the output". -/
 def loopElimStmts (ss : List Statement) : List Statement :=
   match (StateT.run (ExceptT.run
-      (iterateStmtsRecM Core.removeLoop (countLoopsStmts ss + 1) ss))
+      (iterateStmtsRecM (Core.removeLoop {}) (countLoopsStmts ss + 1) ss))
       Transform.CoreTransformState.emp).fst with
   | .ok ss' => ss'
   | .error _ => ss
@@ -223,7 +223,7 @@ def loopElimStmts (ss : List Statement) : List Statement :=
     `insertLoopInvariantAsserts` does over a program. One round decorates the outermost loops
     that carry an invariant or a measure, so `fuel` rounds reach nesting depth `fuel`. -/
 def insertLoopInvStmtsM : Nat → List Statement → Transform.CoreTransformM (List Statement) :=
-  iterateStmtsRecM Core.insertInvariantAsserts
+  iterateStmtsRecM (Core.insertInvariantAsserts {})
 
 /-- Apply the pipeline's two loop passes to a statement list in pipeline order:
     `InsertLoopInvariantAsserts`, which strips every invariant and measure, then `LoopElim`,
@@ -232,7 +232,7 @@ def insertLoopInvStmtsM : Nat → List Statement → Transform.CoreTransformM (L
 def loopPipelineStmts (ss : List Statement) : List Statement :=
   let run : Transform.CoreTransformM (List Statement) := do
     let bare ← insertLoopInvStmtsM (countLoopsStmts ss + 1) ss
-    iterateStmtsRecM Core.removeLoop (countLoopsStmts ss + 1) bare
+    iterateStmtsRecM (Core.removeLoop {}) (countLoopsStmts ss + 1) bare
   match (StateT.run (ExceptT.run run) Transform.CoreTransformState.emp).fst with
   | .ok ss' => ss'
   | .error _ => ss
@@ -381,20 +381,6 @@ def declBoundNames (d : Decl) : List String :=
     | _ => []
   d.names.map (·.name) ++ typeParams ++ declVarNames d ++ bodyNames ++ declFuncNames d
 
-/-- Whether a variable of a declaration is named like a function of `stmtCheckContext`, of an
-    earlier declaration of `P`, or of its own recursive block. -/
-def hasVarFunctionClash (P : Program) : Bool :=
-  go [] P.decls
-where
-  go (fns : List String) : List Decl → Bool
-    | [] => false
-    | d :: rest =>
-      let inScope := match d with
-        | .recFuncBlock .. => declFuncNames d ++ fns
-        | _ => fns
-      (declVarNames d).any (fun x => decide (x ∈ stmtCheckContext.functions) || inScope.contains x)
-        || go (declFuncNames d ++ fns) rest
-
 /-- Whether two declarations of `P` of different kinds share a name. -/
 def hasDeclKindClash (P : Program) : Bool :=
   P.decls.any fun d => P.decls.any fun e =>
@@ -454,7 +440,6 @@ def expectedRejectionCauses (P : Program) : List String :=
       || declWritesReservedType d) then
     ["reserved-name"] else [])
     ++ (if hasDeclKindClash P then ["decl-kind-clash"] else [])
-    ++ (if hasVarFunctionClash P then ["var-function-clash"] else [])
     ++ (if hasLocalTypeClash P then ["local-type-clash"] else [])
     ++ (if hasUndeterminedCallTyArg P then ["undetermined-call-tyarg"] else [])
 
@@ -588,11 +573,12 @@ def funcMeasureWithoutBody (func : Function) : Bool :=
 def checkFunctionTypeCheckerComplete (func : Function) : Bool :=
   checkFunctionTypeChecks func || checkerRejectionExpected { decls := [.func func .empty] }
 
-/-- The part of the checker's message for a function, an axiom or a `distinct` declaration that is
-    typed at a generated type variable that nothing declares, which is an open polymorphic
-    instance. The specification accepts such an instance and the checker refuses it. -/
+/-- The part of the checker's message for a function, an axiom, a `distinct` declaration or a
+    procedure whose type is left undetermined by an unresolved type variable: an open polymorphic
+    instance, or a binder whose annotation nothing determines. The specification accepts both
+    and the checker refuses them. -/
 def openInstanceRejectionMsg : String :=
-  "typed at a generated type variable that is not declared"
+  "leaves a type undetermined: it mentions an unresolved type variable"
 
 -- ── Structural statement shrinker ─────────────────────────────────────────
 --
