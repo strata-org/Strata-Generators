@@ -731,7 +731,6 @@ private def stmtListFeatures (ss : List Statement) (genSize : Nat) :
     ("ast_size", .ordinal (sizeStmts ss)),
     ("num_loops", .ordinal (countLoopsStmts ss)),
     ("num_exits", .ordinal (countExitStmts ss)),
-    ("num_typeDecls", .ordinal (countTypeDeclStmts ss)),
     ("top_kind", .nominal (match ss with | s :: _ => stmtKind s | [] => "empty")),
     ("generator_size", .ordinal genSize) ]
 

@@ -119,7 +119,7 @@ def genChecks [Gen G] (fctx : FVarCtx) (octx : OpCtx) (tvars : List TyIdentifier
     the body. -/
 def genProcedureWith [Gen G]
     (chain : List TyIdentifier → List (Identifier Unit) → LContext CoreLParams → VarCtx →
-      G (List Statement × LContext CoreLParams × VarCtx))
+      G (List Statement × VarCtx))
     (octx : OpCtx) (C : LContext CoreLParams) (size : Nat) (pctx : PolyOpCtx := []) :
     G Procedure := do
   let name ← genIdentName
@@ -150,7 +150,7 @@ def genProcedureWith [Gen G]
   -- of the in-out block. That scope follows the declarative `procBodyScopes`. The inputs *and*
   -- each old binding are immutable, so the writable keys are the output-only names, which are
   -- exactly the outputs the body is entitled to assign.
-  let (body, _, _) ← chain typeArgs
+  let (body, _) ← chain typeArgs
     (ListMap.keys inputs ++ ListMap.keys (oldVars inout))
     -- The procedure's type parameters are *rigid* inside its body: unification
     -- must not refine them (a caller may instantiate them at any type), so the

@@ -135,7 +135,7 @@ the printer substitutes a syntactically valid placeholder rather than failing.
 **`DetToKleene` transformation**
 (Converts deterministic structured control-flow into Kleene Algebra with Tests: `if` and `while` are replaced with non-deterministic choice and Kleene star)
 - Loops with measures are translated to KAT and not dropped
-- The `detToKleene` transformation produces a result when there are no `exit` or function + type declarations in the original list 
+- The `detToKleene` transformation produces a result when there is no `exit`, no procedure call and no loop with an invariant in the original list
 
 - **`InsertLoopInvariantAsserts` transformation**
 (Converts loop invariants into relevant `assert`/`assume` statements)

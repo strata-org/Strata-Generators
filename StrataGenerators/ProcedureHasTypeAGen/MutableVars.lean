@@ -389,8 +389,8 @@ mutual
     statement modifies is a key of the threaded input context or is defined by the
     statement; and every output-context key is likewise accounted for.
 
-    Leaves: `cmd` reduces to `genCmd_mutableVars`; `exit`/`typeDecl`
-    modify and define nothing (and leave `ctx` unchanged). Nesting constructors
+    Leaves: `cmd` reduces to `genCmd_mutableVars`; `exit`
+    modifies and defines nothing (and leaves `ctx` unchanged). Nesting constructors
     (`block`, `ite`, `loop`) have output scope `= ctx` and delegate both
     `modifiedVars` and `definedVars _ false` to the recursively-generated body, so
     they follow from `genStmtChain_mutableVars` at the smaller `size`. -/
@@ -416,7 +416,6 @@ theorem genStmt_mutableVars
           (genCallStmtMatch_mutableVars octx pctx tvars immutableVars procs C ctx d),
         fun l C ctx len => IsSoundFor.obs
           (genStmtChain_mutableVars octx pctx tvars immutableVars procs l C ctx _ len),
-        (true_law (genTypeConstructor _)).obs,
         (true_law (genFreshLabel _)).obs,
         (true_law (genLExpr _ _ _ _ _ _ _)).obs,
         (true_law (genCondOrNondet _ _ _ _ _)).obs,
@@ -443,12 +442,12 @@ theorem genStmtChain_mutableVars
     (procs : ProcSigCtx)
     (labels : List String)
     (C : LContext CoreLParams) (ctx : VarCtx) (size len : Nat)
-    (result : List Statement × LContext CoreLParams × VarCtx)
+    (result : List Statement × VarCtx)
     (hr : result ∈ SPMF.support
       (genStmtChain (G := SPMF) octx tvars immutableVars procs labels C ctx pctx size len maxStmtSeqLen)) :
     (∀ v ∈ Block.modifiedVars (P := Expression) result.1,
       v ∈ Map.keys (ctx.writable immutableVars) ++ Block.definedVars (P := Expression) result.1 false) ∧
-    (∀ k ∈ Map.keys (result.2.2.writable immutableVars),
+    (∀ k ∈ Map.keys (result.2.writable immutableVars),
       k ∈ Map.keys (ctx.writable immutableVars) ++ Block.definedVars (P := Expression) result.1 false) := by
   revert result; show IsSoundFor _ _
   cases len <;> rw [IsSoundFor.iff_obs, genStmtChain] <;>

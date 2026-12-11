@@ -25,7 +25,6 @@ one field (`genNonRecursiveArgTy` at `tySize`, `genLExpr` at `exprDepth`, `genPr
 
 open Lambda RandomChoice Core Imperative
 open StrataGenerators StrataGenerators.Procedure StrataGenerators.Stmt.SpecComplete
-open StrataGenerators.Stmt (isLocalTypeName)
 
 namespace ProgramGen
 
@@ -76,16 +75,16 @@ variable {fam : DerivedOpFamilies} {s : GenState}
 
 theorem extendAbstract_eventually {nm : String} {ar : Nat} {C' : LContext CoreLParams}
     (hnm : nm ∈ SPMF.support (DatatypeGen.genFreshName (G := SPMF) s.reserved))
-    (hnmAllowed : isAllowedName nm = true) (hnmNotLocal : isLocalTypeName nm = false)
+    (hnmAllowed : isAllowedName nm = true)
     (hC : s.C.addKnownTypeWithError { name := nm, metadata := ar } default = .ok C') :
     Eventually fun N => (([mkAbstractTypeDecl nm ar]), s.addAbstract nm ar C') ∈
       SPMF.support (genDeclStep (G := SPMF) s (Bounds.uniform N fam)) :=
   (le_eventually ar).mono fun _ h =>
-    genDeclStep_complete_of_mem (.inl (genDeclAbstract_complete hnm hnmAllowed hnmNotLocal h hC))
+    genDeclStep_complete_of_mem (.inl (genDeclAbstract_complete hnm hnmAllowed h hC))
 
 theorem extendAlias_eventually {nm : String} {tyParams : List TyIdentifier} {body : LMonoTy}
     (hnm : nm ∈ SPMF.support (DatatypeGen.genFreshName (G := SPMF) s.reserved))
-    (hnmAllowed : isAllowedName nm = true) (hnmNotLocal : isLocalTypeName nm = false)
+    (hnmAllowed : isAllowedName nm = true)
     (hparams : tyParams ∈ SPMF.support
       (DatatypeGen.genFreshNames (G := SPMF) s.reserved tyParams.length))
     (hbody : Eventually fun d => body ∈ SPMF.support
@@ -101,7 +100,7 @@ theorem extendAlias_eventually {nm : String} {tyParams : List TyIdentifier} {bod
           (genDeclStep (G := SPMF) s (Bounds.uniform N fam)) :=
   ((le_eventually tyParams.length).and hbody).mono fun _ ⟨h₁, h₂⟩ =>
     genDeclStep_complete_of_mem (.inr (.inl
-      (genDeclAlias_complete hnm hnmAllowed hnmNotLocal h₁ hparams h₂ hallowed)))
+      (genDeclAlias_complete hnm hnmAllowed h₁ hparams h₂ hallowed)))
 
 theorem extendAxiom_eventually {nm : String} {e : PExpr}
     (hnm : nm ∈ SPMF.support (DatatypeGen.genFreshName (G := SPMF) s.reserved))
@@ -138,7 +137,6 @@ theorem extendDatatype_eventually {block : MutualDatatype Unit} {C' : LContext C
       (DatatypeGen.genMutuallyRecursiveDatatypes (G := SPMF)
         s.baseTypes (s.tyCons ++ s.dtCons) N N N N N N s.reserved))
     (hnamesAllowed : ∀ d ∈ block, isAllowedName d.name = true)
-    (hnamesNotLocal : ∀ d ∈ block, isLocalTypeName d.name = false)
     (hC : @LContext.addMutualBlock CoreLParams _ instInhabitedPUnit _
       _ s.C block = .ok C') :
     Eventually fun N => (([.type (.data block) .empty]),
@@ -150,7 +148,7 @@ theorem extendDatatype_eventually {block : MutualDatatype Unit} {C' : LContext C
                  derivedPctx := adtDerivedPolyOps block fam ++ s.derivedPctx }) ∈
       SPMF.support (genDeclStep (G := SPMF) s (Bounds.uniform N fam)) :=
   hblock.mono fun _ h => genDeclStep_complete_of_mem (.inr (.inr (.inr (.inr (.inl
-    (genDeclDatatype_complete h hnamesAllowed hnamesNotLocal hC))))))
+    (genDeclDatatype_complete h hnamesAllowed hC))))))
 
 theorem extendProcedure_eventually {proc : Procedure} {nm : String}
     (hproc : Eventually fun N => proc ∈ SPMF.support

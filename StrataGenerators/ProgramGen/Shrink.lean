@@ -921,10 +921,6 @@ private def axNamedF0 : Decl := .ax { name := "f0", e := trueExpr } .empty
 private def varShadowsFunction : Decl :=
   procWithBody "P1" [.init "Int.Add" (.forAll [] .int) .nondet .empty]
 
-/-- A procedure `P2` that declares a local type `P2`. -/
-private def localTypeClashDecl : Decl :=
-  procWithBody "P2" [.typeDecl { name := "P2", params := [] } .empty]
-
 -- The checker accepts a function that uses the reserved type parameter `$__ty0`, and it renames
 -- the parameter everywhere in the output.
 def reservedTyArgRenamed : Bool :=
@@ -946,8 +942,6 @@ def reservedTyArgRenamed : Bool :=
 #guard expectedRejectionCauses (prog [funcDecl, axNamedF0]) == ["decl-kind-clash"]
 def varNamedLikeFunctionAccepted : Bool := progTypeChecks (prog [varShadowsFunction]) == true
 #guard expectedRejectionCauses (prog [varShadowsFunction]) == []
-def localTypeClashRejected : Bool := progTypeChecks (prog [localTypeClashDecl]) == false
-#guard expectedRejectionCauses (prog [localTypeClashDecl]) == ["local-type-clash"]
 /-- A procedure `Q0<a>(x : int)` whose type parameter occurs in none of its input and output types,
     and a procedure `P4` that calls it. -/
 private def undeterminedCallDecls : List Decl :=
@@ -1066,7 +1060,6 @@ def rejectedProgramShrinkChecks : List (String × Bool) :=
     ("shrink: unexpected rejections fail the completeness oracle",
       unexpectedRejectionsIncomplete),
     ("shrink: a variable named like a function is accepted", varNamedLikeFunctionAccepted),
-    ("shrink: a local type named like its procedure is rejected", localTypeClashRejected),
     ("shrink: no shrink candidate keeps a measure without a body",
       illTypedShrinkDropsMeasureNoBody) ]
 

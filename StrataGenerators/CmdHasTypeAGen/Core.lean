@@ -161,21 +161,23 @@ structure GenCmdResult where
   /-- The typing context after the command runs. -/
   outCtx : VarCtx
 
-/-- Whether every binder annotation of `e` is a known instance of `kt`. For the known types of a
-    context `C`, it decides the typing rules' condition `BinderAnnotsKnown C e`. -/
-def binderAnnotsKnownIn (kt : Lambda.KnownTypes) (e : LExpr') : Bool :=
-  (LExpr.binderAnnotations e).all (fun t => LMonoTy.knownInstance t kt)
+/-- Whether every binder and operator annotation of `e` is a known instance of `kt`. For the known
+    types of a context `C`, it decides the typing rules' condition `AnnotsKnown C e`. -/
+def annotsKnownIn (kt : Lambda.KnownTypes) (e : LExpr') : Bool :=
+  (LExpr.binderAnnotations e).all (fun t => LMonoTy.knownInstance t kt) &&
+    (LExpr.opAnnots e).all (fun p => LMonoTy.knownInstance p.2 kt)
 
-/-- `e` when `binderAnnotsKnownIn kt e` holds, and the constant `true` otherwise. -/
+/-- `e` when `annotsKnownIn kt e` holds, and the constant `true` otherwise. -/
 def knownOrTrue (kt : Lambda.KnownTypes) (e : LExpr') : LExpr' :=
-  if binderAnnotsKnownIn kt e then e else .const genLoc (.boolConst true)
+  if annotsKnownIn kt e then e else .const genLoc (.boolConst true)
 
 /-- Makes `init x τ (det e)` with a fresh name that is not in `avoid` and a well-typed expression.
     The initial value `e` draws its free variables from the current scope, which is
     `ctx.toFVarCtx`, so it can refer to each variable that is in scope.
 
-    The typing rule asks every binder annotation of `e` to be a known type, so the generator keeps
-    `e` only when `binderAnnotsKnownIn kt` holds of it, and it emits `init x τ nondet` otherwise. -/
+    The typing rule asks every binder and operator annotation of `e` to be a known type, so the
+    generator keeps `e` only when `annotsKnownIn kt` holds of it, and it emits `init x τ nondet`
+    otherwise. -/
 def genInitDet [Gen G] (octx : OpCtx) (tvars : List TyIdentifier)
     (ctx : VarCtx) (tyDepth depth : Nat) (pctx : PolyOpCtx := []) (avoid : List String := [])
     (kt : Lambda.KnownTypes := Core.KnownTypes) : G GenCmdResult := do
@@ -183,7 +185,7 @@ def genInitDet [Gen G] (octx : OpCtx) (tvars : List TyIdentifier)
   let mty ← genLMonoTy tvars tyDepth
   let e ← genLExpr ctx.toFVarCtx octx pctx tvars [] depth mty
   let xty : Lambda.LTy := .forAll [] mty
-  pure ⟨if binderAnnotsKnownIn kt e then .init ⟨name, ()⟩ xty (.det e) default
+  pure ⟨if annotsKnownIn kt e then .init ⟨name, ()⟩ xty (.det e) default
       else .init ⟨name, ()⟩ xty .nondet default,
     ctx.insert ⟨name, ()⟩ mty⟩
 
@@ -199,7 +201,7 @@ def genInitNondet [Gen G] (tvars : List TyIdentifier)
     such a variable is not in the list of immutable names `immutableVars`. The generator draws the
     target from `ctx.writable immutableVars`, so a `set` never assigns to an immutable name. The
     output context is the whole of `ctx`. The generator keeps `e` only when
-    `binderAnnotsKnownIn kt` holds of it, as in `genInitDet`, and it emits `set x nondet`
+    `annotsKnownIn kt` holds of it, as in `genInitDet`, and it emits `set x nondet`
     otherwise. -/
 def genSetDet [Gen G] (octx : OpCtx) (tvars : List TyIdentifier)
     (immutableVars : List (Identifier Unit)) (ctx : VarCtx) (depth : Nat)
@@ -207,7 +209,7 @@ def genSetDet [Gen G] (octx : OpCtx) (tvars : List TyIdentifier)
     (kt : Lambda.KnownTypes := Core.KnownTypes) : G GenCmdResult := do
   let (name, mty) ← elements (ctx.writable immutableVars) (by apply List.ne_nil_of_length_pos; assumption)
   let e ← genLExpr ctx.toFVarCtx octx pctx tvars [] depth mty
-  pure ⟨if binderAnnotsKnownIn kt e then .set name (.det e) default else .set name .nondet default,
+  pure ⟨if annotsKnownIn kt e then .set name (.det e) default else .set name .nondet default,
     ctx⟩
 
 /-- Makes `set x nondet`, where `x` is a *mutable* variable that the context holds. -/
@@ -224,7 +226,7 @@ def genSetNondet [Gen G] (immutableVars : List (Identifier Unit)) (ctx : VarCtx)
     `assert` with no label, such as `assert_0`, which `translateLabeledCheck` builds. It also holds
     `""`, and the printer writes an empty label as the degenerate form `[||]`.
 
-    The generator keeps `e` only when `binderAnnotsKnownIn kt` holds of it, as in `genInitDet`,
+    The generator keeps `e` only when `annotsKnownIn kt` holds of it, as in `genInitDet`,
     and it asserts `true` otherwise (`knownOrTrue`). -/
 def genAssertCmd [Gen G] (octx : OpCtx) (tvars : List TyIdentifier)
     (ctx : VarCtx) (depth : Nat) (pctx : PolyOpCtx := [])
@@ -266,7 +268,7 @@ def genCoverCmd [Gen G] (octx : OpCtx) (tvars : List TyIdentifier)
     - `cover l e`, which is a check for coverage with a Boolean expression.
 
     No declared variable has a name in `avoid`; a caller lists there the functions in scope. An
-    expression is kept only when its binder annotations are known instances of `kt`.
+    expression is kept only when its binder and operator annotations are known instances of `kt`.
 
     The generator uses `frequency`, so the distribution over the kinds of command is more uniform.
     When the context is not empty, a `set` command gets a higher weight, because the structure of a

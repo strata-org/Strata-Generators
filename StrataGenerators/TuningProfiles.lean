@@ -66,23 +66,21 @@ are the names a profile is written in. An `example` in this module pins each blo
 reorders a branch in the generator, the build breaks rather than the profile silently moving to the
 wrong branch. -/
 
-/-! Flat indices of `genStmt`'s two sites. The `size = 0` leaf list holds 0 to 4, and the
-`size + 1` list holds 5 to 13. The matching call (`callMatch`) is the last branch of each list. -/
+/-! Flat indices of `genStmt`'s two sites. The `size = 0` leaf list holds 0 to 3, and the
+`size + 1` list holds 4 to 11. The matching call (`callMatch`) is the last branch of each list. -/
 namespace StmtIdx
 def cmd0       : Nat := 0
 def exit0      : Nat := 1
-def typeDecl0  : Nat := 2
-def call0      : Nat := 3
-def callMatch0 : Nat := 4
-def cmd        : Nat := 5
-def exit       : Nat := 6
-def typeDecl   : Nat := 7
-def call       : Nat := 8
-def block      : Nat := 9
-def iteDet     : Nat := 10
-def iteNondet  : Nat := 11
-def loop       : Nat := 12
-def callMatch  : Nat := 13
+def call0      : Nat := 2
+def callMatch0 : Nat := 3
+def cmd        : Nat := 4
+def exit       : Nat := 5
+def call       : Nat := 6
+def block      : Nat := 7
+def iteDet     : Nat := 8
+def iteNondet  : Nat := 9
+def loop       : Nat := 10
+def callMatch  : Nat := 11
 end StmtIdx
 
 /-! Flat indices of `genCmd`'s two sites. The writable-context list holds 0 to 6, and it is the only
@@ -176,9 +174,9 @@ end ExprIdx
 
 /-! ### Statements -/
 
-/-- The shipping statement distribution. At `size + 1` the leaves stand at 7 to 1 to 1 to 3 to 3
-(`cmd`, `exit`, `typeDecl`, `call`, matching `call`), and `block`, `ite`, `ite-nondet` and `loop`
-stand at 1 each. The `size = 0` leaves stand at 4 to 1 to 1 to 3 to 3. -/
+/-- The shipping statement distribution. At `size + 1` the leaves stand at 7 to 1 to 3 to 3
+(`cmd`, `exit`, `call`, matching `call`), and `block`, `ite`, `ite-nondet` and `loop` stand at 1
+each. The `size = 0` leaves stand at 4 to 1 to 3 to 3. -/
 def stmtDefault : Tuning := genStmt._mutual.defaults
 
 /-- **The body-length cap for a statement profile.** The largest cap, at most
@@ -193,12 +191,12 @@ and its expected nesting stays bounded in `size`. At the shipping weights it is
 `defaultMaxStmtSeqLen`. -/
 def maxStmtSeqLenFor (θ : Tuning) : Nat :=
   let w := fun i => θ.weight i 0
-  let total := w StmtIdx.cmd + w StmtIdx.exit + w StmtIdx.typeDecl + w StmtIdx.call +
+  let total := w StmtIdx.cmd + w StmtIdx.exit + w StmtIdx.call +
     w StmtIdx.block + w StmtIdx.iteDet + w StmtIdx.iteNondet + w StmtIdx.loop + w StmtIdx.callMatch
   let bodies := w StmtIdx.block + 2 * w StmtIdx.iteDet + 2 * w StmtIdx.iteNondet + w StmtIdx.loop
   min defaultMaxStmtSeqLen ((2 * total - 1) / bodies)
 
-/-- **Loop-heavy** (`stmt: LoopElim …`). `loop` (24) outweighs the sum of the rest (23), so a loop
+/-- **Loop-heavy** (`stmt: LoopElim …`). `loop` (24) outweighs the sum of the rest (22), so a loop
 is the modal statement at every nesting level. A loop inside a loop then becomes common rather than
 incidental, and that is where a loop-elimination pass is most likely to be wrong.
 
@@ -409,24 +407,24 @@ def genStmtT [_root_.Gen G] (θ : Tuning) (octx : OpCtx) (tvars : List TyIdentif
     (immutableVars : List (Identifier Unit)) (procs : ProcSigCtx) (labels : List String)
     (C : LContext CoreLParams) (ctx : VarCtx) (pctx : PolyOpCtx := []) (size : Nat)
     (maxStmtSeqLen : Nat := maxStmtSeqLenFor θ) : G GenStmtResult :=
-  genStmt._mutual.tuned θ octx tvars immutableVars procs pctx maxStmtSeqLen
-    (PSum.inl ⟨labels, C, ctx, size⟩)
+  genStmt._mutual.tuned θ octx tvars immutableVars procs C pctx maxStmtSeqLen
+    (PSum.inl ⟨labels, ctx, size⟩)
 
 /-- `genStmtChain` with every branch weight read from `θ`. -/
 def genStmtChainT [_root_.Gen G] (θ : Tuning) (octx : OpCtx) (tvars : List TyIdentifier)
     (immutableVars : List (Identifier Unit)) (procs : ProcSigCtx) (labels : List String)
     (C : LContext CoreLParams) (ctx : VarCtx) (pctx : PolyOpCtx := []) (size len : Nat)
     (maxStmtSeqLen : Nat := maxStmtSeqLenFor θ) :
-    G (List Statement × LContext CoreLParams × VarCtx) :=
-  genStmt._mutual.tuned θ octx tvars immutableVars procs pctx maxStmtSeqLen
-    (PSum.inr ⟨labels, C, ctx, size, len⟩)
+    G (List Statement × VarCtx) :=
+  genStmt._mutual.tuned θ octx tvars immutableVars procs C pctx maxStmtSeqLen
+    (PSum.inr ⟨labels, ctx, size, len⟩)
 
 /-- `genProgramStmts` with every branch weight read from `θ`. This is the entry point that the
 statement family's harness draws from. -/
 def genProgramStmtsT [_root_.Gen G] (θ : Tuning) (octx : OpCtx) (tvars : List TyIdentifier)
     (size len : Nat) (pctx : PolyOpCtx := [])
     (maxStmtSeqLen : Nat := maxStmtSeqLenFor θ) :
-    G (List Statement × LContext CoreLParams × VarCtx) :=
+    G (List Statement × VarCtx) :=
   genStmtChainT θ octx tvars [] [] [] (LContext.default) [] pctx size len maxStmtSeqLen
 
 /-- `genCmds` with every branch weight read from `θ`: the fold `genCmdsWith` over the tuned
@@ -575,8 +573,8 @@ offset changes and one of these examples fails. Without them, every profile woul
 the wrong branch. -/
 
 example : genStmt._mutual.sites.size = 2 := rfl
-example : (genStmt._mutual.sites[0]!.offset, genStmt._mutual.sites[0]!.arity) = (0, 5) := rfl
-example : (genStmt._mutual.sites[1]!.offset, genStmt._mutual.sites[1]!.arity) = (5, 9) := rfl
+example : (genStmt._mutual.sites[0]!.offset, genStmt._mutual.sites[0]!.arity) = (0, 4) := rfl
+example : (genStmt._mutual.sites[1]!.offset, genStmt._mutual.sites[1]!.arity) = (4, 8) := rfl
 example : genStmt._mutual.defaults = genStmt.defaults := rfl
 example : (genCmd.sites[0]!.offset, genCmd.sites[0]!.arity) = (0, 7) := rfl
 example : (genCmd.sites[1]!.offset, genCmd.sites[1]!.arity) = (7, 5) := rfl

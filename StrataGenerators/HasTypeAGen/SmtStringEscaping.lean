@@ -1,6 +1,6 @@
 import StrataGenerators.PrimitiveGens
-import Strata.DL.SMT.DDMTransform.Translate
-import Strata.DL.SMT.Term
+import Strata.Languages.SMT.DDMTransform.Translate
+import Strata.Languages.SMT.Term
 import Strata.Languages.Core.SMTEncoder
 
 open Strata.SMT StrataGenerators.PrimitiveGens

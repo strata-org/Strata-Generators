@@ -245,7 +245,7 @@ def stmtAssertLabels (s : Statement) : List String :=
   | .block _ b _ => stmtsAssertLabels b
   | .ite _ t e _ => stmtsAssertLabels t ++ stmtsAssertLabels e
   | .loop _ _ _ b _ => stmtsAssertLabels b
-  | .exit _ _ | .typeDecl _ _ => []
+  | .exit _ _ => []
 
 /-- Each `assert` label of a statement list, at any depth. -/
 def stmtsAssertLabels (ss : List Statement) : List String :=
@@ -263,7 +263,7 @@ def stmtAssumeLabels (s : Statement) : List String :=
   | .block _ b _ => stmtsAssumeLabels b
   | .ite _ t e _ => stmtsAssumeLabels t ++ stmtsAssumeLabels e
   | .loop _ _ _ b _ => stmtsAssumeLabels b
-  | .exit _ _ | .typeDecl _ _ => []
+  | .exit _ _ => []
 
 /-- Each `assume` label of a statement list, at any depth. -/
 def stmtsAssumeLabels (ss : List Statement) : List String :=
@@ -282,7 +282,7 @@ def stmtLoopShapes (s : Statement) :
   | .loop g m inv b _ => (g, m, inv) :: stmtsLoopShapes b
   | .block _ b _ => stmtsLoopShapes b
   | .ite _ t e _ => stmtsLoopShapes t ++ stmtsLoopShapes e
-  | .cmd _ | .exit _ _ | .typeDecl _ _ => []
+  | .cmd _ | .exit _ _ => []
 
 /-- Each `loop` of a statement list, at any depth. -/
 def stmtsLoopShapes (ss : List Statement) :
@@ -322,7 +322,7 @@ def stmtBlockLabels (s : Statement) : List String :=
   | .block l b _ => l :: stmtsBlockLabels b
   | .ite _ t e _ => stmtsBlockLabels t ++ stmtsBlockLabels e
   | .loop _ _ _ b _ => stmtsBlockLabels b
-  | .cmd _ | .exit _ _ | .typeDecl _ _ => []
+  | .cmd _ | .exit _ _ => []
 
 /-- Only the `.block` labels of a statement list, at any depth. -/
 def stmtsBlockLabels (ss : List Statement) : List String :=
@@ -551,17 +551,14 @@ def cfgFinishCount (c : Core.DetCFG) : Nat :=
 def cfgCmdCount (c : Core.DetCFG) : Nat := (c.blocks.map fun (_, b) => b.cmds.length).sum
 
 mutual
-/-- The count of the commands of a statement that the pass can reach.
-
-    A `typeDecl` counts as nothing, for a reason the pass states: `stmtsToBlocks`
-    drops it ("Not yet supported, so just continue with `rest`"). -/
+/-- The count of the commands of a statement that the pass can reach. -/
 def stmtCmdCount (s : Statement) : Nat :=
   match s with
   | .cmd _ => 1
   | .block _ b _ => stmtsCmdCount b
   | .ite _ t e _ => stmtsCmdCount t + stmtsCmdCount e
   | .loop _ _ _ b _ => stmtsCmdCount b
-  | .exit _ _ | .typeDecl _ _ => 0
+  | .exit _ _ => 0
 
 /-- The count of the commands of a statement list that the pass can reach.
 
@@ -640,9 +637,8 @@ def checkS2uAllReachable (p : Program) : Bool :=
     count means the pass dropped a command of the source program.
 
     The source count excludes exactly what the pass openly does not carry, so the
-    claim never blames it for a documented omission: a `typeDecl`
-    statement counts as zero, and a statement after an `.exit` in the same list
-    counts as zero, because an `.exit` is unconditional and the pass skips the
+    claim never blames it for a documented omission: a statement after an `.exit` in the same
+    list counts as zero, because an `.exit` is unconditional and the pass skips the
     remainder. Anything else the pass drops is a real loss and the property reports
     it. -/
 def checkS2uCmdCountGrows (p : Program) : Bool :=
@@ -868,16 +864,14 @@ discarded**, not rejected. A loop with `decreases D` and no invariant translates
 happily, and Kleene has no measure, so the obligation to show that the loop
 terminates vanishes.
 
-The repository's existing property `stmt: DetToKleene defined iff supported` is
-stated over `hasKleeneUnsupported`, which counts `exit`, `typeDecl` and
-a procedure `call`. That last case is vacuous at the statement level and is *not*
-vacuous here: a generated program emits calls, and `kleeneStmts` returns `none` on
-one, so without it a draw whose body holds a call is scored as a failure of the
-claim below when the call is the only reason the transform was undefined. The property below is the whole-program image of the question the
-issue asks: **should a measure make the transform undefined too?** It is stated as
-the claim that the transform *is* defined on a measure-carrying loop, which is
-what the code does today, and its docstring records why that is the interesting
-signal.
+The repository's existing property `stmt: DetToKleene defined iff supported` is stated over
+`hasKleeneUnsupported`, which counts `exit` and a procedure `call`. That last case is vacuous at the
+statement level and is *not* vacuous here: a generated program emits calls, and `kleeneStmts`
+returns `none` on one, so without it a draw whose body holds a call is scored as a failure of the
+claim below when the call is the only reason the transform was undefined. The property below is the
+whole-program image of the question the issue asks: **should a measure make the transform undefined
+too?** It is stated as the claim that the transform *is* defined on a measure-carrying loop, which
+is what the code does today, and its docstring records why that is the interesting signal.
 
 Which of the pass and the predicate is wrong is the open question: it depends on
 whether the deterministic semantics signals `hasFailure` on a measure violation
@@ -895,8 +889,8 @@ def hasMeasureOnlyLoop (ss : List Statement) : Bool :=
     statement it returns records nothing about the measure. So an obligation the
     source program carried is gone, with no rejection and no diagnostic.
 
-    The property states the current behaviour: on such a body, and with no
-    construct the transform openly rejects (`exit`, `typeDecl`), the
+    The property states the current behavior: on such a body, and with no
+    construct the transform openly rejects (`exit`), the
     transform returns `some`. It is a characterization rather than a bug oracle: it
     pins the fact that a measure does not make the transform undefined, so a future
     change that starts rejecting a measure-carrying loop (which is one of the two
@@ -1562,7 +1556,7 @@ def stmtHasNondetGuard (s : Stmt Expression (Cmd Expression)) : Bool :=
   | .ite g t e _ => guardIsNondet g || stmtsHaveNondetGuard t || stmtsHaveNondetGuard e
   | .loop g _ _ b _ => guardIsNondet g || stmtsHaveNondetGuard b
   | .block _ b _ => stmtsHaveNondetGuard b
-  | .cmd _ | .exit _ _ | .typeDecl _ _ => false
+  | .cmd _ | .exit _ _ => false
 
 /-- Whether a statement list holds a nondeterministic guard, at any depth. -/
 def stmtsHaveNondetGuard (ss : List (Stmt Expression (Cmd Expression))) : Bool :=
@@ -1582,7 +1576,7 @@ def cmdStmtInitNames (s : Stmt Expression (Cmd Expression)) : List String :=
   | .block _ b _ => cmdStmtsInitNames b
   | .ite _ t e _ => cmdStmtsInitNames t ++ cmdStmtsInitNames e
   | .loop _ _ _ b _ => cmdStmtsInitNames b
-  | .exit _ _ | .typeDecl _ _ => []
+  | .exit _ _ => []
 
 /-- Each `init` name of a `Cmd`-shaped statement list, at any depth. -/
 def cmdStmtsInitNames (ss : List (Stmt Expression (Cmd Expression))) : List String :=
@@ -1760,7 +1754,6 @@ def bareLoopsStmt (s : Statement) : Statement :=
   | .ite g t e md => .ite g (bareLoopsStmts t) (bareLoopsStmts e) md
   | .cmd c => .cmd c
   | .exit l md => .exit l md
-  | .typeDecl t md => .typeDecl t md
 /-- List analogue of `bareLoopsStmt`. -/
 def bareLoopsStmts (ss : List Statement) : List Statement :=
   match ss with

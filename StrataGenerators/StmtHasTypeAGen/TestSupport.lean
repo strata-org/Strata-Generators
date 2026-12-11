@@ -29,7 +29,7 @@ This module holds everything both harnesses need so the harness files only add
 thin glue:
 
 - **The total functions that measure a statement list**, which are `countLoops`, `countExit`,
-  `countTypeDecl`, `sizeStmts` and `stmtKind`. A `#guard` below checks each of them.
+  `sizeStmts` and `stmtKind`. A `#guard` below checks each of them.
 - **The wrapper `genProgramStmtsIO` around the generator**, together with the contexts.
 - **Six check predicates that give a `Bool`**, one for each property under test, and each of them applies to a
   generated statement list.
@@ -96,10 +96,6 @@ def countLoopsStmts (ss : List Statement) : Nat :=
 def countExitStmts (ss : List Statement) : Nat :=
   countStmtsByList (fun | .exit _ _ => true | _ => false) ss
 
-/-- Number of `typeDecl` nodes anywhere in a statement list. -/
-def countTypeDeclStmts (ss : List Statement) : Nat :=
-  countStmtsByList (fun | .typeDecl _ _ => true | _ => false) ss
-
 /-- AST size of a statement list (delegates to `Block.sizeOf`). -/
 def sizeStmts (ss : List Statement) : Nat := Block.sizeOf ss
 
@@ -111,11 +107,11 @@ def stmtKind : Statement → String
   | .ite .nondet _ _ _ => "ite_nondet"
   | .loop _ _ _ _ _ => "loop"
   | .exit _ _ => "exit"
-  | .typeDecl _ _ => "typeDecl"
 
-/-- Whether a statement list holds an `exit`, a `typeDecl` or a procedure `call`. Those are
-    exactly the constructors that make `kleeneStmts` give `none`, apart from a loop that carries an invariant,
-    which `hasInvLoopStmts` finds. The property about the definedness of the transform uses this function.
+/-- Whether a statement list holds an `exit` or a procedure `call`. Those are exactly the
+    constructors that make `kleeneStmts` give `none`, apart from a loop that carries an invariant,
+    which `hasInvLoopStmts` finds. The property about the definedness of the transform uses this
+    function.
 
     The `call` case is unreachable from the *statement* generator, which is why
     `toCmdStmt`'s note calls it vacuous. It is **not** vacuous for a whole generated
@@ -125,12 +121,12 @@ def stmtKind : Statement → String
     the construct under test. -/
 def hasKleeneUnsupported (ss : List Statement) : Bool :=
   countStmtsByList
-    (fun | .exit _ _ | .typeDecl _ _ | .cmd (.call _ _ _ _) => true
+    (fun | .exit _ _ | .cmd (.call _ _ _ _) => true
          | _ => false) ss != 0
 
 /-- Whether a statement list contains any `loop` node carrying a non-empty
     invariant list. `StmtToKleeneStmt` returns `none` for such loops (Kleene has
-    no invariant. That is one more cause of a rejection, beyond an `exit` and a `typeDecl`, and
+    no invariant. That is one more cause of a rejection, beyond an `exit` and a `call`, and
     the property about definedness accounts for it. -/
 def hasInvLoopStmts (ss : List Statement) : Bool :=
   countStmtsByList (fun | .loop _ _ inv _ _ => !inv.isEmpty | _ => false) ss != 0
@@ -161,10 +157,6 @@ private def iteTwoLoops : Statement :=
     [.loop .nondet none [] [.exit "b" .empty] .empty]
     .empty
 
-/-- A `typeDecl` leaf statement. -/
-private def typeDeclStmt : Statement :=
-  .typeDecl { name := "T", params := [] } .empty
-
 /-- A loop carrying one invariant (so `StmtToKleeneStmt` rejects it). -/
 private def invLoop : Statement :=
   .loop .nondet none [("i", .const genLoc (.boolConst true))] [] .empty
@@ -174,7 +166,6 @@ private def invLoop : Statement :=
 #guard countLoopsStmts [iteTwoLoops] == 2
 #guard countExitStmts [iteTwoLoops] == 1
 #guard countExitStmts [loopInBlock] == 0
-#guard countTypeDeclStmts [typeDeclStmt] == 1
 #guard countLoopsStmts [leafStmt, loopInBlock, iteTwoLoops] == 3
 #guard hasKleeneUnsupported [iteTwoLoops] == true
 #guard hasKleeneUnsupported [loopInBlock] == false
@@ -263,7 +254,6 @@ def toCmdStmt : Statement → Option (Stmt Expression (Cmd Expression))
       pure (.ite cond t e md)
   | .loop guard measure inv body md => (fun b => .loop guard measure inv b md) <$> toCmdStmts body
   | .exit label md => some (.exit label md)
-  | .typeDecl tc md => some (.typeDecl tc md)
 /-- List analogue of `toCmdStmt`. -/
 def toCmdStmts : List Statement → Option (List (Stmt Expression (Cmd Expression)))
   | [] => some []
@@ -289,7 +279,6 @@ def ofCmdStmt : Stmt Expression (Cmd Expression) → Statement
   | .ite cond thenb elseb md => .ite cond (ofCmdStmts thenb) (ofCmdStmts elseb) md
   | .loop guard measure inv body md => .loop guard measure inv (ofCmdStmts body) md
   | .exit label md => .exit label md
-  | .typeDecl tc md => .typeDecl tc md
 /-- List analogue of `ofCmdStmt`. -/
 def ofCmdStmts : List (Stmt Expression (Cmd Expression)) → List Statement
   | [] => []
@@ -302,10 +291,10 @@ end
 #guard (toCmdStmts [Statement.assert "a" (.const genLoc (.boolConst true)) .empty]).map
   ofCmdStmts == some [Statement.assert "a" (.const genLoc (.boolConst true)) .empty]
 
-/-- The transform from a deterministic statement list to a Kleene statement. The result is `none` if and only
-    if the list holds a construct that has no counterpart in the Kleene form. Such a construct is an `exit`, a
-    `typeDecl`, a loop that carries an invariant, or a procedure call. Generated input holds no
-    procedure call. -/
+/-- The transform from a deterministic statement list to a Kleene statement. The result is `none` if
+    and only if the list holds a construct that has no counterpart in the Kleene form. Such a
+    construct is an `exit`, a loop that carries an invariant, or a procedure call. Generated input
+    holds no procedure call. -/
 def kleeneStmts (ss : List Statement) : Option (KleeneStmt Expression (Cmd Expression)) := do
   let ss' ← toCmdStmts ss
   BlockToKleeneStmt (P := Expression) ss'
@@ -316,15 +305,13 @@ def kleeneStmts (ss : List Statement) : Option (KleeneStmt Expression (Cmd Expre
 inductive BoundName where
   | var (name : String)
   | label (name : String)
-  | localType (tc : TypeConstructor)
 
-/-- The written names of a bound name; a local type contributes its parameters too. -/
+/-- The written name of a bound name. -/
 def BoundName.names : BoundName → List String
   | .var n | .label n => [n]
-  | .localType tc => tc.name :: tc.params
 
 mutual
-/-- The names a statement binds at any depth: local variables, labels and local types. -/
+/-- The names a statement binds at any depth: local variables and labels. -/
 def stmtBoundNames : Statement → List BoundName
   | .cmd (.cmd (.init x _ _ _)) => [.var x.name]
   | .cmd (.cmd (.assert l _ _)) | .cmd (.cmd (.assume l _ _)) | .cmd (.cmd (.cover l _ _)) =>
@@ -334,7 +321,6 @@ def stmtBoundNames : Statement → List BoundName
   | .ite _ t e _ => stmtsBoundNames t ++ stmtsBoundNames e
   | .loop _ _ invs b _ => invs.map (fun inv => .label inv.1) ++ stmtsBoundNames b
   | .exit _ _ => []
-  | .typeDecl tc _ => [.localType tc]
 
 /-- The names a statement list binds at any depth. -/
 def stmtsBoundNames : List Statement → List BoundName
@@ -386,15 +372,6 @@ def hasDeclKindClash (P : Program) : Bool :=
   P.decls.any fun d => P.decls.any fun e =>
     Core.TypeSpec.declNameKind d != Core.TypeSpec.declNameKind e && d.names.any e.names.contains
 
-/-- Whether a local type of `P` is named like a declaration of `P` that is not a type. -/
-def hasLocalTypeClash (P : Program) : Bool :=
-  let others := (P.decls.filter (Core.TypeSpec.declNameKind · != .type)).flatMap
-    fun d => d.names.map (·.name)
-  P.decls.any fun
-    | .proc p _ =>
-      (procBoundNames p).any fun | .localType tc => others.contains tc.name | _ => false
-    | _ => false
-
 /-- Whether a type that a function writes, in its signature or in an annotation, names a reserved
     type constructor. -/
 def funcWritesReservedType (f : Function) : Bool :=
@@ -440,7 +417,6 @@ def expectedRejectionCauses (P : Program) : List String :=
       || declWritesReservedType d) then
     ["reserved-name"] else [])
     ++ (if hasDeclKindClash P then ["decl-kind-clash"] else [])
-    ++ (if hasLocalTypeClash P then ["local-type-clash"] else [])
     ++ (if hasUndeterminedCallTyArg P then ["undetermined-call-tyarg"] else [])
 
 /-- Whether a checker rejection of `P` is expected: `P` has a reserved name, a clash between names
@@ -517,8 +493,8 @@ def cseBeforeDeclWitness : List Statement :=
 -- Fails once the elimination keeps a hoisted subexpression after the declarations that it uses.
 #guard checkTypeChecks cseBeforeDeclWitness && !checkAnfPreservesTyping cseBeforeDeclWitness
 
-/-- **Kleene definedness**: `StmtToKleeneStmt` is defined *exactly* when the block has no
-    an `exit` or a `typeDecl`. There is one further condition: the transform *also* rejects a loop
+/-- **Kleene definedness**: `StmtToKleeneStmt` is defined *exactly* when the block has no `exit`
+    and no procedure call. There is one further condition: the transform *also* rejects a loop
     that carries an invariant, through its guard on the list of the invariants. Therefore the plain
     biconditional holds only when the list holds no such loop. This predicate accepts a sample when the
     biconditional holds, or when the list holds a loop with an invariant, which is the one further cause of a
@@ -532,7 +508,7 @@ def checkKleeneDefinedIff (ss : List Statement) : Bool :=
     -- so the only sound claim is that the transform is *not* defined.
     !defined
   else
-    -- The doc-comment contract: defined ⟺ ¬(exit/typeDecl present).
+    -- The doc-comment contract: defined ⟺ no `exit` and no procedure call.
     defined == !unsupported
 
 /-- **The identity of `mapExprs`.** The statement `Statements.mapExprs id = id` says that a map of the identity
@@ -634,7 +610,6 @@ partial def shrinkStmt : Statement → List Statement
     ++ (.loop · measure inv body md) <$> shrinkGuard guard
     ++ (.loop guard measure inv · md) <$> shrinkStmtsList body
   | .exit _ _ => []
-  | .typeDecl _ _ => []
 
 /-- Structurally smaller statement lists. Three families of reduction: drop one
     statement (`dropEach`); replace one statement by a smaller one (`shrinkStmt`);
@@ -667,11 +642,11 @@ def shrinkStmts (ss : List Statement) : List (List Statement) :=
 /-- Generate a well-typed statement list in `IO` via `genProgramStmts`, from an
     empty ambient context and empty variable scope. `size` bounds each
     statement's nesting/expression size; `len` bounds the top-level sequence
-    length. The function gives the statement list only, and it discards each output context that the generator
-    threads, because each property needs the statements only. -/
+    length. The function gives the statement list only, and it discards the output scope that the
+    generator threads, because each property needs the statements only. -/
 def genProgramStmtsIO (size len : Nat) (octx : OpCtx := coreMonoOps)
     (tvars : List TyIdentifier := []) : IO (List Statement) := do
-  let (ss, _, _) ← genProgramStmts (G := IO) octx tvars size len
+  let (ss, _) ← genProgramStmts (G := IO) octx tvars size len
   pure ss
 
 end StrataGenerators.Stmt.TestSupport

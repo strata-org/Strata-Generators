@@ -16,7 +16,7 @@ def monoProperties : List TestDecl :=
         -- a second run.
         ("mono: no top-level function keeps its type parameters",
             fun gp => checkMonoAllFuncsMonomorphic gp.prog),
-        ("mono: no factory entry keeps its type parameters",
+        ("mono: no factory entry added for the program keeps its type parameters",
             fun gp => checkMonoFactoryMonomorphic gp.prog),
         ("mono: output of monomorphization typechecks",
             fun gp => checkMonoOutputTypechecks gp.prog),
