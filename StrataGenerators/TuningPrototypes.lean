@@ -121,12 +121,12 @@ needed, and the difference between them is the whole story of how tuning compose
     the `PSum`, because the shared auxiliary's result type is a `PSum.casesOn` and the two members
     return different types. -/
 @[reducible] private def SuppEq :
-    ∀ x : (_ : List String) ×' (_ : LContext CoreLParams) ×' (_ : VarCtx) ×' Nat ⊕'
-           (_ : List String) ×' (_ : LContext CoreLParams) ×' (_ : VarCtx) ×' (_ : Nat) ×' Nat,
+    ∀ x : (_ : List String) ×' (_ : VarCtx) ×' Nat ⊕'
+           (_ : List String) ×' (_ : VarCtx) ×' (_ : Nat) ×' Nat,
       (PSum.casesOn x (fun _ => SPMF GenStmtResult)
-        (fun _ => SPMF (List Statement × LContext CoreLParams × VarCtx))) →
+        (fun _ => SPMF (List Statement × VarCtx))) →
       (PSum.casesOn x (fun _ => SPMF GenStmtResult)
-        (fun _ => SPMF (List Statement × LContext CoreLParams × VarCtx))) → Prop
+        (fun _ => SPMF (List Statement × VarCtx))) → Prop
   | .inl _ => fun a b => SPMF.support a = SPMF.support b
   | .inr _ => fun a b => SPMF.support a = SPMF.support b
 
@@ -142,10 +142,11 @@ needed, and the difference between them is the whole story of how tuning compose
     `size = 0` list and the `size + 1` list; the `PSum.inr` member, `genStmtChain`, has no site of its
     own. -/
 theorem genStmt_mutual_tuned_support_eq (θ : Tuning) (octx : OpCtx) (tvars : List TyIdentifier)
-    (immutableVars : List (Identifier Unit)) (procs : ProcSigCtx) (pctx : PolyOpCtx) (maxStmtSeqLen : Nat) :
+    (immutableVars : List (Identifier Unit)) (procs : ProcSigCtx) (C : LContext CoreLParams)
+    (pctx : PolyOpCtx) (maxStmtSeqLen : Nat) :
     ∀ x, SuppEq x
-      (genStmt._mutual.tuned (G := SPMF) θ octx tvars immutableVars procs pctx maxStmtSeqLen x)
-      (genStmt._mutual (G := SPMF) octx tvars immutableVars procs pctx maxStmtSeqLen x) := by
+      (genStmt._mutual.tuned (G := SPMF) θ octx tvars immutableVars procs C pctx maxStmtSeqLen x)
+      (genStmt._mutual (G := SPMF) octx tvars immutableVars procs C pctx maxStmtSeqLen x) := by
   delta StrataGenerators.Stmt.genStmt._mutual StrataGenerators.Stmt.genStmt._mutual.tuned
   apply StrataGenerators.wellFounded_fix_rel
   intro x g g' hgg'
@@ -158,14 +159,14 @@ theorem genStmt_mutual_tuned_support_eq (θ : Tuning) (octx : OpCtx) (tvars : Li
     fun y hy => hgg' (.inr y) hy
   cases x with
   | inl a =>
-    obtain ⟨labels, C, ctx, n⟩ := a
+    obtain ⟨labels, ctx, n⟩ := a
     show SPMF.support _ = SPMF.support _
     dsimp only
     cases n with
     | zero => support_congr [hInl, hInr]
     | succ size => support_congr [hInl, hInr]
   | inr a =>
-    obtain ⟨labels, C, ctx, size, len⟩ := a
+    obtain ⟨labels, ctx, size, len⟩ := a
     show SPMF.support _ = SPMF.support _
     dsimp only
     cases len with
@@ -185,8 +186,8 @@ theorem genStmt_tuned_support_eq (θ : Tuning) (octx : OpCtx) (tvars : List TyId
         (genStmtT (G := SPMF) θ octx tvars immutableVars procs labels C ctx pctx size maxStmtSeqLen)
       = SPMF.support
         (genStmt (G := SPMF) octx tvars immutableVars procs labels C ctx pctx size maxStmtSeqLen) :=
-  genStmt_mutual_tuned_support_eq θ octx tvars immutableVars procs pctx maxStmtSeqLen
-    (.inl ⟨labels, C, ctx, size⟩)
+  genStmt_mutual_tuned_support_eq θ octx tvars immutableVars procs C pctx maxStmtSeqLen
+    (.inl ⟨labels, ctx, size⟩)
 
 /-- At every `θ`, the tuned statement chain reaches what `genStmtChain` reaches. This is the generator
     the statement family's harness draws from. -/
@@ -200,8 +201,8 @@ theorem genStmtChain_tuned_support_eq (θ : Tuning) (octx : OpCtx)
       = SPMF.support
         (genStmtChain (G := SPMF) octx tvars immutableVars procs labels C ctx pctx size len
           maxStmtSeqLen) :=
-  genStmt_mutual_tuned_support_eq θ octx tvars immutableVars procs pctx maxStmtSeqLen
-    (.inr ⟨labels, C, ctx, size, len⟩)
+  genStmt_mutual_tuned_support_eq θ octx tvars immutableVars procs C pctx maxStmtSeqLen
+    (.inr ⟨labels, ctx, size, len⟩)
 
 /-- At every `θ`, the tuned statement-list generator reaches what `genProgramStmts` reaches. -/
 theorem genProgramStmtsT_tuned_support_eq (θ : Tuning) (octx : OpCtx)
@@ -214,7 +215,7 @@ theorem genProgramStmtsT_tuned_support_eq (θ : Tuning) (octx : OpCtx)
     bodies. -/
 theorem genProcedureWith_support_congr
     {f g : List TyIdentifier → List (Identifier Unit) → LContext CoreLParams → VarCtx →
-      SPMF (List Statement × LContext CoreLParams × VarCtx)}
+      SPMF (List Statement × VarCtx)}
     (h : ∀ tv imm C' ctx, SPMF.support (f tv imm C' ctx) = SPMF.support (g tv imm C' ctx))
     (octx : OpCtx) (C : LContext CoreLParams) (size : Nat) (pctx : PolyOpCtx) :
     SPMF.support (StrataGenerators.Procedure.genProcedureWith f octx C size pctx)
@@ -377,11 +378,50 @@ theorem support_genIndirPolyCore_congr (fctx : FVarCtx) (octx : OpCtx) (pctx : P
   obtain ⟨functionName, argTys⟩ := p
   exact SPMF.support_bind_congr (SPMF.support_mapM_congr hArg argTys) (fun _ => rfl)
 
+/-- The compound case at a string type has the same support for two branch choices and two
+    argument generators when the choices give equal supports on branches of equal supports, and
+    the argument generators have equal supports. -/
+private theorem support_genStrCarrierNode_congr (fctx : FVarCtx) (octx : OpCtx)
+    (pctx : PolyOpCtx) (tvars : List TyIdentifier) (bctx : BVarCtx) (n : Nat)
+    (c : Strata.Str.Carrier) {ch ch' : StrNodeChoice SPMF} {genArg genArg' : LMonoTy → SPMF LExpr'}
+    (hch : ∀ b₀ b₁ b₂ b₃ b₄ b₅ b₆ b₇ b₀' b₁' b₂' b₃' b₄' b₅' b₆' b₇' : Unit → SPMF LExpr',
+      (b₀ ()).support = (b₀' ()).support → (b₁ ()).support = (b₁' ()).support →
+      (b₂ ()).support = (b₂' ()).support → (b₃ ()).support = (b₃' ()).support →
+      (b₄ ()).support = (b₄' ()).support → (b₅ ()).support = (b₅' ()).support →
+      (b₆ ()).support = (b₆' ()).support → (b₇ ()).support = (b₇' ()).support →
+      (ch b₀ b₁ b₂ b₃ b₄ b₅ b₆ b₇).support = (ch' b₀' b₁' b₂' b₃' b₄' b₅' b₆' b₇').support)
+    (hArg : ∀ σ, (genArg σ).support = (genArg' σ).support) :
+    (genStrCarrierNode (G := SPMF) fctx octx pctx tvars bctx n c ch genArg).support
+      = (genStrCarrierNode (G := SPMF) fctx octx pctx tvars bctx n c ch' genArg').support := by
+  unfold genStrCarrierNode
+  refine hch _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ rfl ?app ?ite rfl rfl rfl ?indir ?indirPoly
+  case app =>
+    exact SPMF.support_bind_congr rfl (fun _ =>
+      SPMF.support_bind_congr (hArg _) (fun _ =>
+        SPMF.support_bind_congr (hArg _) (fun _ => rfl)))
+  case ite =>
+    exact SPMF.support_bind_congr (hArg _) (fun _ =>
+      SPMF.support_bind_congr (hArg _) (fun _ =>
+        SPMF.support_bind_congr (hArg _) (fun _ => rfl)))
+  case indir =>
+    exact SPMF.support_dite_congr
+      (fun _ => support_genIndir_congr _ _ hArg _) (fun _ => hArg _)
+  case indirPoly =>
+    exact support_genIndirPolyCore_congr _ _ _ _ _ hArg (hArg _) 3
+
+/-- A type that is the string type of no carrier is named after none of the four string types
+    other than `string`. -/
+private theorem not_carrier_tcons {τ : LMonoTy} (h : ¬∃ c, τ = LMonoTy.strOf c) :
+    (τ = LMonoTy.tcons "cpString" [] → False) ∧ (τ = LMonoTy.tcons "u16String" [] → False) ∧
+      (τ = LMonoTy.tcons "u8String" [] → False) ∧ (τ = LMonoTy.tcons "u32String" [] → False) :=
+  ⟨fun e => h ⟨.codePoints, e⟩, fun e => h ⟨.units, e⟩, fun e => h ⟨.bytes, e⟩,
+    fun e => h ⟨.units32, e⟩⟩
+
 /-! ### θ-invariance of `genLExprBase`, arm by arm
 
 `@[tunable]` emits `.tuned` with `addDecl`, and it derives `.tuned.eq_def` only for a
 `partial_fixpoint` body. `genLExprBase` recurses structurally, so `genLExprBase.tuned` has no equation
-lemmas at all: unfolded, it is `(genLExprBase.match_1 … n τ arms) bundle`, a 22-arm matcher
+lemmas at all: unfolded, it is `(genLExprBase.match_1 … n τ arms) bundle`, a 30-arm matcher
 *over-applied* to the `Nat.below` bundle that carries the recursive call. `dsimp only` will not reduce
 that, `split` picks a `dite` from inside an arm instead of the match, and `split at` fails outright with
 `Failed to find match-expression discriminants`.
@@ -393,11 +433,12 @@ Three moves get around it.
    reduce together.
 2. **One lemma per arm.** At a constructor pattern the tuned side whnfs to its `frequency`, so
    `apply SPMF.support_frequency_congr_branches` unifies straight through the matcher. That whnf is the
-   dominant cost of an arm, and a heartbeat budget is per declaration, so each of the 21 arms is its own
+   dominant cost of an arm, and a heartbeat budget is per declaration, so each arm is its own
    lemma with its own budget rather than all of them sharing one.
-3. **The catch-alls by the ten negative facts.** The catch-all cases of `genLExprBase.induct` supply
-   ten facts that `τ` is none of the other shapes. With those in context, `simp only` reduces the
-   matcher, the over-applied one included, to the catch-all arm.
+3. **The catch-alls by negative facts.** The catch-all cases of `genLExprBase.induct` supply facts
+   that `τ` is none of the other shapes. The catch-all lemmas take the ten about the shapes other
+   than the string carriers, and send a carrier to its own arm. With all of them in context,
+   `simp only` reduces the matcher, the over-applied one included, to the catch-all arm.
 
 Nothing here needs a `θ` to be well-behaved. `Tuning.weight` is `max a 1 + d * b`, so
 `Tuning.weight_pos` holds for every `θ`, index and depth, and a schedule entry of `(0, 0)` reads as
@@ -582,37 +623,6 @@ private theorem arm_ftvar_succ (θ : Tuning) (fctx : FVarCtx) (octx : OpCtx) (pc
         (fun _ => support_genIndir_congr _ _ (fun σ' => ih _ σ') _) (fun _ => ih _ _)
     case indirPoly =>
       exact support_genIndirPolyCore_congr _ _ _ _ _ (fun σ' => ih _ σ') (ih _ _) 3
-private theorem arm_string_succ (θ : Tuning) (fctx : FVarCtx) (octx : OpCtx) (pctx : PolyOpCtx)
-    (tvars : List TyIdentifier) (bctx : BVarCtx) (k : Nat)
-    (ih : TunedIH θ fctx octx pctx tvars k) :
-    (genLExprBase.tuned (G := SPMF) θ fctx octx pctx tvars bctx (k + 1) LMonoTy.string).support
-      = (genLExprBase (G := SPMF) fctx octx pctx tvars bctx (k + 1) LMonoTy.string).support := by
-  refine SPMF.support_frequency_congr_branches ?pos ?pos' ?rel ?sum ?sum'
-  case pos => intro _ hmem; fin_cases hmem <;> simp [Tuning.weight_pos]
-  case pos' => intro _ hmem; fin_cases hmem <;> simp
-  case sum => exact Tuning.sum_map_fst_pos _ _ _ _ _
-  case sum' => simp
-  case rel =>
-    refine List.Forall₂.cons ?const (List.Forall₂.cons ?app (List.Forall₂.cons ?ite (List.Forall₂.cons ?bvar (List.Forall₂.cons ?fvar (List.Forall₂.cons ?op (List.Forall₂.cons ?indir (List.Forall₂.cons ?indirPoly List.Forall₂.nil)))))))
-    -- The constant branch, and the three leaf branches that fall back to it, mention no recursive
-    -- call.
-    case const => rfl
-    case bvar => rfl
-    case fvar => rfl
-    case op => rfl
-    case app =>
-      exact SPMF.support_bind_congr rfl (fun _ =>
-        SPMF.support_bind_congr (ih _ _) (fun _ =>
-          SPMF.support_bind_congr (ih _ _) (fun _ => rfl)))
-    case ite =>
-      exact SPMF.support_bind_congr (ih _ _) (fun _ =>
-        SPMF.support_bind_congr (ih _ _) (fun _ =>
-          SPMF.support_bind_congr (ih _ _) (fun _ => rfl)))
-    case indir =>
-      exact SPMF.support_dite_congr
-        (fun _ => support_genIndir_congr _ _ (fun σ' => ih _ σ') _) (fun _ => ih _ _)
-    case indirPoly =>
-      exact support_genIndirPolyCore_congr _ _ _ _ _ (fun σ' => ih _ σ') (ih _ _) 3
 private theorem arm_real_succ (θ : Tuning) (fctx : FVarCtx) (octx : OpCtx) (pctx : PolyOpCtx)
     (tvars : List TyIdentifier) (bctx : BVarCtx) (k : Nat)
     (ih : TunedIH θ fctx octx pctx tvars k) :
@@ -766,9 +776,38 @@ private theorem arm_seq_succ (θ : Tuning) (fctx : FVarCtx) (octx : OpCtx) (pctx
     case indirPoly =>
       exact support_genIndirPolyCore_congr _ _ _ _ _ (fun σ' => ih _ σ') (ih _ _) 3
 
+/-- Above depth 0, at the string type of every carrier, the tuned generator has the support of the
+    shipping one. The five string types share one compound case; at `string` its weights come from
+    `θ`, and at the others they are fixed. -/
+private theorem arm_strOf_succ (θ : Tuning) (fctx : FVarCtx) (octx : OpCtx) (pctx : PolyOpCtx)
+    (tvars : List TyIdentifier) (bctx : BVarCtx) (k : Nat) (c : Strata.Str.Carrier)
+    (ih : TunedIH θ fctx octx pctx tvars k) :
+    (genLExprBase.tuned (G := SPMF) θ fctx octx pctx tvars bctx (k + 1) (LMonoTy.strOf c)).support
+      = (genLExprBase (G := SPMF) fctx octx pctx tvars bctx (k + 1) (LMonoTy.strOf c)).support := by
+  -- The tuned weights of `string` are reads of `θ`; the other four types keep `strCarrierChoice`.
+  cases c
+  case' smt =>
+    refine support_genStrCarrierNode_congr fctx octx pctx tvars bctx k _
+      (ch := fun b₀ b₁ b₂ b₃ b₄ b₅ b₆ b₇ =>
+        frequency [(θ.weight _ k, b₀), (_, b₁), (_, b₂), (_, b₃), (_, b₄), (_, b₅), (_, b₆),
+          (_, b₇)] (Tuning.sum_map_fst_pos θ _ k b₀ _))
+      (ch' := strCarrierChoice) ?_ (fun σ => ?_)
+  case' bytes | units | units32 | codePoints =>
+    refine support_genStrCarrierNode_congr fctx octx pctx tvars bctx k _
+      (ch := strCarrierChoice) (ch' := strCarrierChoice) ?_ (fun σ => ?_)
+  all_goals first
+    | exact ih bctx _
+    | (intro _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ h₀ h₁ h₂ h₃ h₄ h₅ h₆ h₇
+       refine SPMF.support_frequency_congr_branches ?_ ?_ ?_ _ _
+       · intro _ hmem; fin_cases hmem <;> simp [Tuning.weight_pos]
+       · intro _ hmem; fin_cases hmem <;> simp
+       · exact .cons h₀ (.cons h₁ (.cons h₂ (.cons h₃ (.cons h₄ (.cons h₅ (.cons h₆
+           (.cons h₇ .nil))))))))
+
 /-- The successor catch-all: a target type the generator has no rule for. The matcher does not
-    reduce at an opaque `τ` by itself, so `simp only` uses the ten negative facts about `τ` to
-    select the catch-all arm. -/
+    reduce at an opaque `τ` by itself, so `simp only` uses the ten negative facts about `τ`, and
+    the fact that `τ` is no string carrier, to select the catch-all arm. A carrier goes to its own
+    arm. -/
 private theorem arm_other_succ (θ : Tuning) (fctx : FVarCtx) (octx : OpCtx) (pctx : PolyOpCtx)
     (tvars : List TyIdentifier) (bctx : BVarCtx) (k : Nat) (τ : LMonoTy)
     (hArrow : ∀ τ₁ τ₂, τ = LMonoTy.tcons "arrow" [τ₁, τ₂] → False)
@@ -784,6 +823,10 @@ private theorem arm_other_succ (θ : Tuning) (fctx : FVarCtx) (octx : OpCtx) (pc
     (ih : TunedIH θ fctx octx pctx tvars k) :
     (genLExprBase.tuned (G := SPMF) θ fctx octx pctx tvars bctx (k + 1) τ).support
       = (genLExprBase (G := SPMF) fctx octx pctx tvars bctx (k + 1) τ).support := by
+  by_cases hStrOf : ∃ c, τ = LMonoTy.strOf c
+  · obtain ⟨c, rfl⟩ := hStrOf
+    exact arm_strOf_succ θ fctx octx pctx tvars bctx k c ih
+  obtain ⟨hCp, hU16, hU8, hU32⟩ := not_carrier_tcons hStrOf
   unfold genLExprBase.tuned
   dsimp only
   rw [genLExprBase.eq_def]
@@ -835,6 +878,10 @@ private theorem arm_other_zero (θ : Tuning) (fctx : FVarCtx) (octx : OpCtx) (pc
   -- defeq — puts a constructor there and lets the reduction fire.
   show (genLExprBase.tuned (G := SPMF) θ fctx octx pctx tvars bctx Nat.zero τ).support
     = (genLExprBase (G := SPMF) fctx octx pctx tvars bctx Nat.zero τ).support
+  by_cases hStrOf : ∃ c, τ = LMonoTy.strOf c
+  · obtain ⟨c, rfl⟩ := hStrOf
+    cases c <;> rfl
+  obtain ⟨hCp, hU16, hU8, hU32⟩ := not_carrier_tcons hStrOf
   unfold genLExprBase.tuned
   try dsimp only [Nat.brecOn, Nat.brecOn.go]
   try dsimp only
@@ -854,7 +901,8 @@ private theorem arm_zero_all (θ : Tuning) (fctx : FVarCtx) (octx : OpCtx) (pctx
       (genLExprBase.tuned (G := SPMF) θ fctx octx pctx tvars b m t).support
         = (genLExprBase (G := SPMF) fctx octx pctx tvars b m t).support)
     ?arrowZ ?arrowS ?boolZ ?boolS ?intZ ?intS ?ftvarZ ?ftvarS ?stringZ ?stringS ?realZ ?realS
-    ?bitvecZ ?bitvecS ?regexZ ?regexS ?mapZ ?mapS ?seqZ ?seqS ?otherZ ?otherS bctx 0 τ rfl
+    ?bitvecZ ?bitvecS ?regexZ ?regexS ?mapZ ?mapS ?seqZ ?seqS ?cpZ ?u16Z ?u8Z ?u32Z ?cpS ?u16S
+    ?u8S ?u32S ?otherZ ?otherS bctx 0 τ rfl
   case arrowZ => intro _ _ _ _; rfl
   case arrowS => intro _ _ _ _ _ _ _ h; omega
   case boolZ => intro _ _; rfl
@@ -864,7 +912,7 @@ private theorem arm_zero_all (θ : Tuning) (fctx : FVarCtx) (octx : OpCtx) (pctx
   case ftvarZ => intro _ _ _; rfl
   case ftvarS => intro _ _ _ _ _ h; omega
   case stringZ => intro _ _; rfl
-  case stringS => intro _ _ _ _ h; omega
+  case stringS => intro _ _ h; omega
   case realZ => intro _ _; rfl
   case realS => intro _ _ _ _ h; omega
   case bitvecZ => intro _ _ _; rfl
@@ -875,11 +923,13 @@ private theorem arm_zero_all (θ : Tuning) (fctx : FVarCtx) (octx : OpCtx) (pctx
   case mapS => intro _ _ _ _ _ _ h; omega
   case seqZ => intro _ _ _; rfl
   case seqS => intro _ _ _ _ _ h; omega
+  case cpZ | u16Z | u8Z | u32Z => intro _ _; rfl
+  case cpS | u16S | u8S | u32S => intro _ _ h; omega
   case otherZ =>
-    intro b t hArrow hBool hInt hFtvar hString hReal hBitvec hRegex hMap hSeq _
+    intro b t hArrow hBool hInt hFtvar hString hReal hBitvec hRegex hMap hSeq _ _ _ _ _
     exact arm_other_zero θ fctx octx pctx tvars b t hArrow hBool hInt hFtvar hString hReal hBitvec
       hRegex hMap hSeq
-  case otherS => intro _ _ _ _ _ _ _ _ _ _ _ _ _ h; omega
+  case otherS => intro _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ h; omega
 
 /-- **At every `θ`, the tuned base expression generator has the support `genLExprBase` has.**
     Eleven sites, 86 branch weights, and a match on the target type as well as on the depth. The
@@ -903,7 +953,8 @@ theorem genLExprBase_tuned_support_eq (θ : Tuning) (fctx : FVarCtx) (octx : OpC
         (genLExprBase.tuned (G := SPMF) θ fctx octx pctx tvars b m t).support
           = (genLExprBase (G := SPMF) fctx octx pctx tvars b m t).support)
       ?arrowZ ?arrowS ?boolZ ?boolS ?intZ ?intS ?ftvarZ ?ftvarS ?stringZ ?stringS ?realZ ?realS
-      ?bitvecZ ?bitvecS ?regexZ ?regexS ?mapZ ?mapS ?seqZ ?seqS ?otherZ ?otherS bctx (k + 1) τ rfl
+      ?bitvecZ ?bitvecS ?regexZ ?regexS ?mapZ ?mapS ?seqZ ?seqS ?cpZ ?u16Z ?u8Z ?u32Z ?cpS ?u16S
+      ?u8S ?u32S ?otherZ ?otherS bctx (k + 1) τ rfl
     case arrowZ => intro _ _ _ h; omega
     case arrowS =>
       intro b j τ₁ τ₂ _ _ _ h
@@ -926,9 +977,9 @@ theorem genLExprBase_tuned_support_eq (θ : Tuning) (fctx : FVarCtx) (octx : OpC
       exact arm_ftvar_succ θ fctx octx pctx tvars b _ nm ih
     case stringZ => intro _ h; omega
     case stringS =>
-      intro b j _ _ h
+      intro b j h
       cases Nat.succ.inj h
-      exact arm_string_succ θ fctx octx pctx tvars b _ ih
+      exact arm_strOf_succ θ fctx octx pctx tvars b _ .smt ih
     case realZ => intro _ h; omega
     case realS =>
       intro b j _ _ h
@@ -954,9 +1005,26 @@ theorem genLExprBase_tuned_support_eq (θ : Tuning) (fctx : FVarCtx) (octx : OpC
       intro b j σ _ _ h
       cases Nat.succ.inj h
       exact arm_seq_succ θ fctx octx pctx tvars b _ σ ih
-    case otherZ => intro _ _ _ _ _ _ _ _ _ _ _ h; omega
+    case cpZ | u16Z | u8Z | u32Z => intro _ h; omega
+    case cpS =>
+      intro b j h
+      cases Nat.succ.inj h
+      exact arm_strOf_succ θ fctx octx pctx tvars b _ .codePoints ih
+    case u16S =>
+      intro b j h
+      cases Nat.succ.inj h
+      exact arm_strOf_succ θ fctx octx pctx tvars b _ .units ih
+    case u8S =>
+      intro b j h
+      cases Nat.succ.inj h
+      exact arm_strOf_succ θ fctx octx pctx tvars b _ .bytes ih
+    case u32S =>
+      intro b j h
+      cases Nat.succ.inj h
+      exact arm_strOf_succ θ fctx octx pctx tvars b _ .units32 ih
+    case otherZ => intro _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ h; omega
     case otherS =>
-      intro b j t hA hB hC hD hE hF hG hH hI hJ _ _ h
+      intro b j t hA hB hC hD hE hF hG hH hI hJ _ _ _ _ _ _ h
       cases Nat.succ.inj h
       exact arm_other_succ θ fctx octx pctx tvars b _ t hA hB hC hD hE hF hG hH hI hJ ih
 

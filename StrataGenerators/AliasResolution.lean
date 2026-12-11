@@ -151,9 +151,7 @@ def mapCmdTys (f : LMonoTy → LMonoTy) : Command → Command
       | a => a)) md
 
 mutual
-/-- `mapTy` over a statement: its command, and each nested body. A `.typeDecl` holds a
-    `TypeConstructor`, which is a name and a number of parameters, and it therefore holds
-    no type to rewrite. -/
+/-- `mapTy` over a statement: its command, and each nested body. -/
 def mapStmtTys (f : LMonoTy → LMonoTy) : Statement → Statement
   | .cmd c => .cmd (mapCmdTys f c)
   | .block l b md => .block l (mapStmtsTys f b) md
@@ -164,7 +162,6 @@ def mapStmtTys (f : LMonoTy → LMonoTy) : Statement → Statement
           (inv.map (fun (l, e) => (l, mapExprTys f e)))
           (mapStmtsTys f b) md
   | .exit l md => .exit l md
-  | .typeDecl tc md => .typeDecl tc md
 
 /-- `mapStmtTys` over a list of statements. -/
 def mapStmtsTys (f : LMonoTy → LMonoTy) : List Statement → List Statement

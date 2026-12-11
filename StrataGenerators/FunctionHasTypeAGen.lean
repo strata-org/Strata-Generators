@@ -443,7 +443,7 @@ theorem genFuncParts_shape {genRecursive : SPMF Bool} {fctx : FVarCtx} {octx : O
     func.name = sig.name ∧ func.typeArgs = sig.typeArgs ∧ func.inputs = sig.inputs ∧
       func.output = sig.output ∧ func.isRecursive ∈ SPMF.support genRecursive := by
   simp only [genFuncParts, mem_support_bind_iff, mem_support_pure_iff] at hfunc
-  obtain ⟨_, _, _, _, _, _, _, _, isRecursive, hrec, _, _, _, _, _, _, rfl⟩ := hfunc
+  obtain ⟨_, _, _, _, _, _, isRecursive, hrec, _, _, _, _, _, _, rfl⟩ := hfunc
   exact ⟨rfl, rfl, rfl, rfl, hrec⟩
 
 /-- Every type `genInputTy` draws mentions only type variables of `tvars`, and it is well kinded in
@@ -541,7 +541,7 @@ theorem genFuncParts_sound (genRecursive : SPMF Bool) (fctx : FVarCtx) (octx : O
       (genFuncParts (G := SPMF) genRecursive fctx octx depth pctx dts sig)) :
     FuncWellTyped C ts func := by
   simp only [genFuncParts, mem_support_bind_iff, mem_support_pure_iff] at hfunc
-  obtain ⟨isConstr, _, body, hbody, preconditions, hpre, axioms, haxioms, isRecursive, _,
+  obtain ⟨body, hbody, preconditions, hpre, axioms, haxioms, isRecursive, _,
           measure, hmeasure, attr, _, lemmas, _, hfeq⟩ := hfunc
   have hIn : func.inputs = sig.inputs := by rw [hfeq]
   have hOut : func.output = sig.output := by rw [hfeq]
@@ -551,7 +551,6 @@ theorem genFuncParts_sound (genRecursive : SPMF Bool) (fctx : FVarCtx) (octx : O
   have hAx : func.axioms = axioms := by rw [hfeq]
   have hRec : func.isRecursive = isRecursive := by rw [hfeq]
   have hMeas : func.measure = measure := by rw [hfeq]
-  have hConstr : func.isConstr = isConstr := by rw [hfeq]
   have hsigF : FuncSigOk C func := by
     rw [hfeq]
     exact ⟨hsig.1, hsig.2, hsig.3, hsig.4, hsig.5⟩
@@ -620,10 +619,7 @@ theorem genFuncParts_sound (genRecursive : SPMF Bool) (fctx : FVarCtx) (octx : O
     intro b hb
     rw [hBody] at hb
     rw [hb] at hbody
-    split at hbody
-    · rw [mem_support_pure_iff] at hbody
-      exact absurd hbody (by simp)
-    · exact genOptExpr_mem hbody
+    exact genOptExpr_mem hbody
   have haxMem : ∀ ax ∈ func.axioms, ax ∈ SPMF.support (genLExpr (G := SPMF)
       (funcFctx fctx func.inputs func.typeArgs) (opsOver func.typeArgs octx) pctx func.typeArgs []
       depth .bool) := by
@@ -643,7 +639,7 @@ theorem genFuncParts_sound (genRecursive : SPMF Bool) (fctx : FVarCtx) (octx : O
       exact absurd hmeasure (by simp)
   refine ⟨?inputsNodup, ?typeArgsNodup, ?noUndeclaredVars, ?typeArgsInSignature,
     ?signatureWellKinded, ?bodyTyped, ?measureOnlyRecursive, ?measureTyped, ?preconditionsTyped,
-    ?axiomsTyped, ?annotsScoped, ?constrNoBody⟩
+    ?axiomsTyped, ?annotsScoped, ?notConstr⟩
   case inputsNodup => exact hkeysNodup
   case typeArgsNodup => exact hsigF.typeArgsNodup
   case noUndeclaredVars =>
@@ -699,12 +695,7 @@ theorem genFuncParts_sound (genRecursive : SPMF Bool) (fctx : FVarCtx) (octx : O
     · rcases hmeasMem e hm with ⟨_, hmem⟩ | ⟨p, hp, rfl⟩
       · exact (hdraw .int e (knownInstance_int hctx.arities) hintVars hmem).2 v hv
       · exact (closureHyps_annotTyVars hscE).fvar _ (hfx p (mem_datatypeFormals hp).1) v hv
-  case constrNoBody =>
-    intro hc
-    rw [hConstr] at hc
-    rw [hBody]
-    rw [ite_eq_left hc, mem_support_pure_iff] at hbody
-    exact hbody
+  case notConstr => rw [hfeq]
 
 /-- **Soundness of `genFunction`.** Every function the generator makes is well-typed in
     context `C` and variable scopes `ts`, when its contexts agree with them: the ambient variables,
@@ -927,7 +918,7 @@ theorem genFunction_names_not_keyword (fctx : FVarCtx) (octx : OpCtx) (depth : N
   simp only [genFunction, genFuncSig, genFuncParts, mem_support_bind_iff,
     mem_support_pure_iff] at hfunc
   obtain ⟨name, hname, _, ⟨typeArgs, htypeArgs, inputs, hinputs, output, _, rfl⟩, _, _, _, _, _,
-          _, _, _, _, _, _, _, _, _, _, _, rfl⟩ := hfunc
+          _, _, _, _, _, _, _, _, _, rfl⟩ := hfunc
   refine ⟨genIdentName_not_keyword name hname, ?_, ?_⟩
   · -- The type arguments are a filter of the drawn names.
     intro s hs

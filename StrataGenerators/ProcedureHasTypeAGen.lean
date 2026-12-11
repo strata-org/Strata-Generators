@@ -679,8 +679,7 @@ theorem genProcedure_outputs_nodup {octx : OpCtx} {procs : ProcSigCtx} {C : LCon
 set_option maxHeartbeats 800000 in
 /-- **Soundness of `genProcedure`.** Every procedure in the generator's support is well-typed
     (`ProcWellTyped`) in context `C` with no enclosing variable scope, for any program `P` whose
-    callable procedures the call-target context `procs` describes (`ProcSigCorresponds`) and
-    whose type names are not local type names (`isLocalTypeName`). This
+    callable procedures the call-target context `procs` describes (`ProcSigCorresponds`). This
     holds when the operators and schemes the expressions draw on agree with `C` (`ExprCtxOk`), the
     operator types and the written-to blocks of the callees are well kinded in `C` at every
     list of rigid type variables (`WellKindedAmbient`), and those blocks mention only the type
@@ -690,7 +689,6 @@ set_option maxHeartbeats 800000 in
     scope agrees with the procedure's body scopes on every lookup. -/
 theorem genProcedure_sound (P : Program) (octx : OpCtx) (procs : ProcSigCtx)
     (hProcs : ProcSigCorresponds procs P)
-    (hLocalTypes : ∀ n ∈ programNamesOfKind P .type, ¬ isLocalTypeName n.name)
     (size len : Nat) (C : LContext CoreLParams) (Γ : TContext Unit)
     (hWK : ∀ rv : List TyIdentifier,
       StrataGenerators.Stmt.WellKindedAmbient octx procs { C with rigidTypeVars := rv })
@@ -708,7 +706,7 @@ theorem genProcedure_sound (P : Program) (octx : OpCtx) (procs : ProcSigCtx)
   simp only [genProcedure, genProcedureWith, mem_support_bind_iff, mem_support_pure_iff] at hproc
   obtain ⟨name, _, typeArgs, htypeArgs, M, hrawM, rawInputOnly, hrawIn,
           rawOutputOnly, hrawOut, pre, hpre, post, hpost,
-          ⟨body, C', ctx'⟩, hbody, opq, _, lemmas, _, rfl⟩ := hproc
+          ⟨body, ctx'⟩, hbody, opq, _, lemmas, _, rfl⟩ := hproc
   -- The body length `l ≤ len` that the generator drew.
   obtain ⟨⟨⟨l, _⟩⟩, _, hbody⟩ := hbody
   -- The generator draws only the operators of `octx` over the type parameters.
@@ -846,21 +844,21 @@ theorem genProcedure_sound (P : Program) (octx : OpCtx) (procs : ProcSigCtx)
         (M ++ disjointInputs rawInputOnly M ++
           (M ++ disjointInputs rawOutputOnly (M ++ disjointInputs rawInputOnly M)) ++
             oldVars M)).types []
-      body C' (procToTCtx ctx').types :=
+      body (procToTCtx ctx').types :=
     genStmtChain_sound P (procStmtEnv octx typeArgs pctx)
       (ListMap.keys (M ++ disjointInputs rawInputOnly M) ++ ListMap.keys (oldVars M)) procs
-      hProcs hLocalTypes []
+      hProcs []
       { C with rigidTypeVars := C.rigidTypeVars ++ typeArgs }
       (M ++ disjointInputs rawInputOnly M ++
         (M ++ disjointInputs rawOutputOnly (M ++ disjointInputs rawInputOnly M)) ++ oldVars M)
-      hseedWK (hops.mono rfl (fun _ _ hv => hv)) size l hseedFun (body, C', ctx') hbody
+      hseedWK (hops.mono rfl (fun _ _ hv => hv)) size l hseedFun (body, ctx') hbody
   -- modRights from the sequence invariant (write targets are mutable keys).
   have hmod := genStmtChain_mutableVars octx pctx typeArgs
       (ListMap.keys (M ++ disjointInputs rawInputOnly M) ++ ListMap.keys (oldVars M)) procs []
       { C with rigidTypeVars := C.rigidTypeVars ++ typeArgs }
       (M ++ disjointInputs rawInputOnly M ++
         (M ++ disjointInputs rawOutputOnly (M ++ disjointInputs rawInputOnly M)) ++ oldVars M)
-      size l (body, C', ctx') hbody
+      size l (body, ctx') hbody
   -- The body scopes of the procedure agree with the scope of the seed on every lookup.
   have heq := procBodyScopes_inout name typeArgs (lemmas := lemmas) M
     (disjointInputs rawInputOnly M)
@@ -891,10 +889,20 @@ theorem genProcedure_sound (P : Program) (octx : OpCtx) (procs : ProcSigCtx)
     · exact hIs _ (by rw [Map_keys_eq_ListMap_keys]; exact h') hspace
     · exact hMs _ (by rw [Map_keys_eq_ListMap_keys]; exact h') hspace
     · exact hOs _ (by rw [Map_keys_eq_ListMap_keys]; exact h') hspace
+  -- Inputs and outputs both lie in the functional seed, so an in-out parameter has one type.
+  have hInoutTypes : ∀ x ty ty',
+      (x, ty) ∈ (M ++ disjointInputs rawInputOnly M).toList →
+      (M ++ disjointInputs rawOutputOnly (M ++ disjointInputs rawInputOnly M)).find? x =
+        some ty' → ty' = ty := by
+    intro x ty ty' hin hfind
+    have hout := ListMap.mem_toList_of_find? hfind
+    exact hseedFun x ty' ty (List.mem_append_left _ (List.mem_append_right _ hout))
+      (List.mem_append_left _ (List.mem_append_left _ hin))
   refine {
     inputsNodup := hInputsNodup,
     outputsNodup := hOutputsNodup,
     oldNamesFresh := fun g _ => hOldFresh g,
+    inoutTypesEqual := hInoutTypes,
     typeArgsNodup := htyNodup,
     noUndeclaredVars := ?_,
     annotTyVarsBound := ?_,
@@ -950,7 +958,7 @@ theorem genProcedure_sound (P : Program) (octx : OpCtx) (procs : ProcSigCtx)
         (M ++ disjointInputs rawInputOnly M ++
           (M ++ disjointInputs rawOutputOnly (M ++ disjointInputs rawInputOnly M)) ++ oldVars M)
         size l (fun ty hty => tyVarsWithin_of_genLMonoTy (hseedVals ty hty)) hSigsTyVars
-        (body, C', ctx') hbody).1 v hv
+        (body, ctx') hbody).1 v hv
   · -- signatureWellKinded: the generator makes every declared type.
     intro ty hty
     refine genLMonoTy_mem_wellKindedTy (tvars := typeArgs) hops.arities ⟨size, key ty ?_⟩
@@ -984,18 +992,16 @@ theorem genProcedure_sound (P : Program) (octx : OpCtx) (procs : ProcSigCtx)
     exact hcheck _ _ post hseedFun hseedTyWK
       (fun x _ hx => (Strata.Util.HMaps.Equiv.find? heq x).trans hx) hpost
   · -- The body is generated with the type parameters rigid; its typing ignores rigid variables.
-    exact (ProcBodyWellTyped.structured body C' _ opq
+    exact (ProcBodyWellTyped.structured body _ opq
       (statementsWellTyped_equiv_congr hbodyTyped heq)).withRigid C.rigidTypeVars
 
 /-- **Soundness of `genProcedure` at the ambient context.** Every procedure that `genProcedure`
     makes in a context `C` is well-typed (`ProcWellTyped`) at that same `C` with no enclosing
-    variable scope, when every callable procedure resolves in `P`, no type name of `P` is a local
-    type name, the operator types and the callee signature types are well kinded in `C`, the
-    operators and schemes agree with `C`, and the in-out and out-only types of each callee mention
-    only its own type parameters. -/
+    variable scope, when every callable procedure resolves in `P`, the operator types and the callee
+    signature types are well kinded in `C`, the operators and schemes agree with `C`, and the in-out
+    and out-only types of each callee mention only its own type parameters. -/
 theorem genProcedure_sound_ambient (P : Program) (octx : OpCtx) (procs : ProcSigCtx)
     (hProcs : ProcSigCorresponds procs P)
-    (hLocalTypes : ∀ n ∈ programNamesOfKind P .type, ¬ isLocalTypeName n.name)
     (size len : Nat) (C : LContext CoreLParams) (Γ : TContext Unit)
     (hWK : ∀ rv : List TyIdentifier,
       StrataGenerators.Stmt.WellKindedAmbient octx procs { C with rigidTypeVars := rv })
@@ -1009,7 +1015,7 @@ theorem genProcedure_sound_ambient (P : Program) (octx : OpCtx) (procs : ProcSig
     (hproc : proc ∈ SPMF.support
       (genProcedure (G := SPMF) octx procs C Γ size len pctx (maxStmtSeqLen := maxStmtSeqLen))) :
     ProcWellTyped P C [] proc :=
-  genProcedure_sound P octx procs hProcs hLocalTypes size len C Γ hWK hSigsTyVars pctx
+  genProcedure_sound P octx procs hProcs size len C Γ hWK hSigsTyVars pctx
     hpolysClosed hops proc hproc
 
 -- ── Completeness ─────────────────────────────────────────────────────────
@@ -1060,7 +1066,7 @@ theorem genProcedure_complete (octx : OpCtx) (procs : ProcSigCtx)
     (C : LContext CoreLParams) (Γ : TContext Unit) (size len : Nat) {pctx : PolyOpCtx}
     (proc : Procedure)
     (M I O : ListMap (Identifier Unit) LMonoTy)
-    (bodyss : List Statement) (C' : LContext CoreLParams) (ctx' : VarCtx)
+    (bodyss : List Statement) (ctx' : VarCtx)
     -- the generator makes only a structured body, opaque or not:
     {opq : Bool} (hBodyEq : proc.body = .structured bodyss opq)
     -- three-block decomposition (shared block `M` leading both):
@@ -1108,7 +1114,7 @@ theorem genProcedure_complete (octx : OpCtx) (procs : ProcSigCtx)
         (sigFctx (M ++ I ++ (M ++ O) ++ oldVars M)) (opsOver proc.header.typeArgs octx) pctx
         proc.header.typeArgs [] size .bool))
     (bodyLen : Nat) (hBodyLen : bodyLen ≤ len)
-    (hBodyReach : (bodyss, C', ctx') ∈ SPMF.support
+    (hBodyReach : (bodyss, ctx') ∈ SPMF.support
       (genStmtChain (G := SPMF) (opsOver proc.header.typeArgs octx) proc.header.typeArgs
         (ListMap.keys (M ++ I) ++ ListMap.keys (oldVars M)) procs []
         { C with rigidTypeVars := C.rigidTypeVars ++ proc.header.typeArgs }
@@ -1128,7 +1134,7 @@ theorem genProcedure_complete (octx : OpCtx) (procs : ProcSigCtx)
           O, ?_,
           proc.spec.preconditions, ?_,
           proc.spec.postconditions, ?_,
-          (bodyss, C', ctx'), ?_,
+          (bodyss, ctx'), ?_,
           opq, ?_,
           proc.header.lemmas, mem_support_genNameList_iff size _ |>.mpr ⟨hLemmasLen, hLemmasReach⟩,
           ?_⟩

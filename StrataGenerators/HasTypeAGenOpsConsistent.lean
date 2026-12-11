@@ -602,12 +602,12 @@ private theorem genLExprBase_opsConsistentR_aux (F : @Factory LExprParams') (fct
     split
     all_goals first
       | (exfalso; omega)
-      | (dsimp only
+      | (dsimp only [genStrCarrierLeaf]
          walk_prims [(hB bctx _ _).obs, (hF _ _).obs, (hO _ _).obs])
     all_goals first
       | assumption
-      | (simp only [LExpr.boolConst, LExpr.intConst, LExpr.strConst, LExpr.rationalConst,
-          LExpr.bitvecConst]; exact .const)
+      | (simp only [LExpr.boolConst, LExpr.intConst, LExpr.strConst, LExpr.strConstOf,
+          LExpr.rationalConst, LExpr.bitvecConst]; exact .const rfl)
   | succ n ih =>
     intro bctx τ
     have hI : ∀ σ h, IsSoundFor (genIndir (G := SPMF) (factoryOps F) σ
@@ -624,15 +624,15 @@ private theorem genLExprBase_opsConsistentR_aux (F : @Factory LExprParams') (fct
     all_goals first
       | (exfalso; omega)
       | (obtain rfl := Nat.succ.inj ‹_ = Nat.succ _›
-         dsimp only
+         dsimp only [genStrCarrierNode, strCarrierChoice]
          walk_prims [(hB bctx _ _).obs, (hF _ _).obs, (hO _ _).obs,
           (ih _ _).obs, (hI _ _).obs, (hP _).obs,
           fun τ => (true_law (genAppArgTy (G := SPMF) fctx (factoryOps F) tvars bctx n τ)).obs,
           (true_law (genGenerableTy (G := SPMF) fctx (factoryOps F) tvars bctx n)).obs])
     all_goals first
       | assumption
-      | (simp only [LExpr.boolConst, LExpr.intConst, LExpr.strConst, LExpr.rationalConst,
-          LExpr.bitvecConst]; exact .const)
+      | (simp only [LExpr.boolConst, LExpr.intConst, LExpr.strConst, LExpr.strConstOf,
+          LExpr.rationalConst, LExpr.bitvecConst]; exact .const rfl)
       | (constructor <;> assumption)
 
 theorem genLExprBase_opsConsistentR (F : @Factory LExprParams') (fctx : FVarCtx) (pctx : PolyOpCtx) (tvars : List TyIdentifier)

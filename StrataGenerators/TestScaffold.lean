@@ -463,9 +463,9 @@ instance : Shrinkable GenStmts where
     above this limit gives no shape that a property needs, and it would add a large amount of time to a
     property over a statement list at the default number of the trials.
 
-    A deeper draw also fails more often. Each nested sub-generator can reach its fallback for an empty support,
-    through a clash between two `typeDecl` names, or through an `exit` with no label around it. One such leaf
-    makes `retryGen` draw the whole list again. -/
+    A deeper draw also fails more often. Each nested sub-generator can reach its fallback for an
+    empty support, for example through an `exit` with no label around it. One such leaf makes
+    `retryGen` draw the whole list again. -/
 private def stmtNestingCap : Nat := 3
 
 /-- The deepest nesting of a statement that the body of a generated *procedure* holds.
@@ -482,11 +482,11 @@ private def procBodyLenCap : Nat := 3
 /-- Generate a well-typed statement list at the size of the run. That size is the length of the sequence, and
     it is also the depth of the nesting, up to `stmtNestingCap`. -/
 def genStmtsG [Gen G] (size len : Nat) : G GenStmts := do
-  let (ss, _, _) ← StrataGenerators.Stmt.genProgramStmts (G := G) coreMonoOps [] size len
+  let (ss, _) ← StrataGenerators.Stmt.genProgramStmts (G := G) coreMonoOps [] size len
   pure ⟨ss⟩
 
--- `genStmt` can reach the empty generator through `default` in a subcase, such as a clash between two
--- `typeDecl` names. Therefore `retryGen` draws again with new randomness, as it does for each other
+-- `genStmt` can reach the empty generator through `default` in a subcase, such as a call whose
+-- guards fail. Therefore `retryGen` draws again with new randomness, as it does for each other
 -- generator here.
 instance : Arbitrary GenStmts where
   arbitrary := retryGen 4000 (Plausible.Gen.sized fun s =>

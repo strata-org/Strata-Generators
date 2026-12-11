@@ -1,5 +1,4 @@
 import StrataGenerators.ProcedureHasTypeAGen.Support
-import Strata.Languages.Core.Typing.Spec.NamesWF
 
 open Lambda LExpr RandomChoice Core Imperative TypeSpec ArbString
 open StrataGenerators.Stmt StrataGenerators.Procedure StrataGenerators.Function
@@ -29,9 +28,9 @@ an inductive relation:
 * **`AlphabetOk`** holds the conditions about the alphabet of an identifier and about a size. Each
   generated *name* is in the support of `genIdentName`, which holds exactly the legal bare identifiers of
   Core that are not a reserved keyword. That condition covers the label of an `assert`, of an `assume` and
-  of a `cover`, the label of a block and of an invariant, the variable of an `init`, and the name of a type
-  constructor with its parameters. Each nested body and each invariant list of a loop is at most
-  `maxStmtSeqLen` long, so a statement with a longer one is outside the support at every size. Each other
+  of a `cover`, the label of a block and of an invariant, and the variable of an `init`. Each
+  nested body and each invariant list of a loop is at most `maxStmtSeqLen` long, so a statement with
+  a longer one is outside the support at every size. Each other
   generated *list* is inside the budget for a size at its depth. The type of an `init` is in the support
   of `genLMonoTy`.
 * **`CallOk`** holds the shape of a call. A `.cmd (.call …)` statement is reachable only when its argument
@@ -61,9 +60,8 @@ is free, and a call such as `call p(out y, 1);` is reachable.
 
 Three predicates of Strata come close to a condition here, and none of them discharges one:
 
-* `Imperative.Stmt.stripMetaData` erases the metadata of a `block`, an `ite`, a `loop`, an `exit` and a
-  `typeDecl`. It leaves a `.cmd` node unchanged, and the gap about the metadata is at a
-  `.cmd` node.
+* `Imperative.Stmt.stripMetaData` erases the metadata of a `block`, an `ite`, a `loop` and an
+  `exit`. It leaves a `.cmd` node unchanged, and the gap about the metadata is at a `.cmd` node.
 * `Core.WF.WFcallProp.lhsWF` states the fact about distinct names that `CallOk` needs for the written-to
   keys of a call. Its parent `Core.WF.WFStatementProp` is not recursive, because its cases for a `block`,
   an `ite` and a `loop` are empty structures. Therefore it says nothing about a call inside a body.
@@ -81,9 +79,6 @@ that a well-typed call resolves in the program. The list `imm` of immutable vari
 that a procedure body, whose inputs and `old` variables are immutable, is covered. The statement typing does
 not record which variables are immutable, so `WritesOk imm` asks that no `set` writes one, and `CallOk`
 reads `imm` for the write-backs of a call.
-
-A further premise, `StatementNamesWF`, says that no local type declaration names a declaration of
-the program, as `ProgramNamesWF` requires of every program.
 
 ## Why the side conditions are per expression, and not per environment
 
@@ -149,8 +144,8 @@ theorem writable_nil_eq (ctx : VarCtx) : ctx.writable [] = ctx := by
 -- ── Residual shape side condition (`InGenShape`) ────────────────────────────
 -- Two facts about a shape belong here: the metadata is the default value, and
 -- the annotation of an `init` is monomorphic. The generator reaches each other shape. It draws a
--- label from `genIdentName` and both boundedness values for a `typeDecl`. A procedure `call` is
--- admissible here (its further conditions about the recipe and the instantiation live in `CallOk`).
+-- label from `genIdentName`. A procedure `call` is admissible here (its further conditions about
+-- the recipe and the instantiation live in `CallOk`).
 --
 -- `metadata_gap` (`StmtHasTypeAGenCompleteGaps.lean`) shows that the metadata
 -- clause is necessary.
@@ -169,7 +164,6 @@ def InGenShape : Statement → Prop
   | .ite _ t e md => md = default ∧ InGenShapeList t ∧ InGenShapeList e
   | .loop _ _ _ body md => md = default ∧ InGenShapeList body
   | .exit _ md => md = default
-  | .typeDecl _ md => md = default
 
 /-- `InGenShape` lifted to a statement list. -/
 def InGenShapeList : List Statement → Prop
@@ -195,8 +189,7 @@ mutual
     that shape.
 
     The clause for an `init` needs no separate condition about a keyword, because
-    `genIdentName`'s support already excludes every keyword. The clause for a `typeDecl` also asks
-    for a local type name (`isLocalTypeName`). -/
+    `genIdentName`'s support already excludes every keyword. -/
 def AlphabetOk (tvars : List TyIdentifier) (maxStmtSeqLen : Nat) : Nat → Statement → Prop
   | n, .cmd (CmdExt.cmd (.init x (.forAll [] mty) _ _)) =>
       x.name ∈ SPMF.support (genIdentName (G := SPMF)) ∧
@@ -223,10 +216,6 @@ def AlphabetOk (tvars : List TyIdentifier) (maxStmtSeqLen : Nat) : Nat → State
       invs.length ≤ maxStmtSeqLen ∧ (∀ p ∈ invs, p.1 ∈ SPMF.support (genIdentName (G := SPMF))) ∧
       body.length ≤ maxStmtSeqLen ∧ AlphabetOkList tvars maxStmtSeqLen n body
   | _, .exit _ _ => True
-  | n, .typeDecl tc _ =>
-      isLocalTypeName tc.name = true ∧
-      tc.name ∈ SPMF.support (genIdentName (G := SPMF)) ∧ tc.params.length ≤ n ∧
-      (∀ s ∈ tc.params, s ∈ SPMF.support (genIdentName (G := SPMF)))
 
 /-- `AlphabetOk` lifted to a statement list at size `n`. -/
 def AlphabetOkList (tvars : List TyIdentifier) (maxStmtSeqLen : Nat) : Nat → List Statement → Prop
@@ -249,31 +238,6 @@ def stepCtx (ctx : VarCtx) : Statement → VarCtx
 def stepCtxList (ctx : VarCtx) : List Statement → VarCtx
   | [] => ctx
   | s :: ss => stepCtxList (stepCtx ctx s) ss
-
-/-- The known types after a statement: a top-level `typeDecl` registers its
-    constructor, and every other statement leaves them unchanged. -/
-def stepKt (kt : Lambda.KnownTypes) : Statement → Lambda.KnownTypes
-  | .typeDecl tc _ =>
-    match kt.addWithError { name := tc.name, metadata := tc.numargs } default with
-    | .ok kt' => kt'
-    | .error _ => kt
-  | _ => kt
-
-/-- A well-typed statement changes the known types as `stepKt` says: only a
-    top-level `typeDecl` registers a constructor. -/
-theorem stepKt_of_wellTyped {P : Program} {C C' : LContext CoreLParams} {ts ts' : TypeScopes}
-    {L : List String} {s : Statement} (h : StatementWellTyped P C ts L s C' ts') :
-    C'.knownTypes = stepKt C.knownTypes s := by
-  cases h with
-  | typeDecl _ _ _ _ tc _ _ _ hoktc _ =>
-    unfold LContext.addKnownTypeWithError at hoktc
-    cases hk : C.knownTypes.addWithError { name := tc.name, metadata := tc.numargs } default with
-    | error _ => simp only [hk, bind, Except.bind, reduceCtorEq] at hoktc
-    | ok kt' =>
-      simp only [hk, bind, Except.bind, Except.ok.injEq] at hoktc
-      subst hoktc
-      simp only [stepKt, hk]
-  | _ => rfl
 
 -- ── Residual call-recipe side condition (`CallOk`), scope-threaded ──────────
 
@@ -346,10 +310,10 @@ def CallLeaf (imm : List (Identifier Unit)) (procs : ProcSigCtx) (kt : Lambda.Kn
           (StrataGenerators.Stmt.substSig (s.typeArgs.zip σvals) s.I).values)
 
 mutual
-/-- A condition `Leaf` on each call of a statement, threaded through the evolving scope `ctx`, the
-    known types `kt` and the size `n`. A call must meet `Leaf`, a statement that is not a call meets
-    the condition trivially, and a nested body is checked at its own size `n - 1`, with the body's
-    own scope. -/
+/-- A condition `Leaf` on each call of a statement, at the known types `kt`, threaded through the
+    evolving scope `ctx` and the size `n`. A call must meet `Leaf`, a statement that is not a call
+    meets the condition trivially, and a nested body is checked at its own size `n - 1`, with the
+    body's own scope. -/
 def CallOkWith (Leaf : CallLeafPred)
     (kt : Lambda.KnownTypes) (ctx : VarCtx) (n : Nat) : Statement → Prop
   | .cmd (CmdExt.call pname tyArgs args _) => Leaf kt ctx n pname tyArgs args
@@ -358,25 +322,22 @@ def CallOkWith (Leaf : CallLeafPred)
   | .ite _ t e _ => CallOkWithList Leaf kt ctx (n - 1) t ∧ CallOkWithList Leaf kt ctx (n - 1) e
   | .loop _ _ _ body _ => CallOkWithList Leaf kt ctx (n - 1) body
   | .exit _ _ => True
-  | .typeDecl _ _ => True
 
-/-- `CallOkWith` lifted to a statement chain, threading the scope with `stepCtx` and the known types
-    with `stepKt`. -/
+/-- `CallOkWith` lifted to a statement chain, threading the scope with `stepCtx`. -/
 def CallOkWithList (Leaf : CallLeafPred)
     (kt : Lambda.KnownTypes) (ctx : VarCtx) (n : Nat) : List Statement → Prop
   | [] => True
-  | s :: ss => CallOkWith Leaf kt ctx n s ∧ CallOkWithList Leaf (stepKt kt s) (stepCtx ctx s) n ss
+  | s :: ss => CallOkWith Leaf kt ctx n s ∧ CallOkWithList Leaf kt (stepCtx ctx s) n ss
 end
 
-/-- The call-recipe side condition: `CallLeaf` at each call, threaded through the evolving scope
-    and known types, at size `n`. It is `True` on every non-call leaf and recurses into each nested
+/-- The call-recipe side condition: `CallLeaf` at each call, threaded through the evolving scope,
+    at size `n`. It is `True` on every non-call leaf and recurses into each nested
     body. -/
 def CallOk (imm : List (Identifier Unit)) (procs : ProcSigCtx) (kt : Lambda.KnownTypes)
     (ctx : VarCtx) (n : Nat) (s : Statement) : Prop :=
   CallOkWith (CallLeaf (octx := octx) (tvars := tvars) (pctx := pctx) imm procs) kt ctx n s
 
-/-- `CallOk` lifted to a statement chain, threading the scope with `stepCtx`
-    and the known types with `stepKt`. -/
+/-- `CallOk` lifted to a statement chain, threading the scope with `stepCtx`. -/
 def CallOkList (imm : List (Identifier Unit)) (procs : ProcSigCtx) (kt : Lambda.KnownTypes)
     (ctx : VarCtx) (n : Nat) (ss : List Statement) : Prop :=
   CallOkWithList (CallLeaf (octx := octx) (tvars := tvars) (pctx := pctx) imm procs) kt ctx n ss
@@ -395,7 +356,6 @@ def WritesOk (imm : List (Identifier Unit)) : Statement → Prop
   | .ite _ t e _ => WritesOkList imm t ∧ WritesOkList imm e
   | .loop _ _ _ body _ => WritesOkList imm body
   | .exit _ _ => True
-  | .typeDecl _ _ => True
 
 /-- `WritesOk` lifted to a statement list. -/
 def WritesOkList (imm : List (Identifier Unit)) : List Statement → Prop
@@ -460,7 +420,6 @@ def ExprOk (ctx : VarCtx) (n : Nat) : Statement → Prop
         SPMF.support (genLExpr (G := SPMF) ctx.toFVarCtx octx pctx tvars [] n .bool)) ∧
       ExprOkList ctx (n - 1) body
   | .exit _ _ => True
-  | .typeDecl _ _ => True
 
 /-- `ExprOk` lifted to a statement chain, threading the scope with `stepCtx`. -/
 def ExprOkList (ctx : VarCtx) (n : Nat) : List Statement → Prop
@@ -517,14 +476,14 @@ theorem genCmdStmt_complete_spec (imm : List (Identifier Unit)) (procs : ProcSig
     (hExprC : CmdExprOk (octx := octx) (tvars := tvars) (pctx := pctx) ctx n c) :
     ∃ ctx', Strata.Util.HMaps.Equiv ts' (procToTCtx ctx').types ∧
       ctx' = stepCtx ctx (.cmd (CmdExt.cmd c)) ∧
-      (⟨[Stmt.cmd (CmdExt.cmd c)], C, ctx'⟩ : GenStmtResult) ∈
+      (⟨[Stmt.cmd (CmdExt.cmd c)], ctx'⟩ : GenStmtResult) ∈
         SPMF.support (genStmt (G := SPMF) octx tvars imm procs labels C ctx pctx n maxStmtSeqLen) := by
   -- Reduce the goal to membership in `genCmd`'s support via the `genCmdStmt` wrapper
   -- and the `genCmdStmt_mem` lifting into `genStmt`.
   have hlift : ∀ (r : GenCmdResult),
       r ∈ SPMF.support
         (genCmd (G := SPMF) octx tvars imm ctx n pctx [] C.knownTypes) →
-      (⟨[Stmt.cmd (CmdExt.cmd r.cmd)], C, r.outCtx⟩ : GenStmtResult) ∈
+      (⟨[Stmt.cmd (CmdExt.cmd r.cmd)], r.outCtx⟩ : GenStmtResult) ∈
         SPMF.support (genStmt (G := SPMF) octx tvars imm procs labels C ctx pctx n maxStmtSeqLen) := by
     intro r hr
     refine genCmdStmt_mem procs C ctx n _ ?_
@@ -550,7 +509,7 @@ theorem genCmdStmt_complete_spec (imm : List (Identifier Unit)) (procs : ProcSig
     obtain ⟨hname, hmtyReach⟩ := hok
     have hreach := hExprC
     simp only [CmdExprOk] at hreach
-    have hgen := binderAnnotsKnownIn_iff.mpr hexpr.2.1
+    have hgen := annotsKnownIn_iff.mpr hexpr.2.1
     obtain ⟨nm, u⟩ := x; cases u
     have hfresh' : Map.find? ctx ⟨nm, ()⟩ = none := hctxFresh ⟨nm, ()⟩ hfresh
     refine ⟨ctx.insert ⟨nm, ()⟩ mty, hequiv.trans (hinsertEquiv ⟨nm, ()⟩ mty), rfl, ?_⟩
@@ -585,7 +544,7 @@ theorem genCmdStmt_complete_spec (imm : List (Identifier Unit)) (procs : ProcSig
     refine Or.inr (Or.inr (Or.inl ⟨List.length_pos_of_mem hmem, ?_⟩))
     simp only [genSetDet, mem_support_bind_iff, mem_support_pure_iff]
     exact ⟨(x, mty), (mem_support_elements_iff _).mpr hmem, e, hE mty (hctxFind x mty hfind),
-      by rw [ite_eq_left (binderAnnotsKnownIn_iff.mpr hexpr.2.1)]⟩
+      by rw [ite_eq_left (annotsKnownIn_iff.mpr hexpr.2.1)]⟩
   | set_nondet x mty md _ hfind hequiv =>
     have hmdc : md = default := hshape
     subst hmdc
@@ -606,7 +565,7 @@ theorem genCmdStmt_complete_spec (imm : List (Identifier Unit)) (procs : ProcSig
     rw [genCmd_support_iff octx tvars imm ctx n _ pctx [] C.knownTypes]
     refine Or.inr (Or.inr (Or.inr (Or.inr (Or.inl ?_))))
     simp only [genAssertCmd, mem_support_bind_iff, mem_support_pure_iff]
-    exact ⟨l, hlreach, e, hE, by rw [knownOrTrue_of_known (binderAnnotsKnownIn_iff.mpr hexpr.2.1)]⟩
+    exact ⟨l, hlreach, e, hE, by rw [knownOrTrue_of_known (annotsKnownIn_iff.mpr hexpr.2.1)]⟩
   | assume l e md _ hexpr hequiv =>
     have hmdc : md = default := hshape
     subst hmdc
@@ -617,7 +576,7 @@ theorem genCmdStmt_complete_spec (imm : List (Identifier Unit)) (procs : ProcSig
     rw [genCmd_support_iff octx tvars imm ctx n _ pctx [] C.knownTypes]
     refine Or.inr (Or.inr (Or.inr (Or.inr (Or.inr (Or.inl ?_)))))
     simp only [genAssumeCmd, mem_support_bind_iff, mem_support_pure_iff]
-    exact ⟨l, hlreach, e, hE, by rw [knownOrTrue_of_known (binderAnnotsKnownIn_iff.mpr hexpr.2.1)]⟩
+    exact ⟨l, hlreach, e, hE, by rw [knownOrTrue_of_known (annotsKnownIn_iff.mpr hexpr.2.1)]⟩
   | cover l e md _ hexpr hequiv =>
     have hmdc : md = default := hshape
     subst hmdc
@@ -628,7 +587,7 @@ theorem genCmdStmt_complete_spec (imm : List (Identifier Unit)) (procs : ProcSig
     rw [genCmd_support_iff octx tvars imm ctx n _ pctx [] C.knownTypes]
     refine Or.inr (Or.inr (Or.inr (Or.inr (Or.inr (Or.inr ?_)))))
     simp only [genCoverCmd, mem_support_bind_iff, mem_support_pure_iff]
-    exact ⟨l, hlreach, e, hE, by rw [knownOrTrue_of_known (binderAnnotsKnownIn_iff.mpr hexpr.2.1)]⟩
+    exact ⟨l, hlreach, e, hE, by rw [knownOrTrue_of_known (annotsKnownIn_iff.mpr hexpr.2.1)]⟩
 
 /-- A reachable, non-enclosing label is in `genFreshLabel`'s support (discharges the
     `block` rule's `label ∉ L` premise against the generator's freshness filter). -/
@@ -652,9 +611,9 @@ theorem genFreshLabel_complete_of_syntactic (labels : List String) (label : Stri
   genFreshLabel_complete labels label
     (StrataGenerators.Function.mem_support_genIdentName_of_syntactic hsyn hnotkw) hfresh
 
-/-- Every input expression of a well-typed call has binder annotations that are known in `C`:
-    it is a bare variable or a well-typed expression. -/
-theorem callInputs_binderAnnotsKnown {C : LContext CoreLParams} {P : Program} {ts : TypeScopes}
+/-- Every input expression of a well-typed call has binder and operator annotations that are known
+    in `C`: it is a bare variable or a well-typed expression. -/
+theorem callInputs_annotsKnown {C : LContext CoreLParams} {P : Program} {ts : TypeScopes}
     {pname : String} {callArgs : List (CallArg Expression)} {proc : Procedure}
     {σ : List (TyIdentifier × LMonoTy)}
     (hfind : Program.Procedure.find? P pname = some proc)
@@ -666,7 +625,7 @@ theorem callInputs_binderAnnotsKnown {C : LContext CoreLParams} {P : Program} {t
             (LMonoTy.subst (Strata.Util.HMaps.ofScopes [σ]) (proc.header.inputs.values[i])))
         | e => ExprWellTyped C ts e
             (LMonoTy.subst (Strata.Util.HMaps.ofScopes [σ]) (proc.header.inputs.values[i]))) :
-    ∀ e ∈ CallArg.getInputExprs callArgs, binderAnnotsKnownIn C.knownTypes e = true := by
+    ∀ e ∈ CallArg.getInputExprs callArgs, annotsKnownIn C.knownTypes e = true := by
   intro e he
   obtain ⟨i, hi, rfl⟩ := List.mem_iff_getElem.mp he
   have hj : i < proc.header.inputs.values.length := by
@@ -678,13 +637,13 @@ theorem callInputs_binderAnnotsKnown {C : LContext CoreLParams} {P : Program} {t
   cases hcase : (CallArg.getInputExprs callArgs)[i] with
   | fvar _ _ ann =>
     cases ann with
-    | none => simp [binderAnnotsKnownIn, LExpr.binderAnnotations]
+    | none => simp [annotsKnownIn, LExpr.binderAnnotations, LExpr.opAnnots]
     | some t =>
       rw [hcase] at hty
-      exact binderAnnotsKnownIn_iff.mpr hty.2.1
+      exact annotsKnownIn_iff.mpr hty.2.1
   | _ =>
     rw [hcase] at hty
-    exact binderAnnotsKnownIn_iff.mpr hty.2.1
+    exact annotsKnownIn_iff.mpr hty.2.1
 
 -- ── Mutual statement / statement-chain completeness ─────────────────────────
 
@@ -731,28 +690,6 @@ theorem call_no_init {ctx : VarCtx} {ts : TypeScopes}
       simpa [StrataGenerators.Stmt.substSig_keys] using mem_keys_of_mem hq))
   · simpa using hin q (List.mem_append_right _ (mem_keys_of_mem hq))
 
-/-- Typing a statement leaves the function table of the context unchanged. -/
-theorem statementWellTyped_functions_eq {P : Program} {C C' : LContext CoreLParams}
-    {ts ts' : TypeScopes} {L : List String} {s : Statement}
-    (h : StatementWellTyped P C ts L s C' ts') : C'.functions = C.functions := by
-  induction h using StatementWellTyped.rec
-    (motive_2 := fun C _ _ _ C' _ _ => C'.functions = C.functions) with
-  | cmd => rfl
-  | block => rfl
-  | ite_det => rfl
-  | ite_nondet => rfl
-  | loop => rfl
-  | exit => rfl
-  | typeDecl _ _ _ _ _ _ _ _ hadd _ => exact Lambda.addKnownTypeWithError_functions_eq _ _ _ _ hadd
-  | nil => rfl
-  | cons _ _ _ _ _ _ _ _ _ _ _ ihs ihss => exact ihss.trans ihs
-
-/-- After the first statement of a list, the remaining statements declare no local type named like
-    a declaration. -/
-theorem statementsNamesWF_tail {P : Program} {s : Statement} {ss : List Statement}
-    (hnm : StatementsNamesWF P (s :: ss)) : StatementsNamesWF P ss :=
-  hnm.2
-
 /-- The generator's guards on a well-typed call whose argument list is `mkArgs s.M T exprs mask`,
     for the instantiation `σ` of the callee's type parameters: the written-to names are distinct,
     all in scope (so no group is declared), and the by-value inputs have known binder
@@ -767,12 +704,12 @@ theorem call_recipe_guards {P : Program} {C : LContext CoreLParams} {ts ts' : Ty
     (StrataGenerators.Stmt.substSig σ s.M ++ T).keys.Nodup ∧
     (StrataGenerators.Stmt.substSig σ s.M).filter (needsInit ctx)
       ++ T.filter (needsInit ctx) = [] ∧
-    exprs.all (binderAnnotsKnownIn C.knownTypes) = true := by
+    exprs.all (annotsKnownIn C.knownTypes) = true := by
   cases hwt with
   | call _ _ _ proc _ _ _ hfind hwf hlhs hin _ _ _ _ =>
     have hEmpty := call_no_init (σ := σ) hΓ hargs hlhs
     refine ⟨call_written_nodup (σ := σ) hargs hwf.lhsWF, hEmpty, ?_⟩
-    refine List.all_eq_true.mpr (fun e he => callInputs_binderAnnotsKnown hfind hwf hin e ?_)
+    refine List.all_eq_true.mpr (fun e he => callInputs_annotsKnown hfind hwf hin e ?_)
     rw [hargs, getIn_mkArgs]
     exact List.mem_append_right _ he
 
@@ -780,7 +717,7 @@ theorem call_recipe_guards {P : Program} {C : LContext CoreLParams} {ts ts' : Ty
     `filter M ++ filter T` of declared names is empty, a generator result that is the chain
     followed by the call of the recipe `mkArgs s.M T exprs mask` is the call alone, with the scope
     unchanged. -/
-theorem mem_of_bare_call {S : Set GenStmtResult} {C : LContext CoreLParams} {ctx : VarCtx}
+theorem mem_of_bare_call {S : Set GenStmtResult} {ctx : VarCtx}
     {pname : String} {tyArgs : Option (List LTy)} {callArgs : List (CallArg Expression)}
     {s : ProcSig} {σ : List (TyIdentifier × LMonoTy)} {T : @LMonoTySignature Unit}
     {exprs : List Expression.Expr} {mask : List Bool}
@@ -794,10 +731,10 @@ theorem mem_of_bare_call {S : Set GenStmtResult} {C : LContext CoreLParams} {ctx
           ++ T.filter (needsInit ctx))
         ++ [Statement.call s.pname (callTyArgs s.typeArgs σ)
               (StrataGenerators.Stmt.mkArgs s.M T exprs mask) default],
-      C, StrataGenerators.Stmt.insertAllCtx ctx
+      StrataGenerators.Stmt.insertAllCtx ctx
         ((StrataGenerators.Stmt.substSig σ s.M).filter (needsInit ctx)
           ++ T.filter (needsInit ctx))⟩ : GenStmtResult) ∈ S) :
-    (⟨[Statement.call pname tyArgs callArgs default], C, ctx⟩ : GenStmtResult) ∈ S := by
+    (⟨[Statement.call pname tyArgs callArgs default], ctx⟩ : GenStmtResult) ∈ S := by
   subst hpname hargs htyArgs
   rw [hEmpty] at hmem
   simpa only [StrataGenerators.Stmt.initChain, StrataGenerators.Stmt.insertAllCtx,
@@ -814,7 +751,7 @@ theorem callLeaf_complete (P : Program) (imm : List (Identifier Unit)) (procs : 
     (hΓ : Strata.Util.HMaps.Equiv ts (procToTCtx ctx).types)
     (hleaf : CallLeaf (octx := octx) (tvars := tvars) (pctx := pctx) imm procs C.knownTypes ctx n
       pname tyArgs callArgs) :
-    (⟨[Statement.call pname tyArgs callArgs default], C, ctx⟩ : GenStmtResult) ∈
+    (⟨[Statement.call pname tyArgs callArgs default], ctx⟩ : GenStmtResult) ∈
       SPMF.support (genStmt (G := SPMF) octx tvars imm procs L C ctx pctx n maxStmtSeqLen) := by
   obtain ⟨s, σvals, exprs, mask, hsmem, hpname, hargs, htyArgs, hMusable, hσvals, hForall⟩ :=
     hleaf
@@ -832,8 +769,7 @@ theorem callLeaf_complete (P : Program) (imm : List (Identifier Unit)) (procs : 
     call condition `Leaf` at each call, is in `genStmt`'s support at the exact statement, when every
     call that meets `Leaf` at a size is in `genStmt`'s support at that size (`hleaf`). The output
     scope (through `procToTCtx`) is equivalent to the output scopes of the typing, for any list
-    `imm` of immutable variables under the write condition `WritesOk imm`. The statement also meets
-    `StatementNamesWF`. -/
+    `imm` of immutable variables under the write condition `WritesOk imm`. -/
 theorem spec_complete_at_with (P : Program) (imm : List (Identifier Unit)) (procs : ProcSigCtx)
     (Leaf : CallLeafPred)
     (hleaf : ∀ (C : LContext CoreLParams) (ts : TypeScopes) (L : List String) (ts' : TypeScopes)
@@ -842,35 +778,33 @@ theorem spec_complete_at_with (P : Program) (imm : List (Identifier Unit)) (proc
       CmdExtWellTyped C P ts (CmdExt.call pname tyArgs callArgs default) ts' →
       Strata.Util.HMaps.Equiv ts (procToTCtx ctx).types →
       Leaf C.knownTypes ctx n pname tyArgs callArgs →
-      (⟨[Statement.call pname tyArgs callArgs default], C, ctx⟩ : GenStmtResult) ∈
+      (⟨[Statement.call pname tyArgs callArgs default], ctx⟩ : GenStmtResult) ∈
         SPMF.support (genStmt (G := SPMF) octx tvars imm procs L C ctx pctx n maxStmtSeqLen))
     (C : LContext CoreLParams) (ts : TypeScopes) (labels : List String)
-    (s : Statement) (C' : LContext CoreLParams) (ts' : TypeScopes)
-    (h : StatementWellTyped P C ts labels s C' ts') :
+    (s : Statement) (ts' : TypeScopes)
+    (h : StatementWellTyped P C ts labels s ts') :
     ∀ (ctx : VarCtx) (n : Nat),
       Strata.Util.HMaps.Equiv ts (procToTCtx ctx).types →
       InGenShape s → WritesOk imm s → AlphabetOk tvars maxStmtSeqLen n s →
       CallOkWith Leaf C.knownTypes ctx n s →
       ExprOk (octx := octx) (tvars := tvars) (pctx := pctx) ctx n s →
-      StatementNamesWF P s →
       ∃ ctx', Strata.Util.HMaps.Equiv ts' (procToTCtx ctx').types ∧
         ctx' = stepCtx ctx s ∧
-        (⟨[s], C', ctx'⟩ : GenStmtResult) ∈
+        (⟨[s], ctx'⟩ : GenStmtResult) ∈
           SPMF.support (genStmt (G := SPMF) octx tvars imm procs labels C ctx pctx n maxStmtSeqLen) := by
-  induction h using StatementWellTyped.rec (motive_2 := fun C ts L ss C' ts' _ =>
+  induction h using StatementWellTyped.rec (motive_2 := fun ts L ss ts' _ =>
     ∀ (ctx : VarCtx) (n : Nat),
       Strata.Util.HMaps.Equiv ts (procToTCtx ctx).types →
       InGenShapeList ss → WritesOkList imm ss → AlphabetOkList tvars maxStmtSeqLen n ss →
       CallOkWithList Leaf C.knownTypes ctx n ss →
       ExprOkList (octx := octx) (tvars := tvars) (pctx := pctx) ctx n ss →
-      StatementsNamesWF P ss →
       ∃ ctx', Strata.Util.HMaps.Equiv ts' (procToTCtx ctx').types ∧
         ctx' = stepCtxList ctx ss ∧
-        ((ss, C', ctx') : List Statement × LContext CoreLParams × VarCtx) ∈
+        ((ss, ctx') : List Statement × VarCtx) ∈
           SPMF.support
             (genStmtChain (G := SPMF) octx tvars imm procs L C ctx pctx n ss.length maxStmtSeqLen)) with
-  | cmd C ts L c ts' hc =>
-    intro ctx n hΓ hnf hwr hok hcall hexpr hnm
+  | cmd ts L c ts' hc =>
+    intro ctx n hΓ hnf hwr hok hcall hexpr
     have hc0 := hc
     cases hc with
     | cmd c2 _ hcmd =>
@@ -884,8 +818,8 @@ theorem spec_complete_at_with (P : Program) (imm : List (Identifier Unit)) (proc
       subst hmdc
       exact ⟨ctx, hequiv2.trans hΓ, rfl,
         hleaf C ts L _ ctx n pname tyArgs callArgs hc0 hΓ hcall⟩
-  | exit C ts L label md ts' hmem hequiv =>
-    intro ctx n hΓ hnf hwr hok hcall hexpr hnm
+  | exit ts L label md ts' hmem hequiv =>
+    intro ctx n hΓ hnf hwr hok hcall hexpr
     have hmdc : md = default := hnf
     subst hmdc
     refine ⟨ctx, hequiv.trans hΓ, rfl, ?_⟩
@@ -895,31 +829,20 @@ theorem spec_complete_at_with (P : Program) (imm : List (Identifier Unit)) (proc
     | cons hd tl =>
       rw [SPMF.mem_support_iff_may]; unfold genExitStmt; walk
       exact ⟨label, hmem, rfl⟩
-  | typeDecl C C' Γ L tc md Δ _ hoktc hequiv =>
-    intro ctx n hΓ hnf hwr hok hcall hexpr hnm
-    have hmdc : md = default := hnf
-    subst hmdc
-    obtain ⟨hlocal, hname_tc, hlen, hparams⟩ := hok
-    refine ⟨ctx, hequiv.trans hΓ, rfl, ?_⟩
-    refine genTypeDeclStmt_mem procs C ctx n _ ?_
-    rw [SPMF.mem_support_iff_may, genTypeDeclStmt]
-    walk [(mem_law (genTypeConstructor_complete n tc hlocal hname_tc hlen hparams)).obs]
-    refine ⟨_, rfl, ?_⟩
-    rw [hoktc]
-  | block C ts Cb tsb L label body md ts' hlabel hbody hequiv ihbody =>
-    intro ctx n hΓ hnf hwr hok hcall hexpr hnm
+  | block ts tsb L label body md ts' hlabel hbody hequiv ihbody =>
+    intro ctx n hΓ hnf hwr hok hcall hexpr
     cases n with
     | zero => exact absurd hok (by simp [AlphabetOk])
     | succ m =>
       obtain ⟨hlabelname, hlen, hokbody⟩ := hok
       obtain ⟨hmdc, hnfbody⟩ := hnf
       subst hmdc
-      obtain ⟨ctxb, hctxb, _, hbodymem⟩ := ihbody ctx m hΓ hnfbody hwr hokbody hcall hexpr hnm
+      obtain ⟨ctxb, hctxb, _, hbodymem⟩ := ihbody ctx m hΓ hnfbody hwr hokbody hcall hexpr
       refine ⟨ctx, hequiv.trans hΓ, rfl, ?_⟩
-      exact block_mem procs C ctx m label body Cb ctxb body.length hlen hbodymem
+      exact block_mem procs C ctx m label body ctxb body.length hlen hbodymem
         (genFreshLabel_complete L label hlabelname hlabel)
-  | ite_det C ts Ct tst Ce tse L cond thenb elseb md ts' _ hthen helse hequiv iht ihe =>
-    intro ctx n hΓ hnf hwr hok hcall hexpr hnm
+  | ite_det ts tst tse L cond thenb elseb md ts' _ hthen helse hequiv iht ihe =>
+    intro ctx n hΓ hnf hwr hok hcall hexpr
     cases n with
     | zero => exact absurd hok (by simp [AlphabetOk])
     | succ m =>
@@ -928,13 +851,13 @@ theorem spec_complete_at_with (P : Program) (imm : List (Identifier Unit)) (proc
       subst hmdc
       obtain ⟨hcallt, hcalle⟩ := hcall
       obtain ⟨hwrt, hwre⟩ := hwr
-      obtain ⟨ctxt, hctxt, _, htmem⟩ := iht ctx m hΓ hnft hwrt hokt hcallt hexpr.2.1 hnm.1
-      obtain ⟨ctxe, hctxe, _, hemem⟩ := ihe ctx m hΓ hnfe hwre hoke hcalle hexpr.2.2 hnm.2
+      obtain ⟨ctxt, hctxt, _, htmem⟩ := iht ctx m hΓ hnft hwrt hokt hcallt hexpr.2.1
+      obtain ⟨ctxe, hctxe, _, hemem⟩ := ihe ctx m hΓ hnfe hwre hoke hcalle hexpr.2.2
       refine ⟨ctx, hequiv.trans hΓ, rfl, ?_⟩
-      exact ite_det_mem procs C ctx m cond thenb elseb Ct ctxt Ce ctxe thenb.length elseb.length
+      exact ite_det_mem procs C ctx m cond thenb elseb ctxt ctxe thenb.length elseb.length
         htlen helen (hexpr.1 cond rfl) htmem hemem
-  | ite_nondet C ts Ct tst Ce tse L thenb elseb md ts' hthen helse hequiv iht ihe =>
-    intro ctx n hΓ hnf hwr hok hcall hexpr hnm
+  | ite_nondet ts tst tse L thenb elseb md ts' hthen helse hequiv iht ihe =>
+    intro ctx n hΓ hnf hwr hok hcall hexpr
     cases n with
     | zero => exact absurd hok (by simp [AlphabetOk])
     | succ m =>
@@ -943,13 +866,13 @@ theorem spec_complete_at_with (P : Program) (imm : List (Identifier Unit)) (proc
       subst hmdc
       obtain ⟨hcallt, hcalle⟩ := hcall
       obtain ⟨hwrt, hwre⟩ := hwr
-      obtain ⟨ctxt, hctxt, _, htmem⟩ := iht ctx m hΓ hnft hwrt hokt hcallt hexpr.2.1 hnm.1
-      obtain ⟨ctxe, hctxe, _, hemem⟩ := ihe ctx m hΓ hnfe hwre hoke hcalle hexpr.2.2 hnm.2
+      obtain ⟨ctxt, hctxt, _, htmem⟩ := iht ctx m hΓ hnft hwrt hokt hcallt hexpr.2.1
+      obtain ⟨ctxe, hctxe, _, hemem⟩ := ihe ctx m hΓ hnfe hwre hoke hcalle hexpr.2.2
       refine ⟨ctx, hequiv.trans hΓ, rfl, ?_⟩
-      exact ite_nondet_mem procs C ctx m thenb elseb Ct ctxt Ce ctxe thenb.length elseb.length
+      exact ite_nondet_mem procs C ctx m thenb elseb ctxt ctxe thenb.length elseb.length
         htlen helen htmem hemem
-  | loop C ts Cb tsb L guard measure invs body md ts' _ _ _ hbody hequiv ihbody =>
-    intro ctx n hΓ hnf hwr hok hcall hexpr hnm
+  | loop ts tsb L guard measure invs body md ts' _ _ _ hbody hequiv ihbody =>
+    intro ctx n hΓ hnf hwr hok hcall hexpr
     cases n with
     | zero => exact absurd hok (by simp [AlphabetOk])
     | succ mm =>
@@ -957,36 +880,32 @@ theorem spec_complete_at_with (P : Program) (imm : List (Identifier Unit)) (proc
       obtain ⟨hmdc, hnfbody⟩ := hnf
       subst hmdc
       obtain ⟨ctxb, hctxb, _, hbodymem⟩ :=
-        ihbody ctx mm hΓ hnfbody hwr hokbody hcall hexpr.2.2.2 hnm
+        ihbody ctx mm hΓ hnfbody hwr hokbody hcall hexpr.2.2.2
       refine ⟨ctx, hequiv.trans hΓ, rfl, ?_⟩
-      refine loop_mem procs C ctx mm guard measure invs body Cb ctxb body.length hblen
+      refine loop_mem procs C ctx mm guard measure invs body ctxb body.length hblen
         ?_ ?_ ?_ hbodymem
       · exact genCondOrNondet_complete (mm+1) ctx guard hexpr.1
       · exact genOptMeasure_complete (mm+1) ctx measure hexpr.2.1
       · exact genInvariants_complete _ (mm+1) ctx invs hinvlen
           (fun p hp => ⟨hinvname p hp, hexpr.2.2.1 p hp⟩)
-  | nil C ts L ts' hequiv =>
-    rename_i ctx n hΓ _ _ _ _ _ _
+  | nil ts L ts' hequiv =>
+    rename_i ctx n hΓ _ _ _ _ _
     exact ⟨ctx, hequiv.trans hΓ, rfl, genStmtChain_nil_mem procs C ctx n⟩
-  | cons C C1 C2 ts ts1 ts2 L s ss hs hss ihs ihss =>
-    rename_i ctx n hΓ hnf hwr hok hcall hexpr hnm
+  | cons ts ts1 ts2 L s ss hs hss ihs ihss =>
+    rename_i ctx n hΓ hnf hwr hok hcall hexpr
     obtain ⟨hnfs, hnfss⟩ := hnf
     obtain ⟨hwrs, hwrss⟩ := hwr
     obtain ⟨hoks, hokss⟩ := hok
     obtain ⟨hcalls, hcallss⟩ := hcall
     -- The head produces `[s]` at scope `ctx1 = stepCtx ctx s` (pinned by `ihs`); the
     -- tail continues from there, so its threaded `CallOkWithList`/scope line up exactly.
-    obtain ⟨ctx1, hctx1, hstep1, hsmem⟩ := ihs ctx n hΓ hnfs hwrs hoks hcalls hexpr.1 hnm.1
+    obtain ⟨ctx1, hctx1, hstep1, hsmem⟩ := ihs ctx n hΓ hnfs hwrs hoks hcalls hexpr.1
     subst hstep1
-    have hcallss' : CallOkWithList Leaf C1.knownTypes (stepCtx ctx s) n ss := by
-      rw [stepKt_of_wellTyped hs]
-      exact hcallss
     obtain ⟨ctx2, hctx2, hstep2, hssmem⟩ :=
-      ihss (stepCtx ctx s) n hctx1 hnfss hwrss hokss hcallss' hexpr.2
-        (statementsNamesWF_tail hnm)
+      ihss (stepCtx ctx s) n hctx1 hnfss hwrss hokss hcallss hexpr.2
     refine ⟨ctx2, hctx2, ?_, ?_⟩
     · show ctx2 = stepCtxList ctx (s :: ss); rw [hstep2]; rfl
-    · have hcons := genStmtChain_cons_mem procs C ctx n ss.length ⟨[s], C1, stepCtx ctx s⟩ ss C2
+    · have hcons := genStmtChain_cons_mem procs C ctx n ss.length ⟨[s], stepCtx ctx s⟩ ss
         ctx2 hsmem hssmem
       simpa using hcons
 
@@ -995,28 +914,25 @@ theorem spec_complete_at_with (P : Program) (imm : List (Identifier Unit)) (proc
     alphabet kernel (`AlphabetOk` at some size `n`), the call recipe (`CallOk`) and expression
     reachability (`ExprOk`), is in `genStmt`'s support at the exact statement, with an output
     scope (through `procToTCtx`) equivalent to the output scopes of the typing, for any list `imm`
-    of immutable variables under the write condition `WritesOk imm`. The statement also meets
-    `StatementNamesWF`: it declares no local type named like a declaration of `P`, as
-    `ProgramNamesWF` requires. -/
+    of immutable variables under the write condition `WritesOk imm`. -/
 theorem spec_complete_at (P : Program) (imm : List (Identifier Unit)) (procs : ProcSigCtx)
     (C : LContext CoreLParams) (ts : TypeScopes) (labels : List String)
-    (s : Statement) (C' : LContext CoreLParams) (ts' : TypeScopes)
-    (h : StatementWellTyped P C ts labels s C' ts') :
+    (s : Statement) (ts' : TypeScopes)
+    (h : StatementWellTyped P C ts labels s ts') :
     ∀ (ctx : VarCtx) (n : Nat),
       Strata.Util.HMaps.Equiv ts (procToTCtx ctx).types →
       InGenShape s → WritesOk imm s → AlphabetOk tvars maxStmtSeqLen n s →
       CallOk (octx := octx) (tvars := tvars) (pctx := pctx) imm procs C.knownTypes ctx n s →
       ExprOk (octx := octx) (tvars := tvars) (pctx := pctx) ctx n s →
-      StatementNamesWF P s →
       ∃ ctx', Strata.Util.HMaps.Equiv ts' (procToTCtx ctx').types ∧
         ctx' = stepCtx ctx s ∧
-        (⟨[s], C', ctx'⟩ : GenStmtResult) ∈
+        (⟨[s], ctx'⟩ : GenStmtResult) ∈
           SPMF.support
             (genStmt (G := SPMF) octx tvars imm procs labels C ctx pctx n maxStmtSeqLen) :=
-  fun ctx n hΓ hnf hwr hok hcall hexpr hnm =>
+  fun ctx n hΓ hnf hwr hok hcall hexpr =>
     spec_complete_at_with P imm procs _
       (fun C ts L ts' ctx n pname tyArgs callArgs hwt hΓ hleaf =>
         callLeaf_complete P imm procs C ts L ts' ctx n pname tyArgs callArgs hwt hΓ hleaf)
-      C ts labels s C' ts' h ctx n hΓ hnf hwr hok hcall hexpr hnm
+      C ts labels s ts' h ctx n hΓ hnf hwr hok hcall hexpr
 
 end StrataGenerators.Stmt.SpecComplete

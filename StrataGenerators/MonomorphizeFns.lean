@@ -329,10 +329,13 @@ and `checkMonoSecondRun`, whose claims need a well-typed input. -/
 abbrev checkMonoAllFuncsMonomorphic (p : Program) : Prop :=
   onOutput p [] polyProgramFuncNames = []
 
-/-- **No entry of the factory that the pass built keeps its type parameters**, except a meta-operator for a
-    trigger, which the pass exempts by name. `polyFactoryNames` applies exactly that exemption. -/
+/-- **No factory entry that the pass adds for the program keeps its type parameters.** The pass
+    keeps every function of the seed factory `Core.Factory`, polymorphic built-ins included, so the
+    claim is about the other entries: the copies of the program's functions. A trigger meta-operator
+    is exempt by name, as `polyFactoryNames` says. -/
 abbrev checkMonoFactoryMonomorphic (p : Program) : Prop :=
-  ((monoFactory p).map polyFactoryNames).getD [] = []
+  ((monoFactory p).map fun F =>
+    (polyFactoryNames F).filter (· ∉ polyFactoryNames Core.Factory)).getD [] = []
 
 /-- **The output type checks**, against the factory that the pass built.
 

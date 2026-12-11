@@ -223,24 +223,30 @@ theorem arrow_mem_initialReserved {baseTypes : List String}
 
 /-! ## `SimpleTyArities` preservation
 
-The `init` rules and `signatureWellKinded` need the ambient context to register the eight
-type constructors at their own arities. The fold only *grows* `knownTypes` (with
+The `init` rules and `signatureWellKinded` need the ambient context to register the twelve
+type constructors of a generable type at their own arities. The fold only *grows* `knownTypes` (with
 `insertIfNew`, which never overwrites). Therefore each step keeps the property. -/
 
-/-- `coreContext` registers each of the eight type constructors at its own arity. -/
+/-- Core registers the string type of every carrier at arity 0. -/
+theorem coreKnownTypes_strTyName (c : Strata.Str.Carrier) :
+    (Core.KnownTypes : Lambda.KnownTypes)[strTyName c]? = some 0 := by
+  cases c <;> (rw [Core.knownTypes_getElem?]; rfl)
+
+/-- `coreContext` registers each of the twelve type constructors of a generable type at its own
+    arity. -/
 theorem coreContextSimpleTyArities : SimpleTyArities DatatypeGen.coreContext := by
-  refine ⟨?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_⟩
+  refine ⟨?_, ?_, coreKnownTypes_strTyName, ?_, ?_, ?_, ?_, ?_⟩
   all_goals (show Core.KnownTypes[_]? = some _; rw [Core.knownTypes_getElem?]; rfl)
 
-/-- `SimpleTyArities` survives an `insertIfNew` on `knownTypes`: the eight bindings it
-    asserts are already present, and `insertIfNew` never overwrites. -/
+/-- `SimpleTyArities` survives an `insertIfNew` on `knownTypes`: the bindings it asserts are
+    already present, and `insertIfNew` never overwrites. -/
 theorem simpleTyArities_of_insertIfNew {C C' : LContext CoreLParams} {nm : String} {ar : Nat}
     (h : C'.knownTypes = C.knownTypes.insertIfNew nm ar) (hC : SimpleTyArities C) :
     SimpleTyArities C' := by
-  refine ⟨?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_⟩
+  refine ⟨?_, ?_, fun c => ?_, ?_, ?_, ?_, ?_, ?_⟩
   · rw [h]; exact getElem?_insertIfNew_of_getElem? hC.bool
   · rw [h]; exact getElem?_insertIfNew_of_getElem? hC.int
-  · rw [h]; exact getElem?_insertIfNew_of_getElem? hC.string
+  · rw [h]; exact getElem?_insertIfNew_of_getElem? (hC.strings c)
   · rw [h]; exact getElem?_insertIfNew_of_getElem? hC.real
   · rw [h]; exact getElem?_insertIfNew_of_getElem? hC.regex
   · rw [h]; exact getElem?_insertIfNew_of_getElem? hC.arrow
@@ -257,7 +263,7 @@ theorem simpleTyArities_of_addMutualBlock {C C' : LContext CoreLParams}
     (hC : SimpleTyArities C) : SimpleTyArities C' :=
   ⟨addMutualBlock_knownTypes_getElem? h hC.bool,
    addMutualBlock_knownTypes_getElem? h hC.int,
-   addMutualBlock_knownTypes_getElem? h hC.string,
+   fun c => addMutualBlock_knownTypes_getElem? h (hC.strings c),
    addMutualBlock_knownTypes_getElem? h hC.real,
    addMutualBlock_knownTypes_getElem? h hC.regex,
    addMutualBlock_knownTypes_getElem? h hC.arrow,

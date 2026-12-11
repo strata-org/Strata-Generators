@@ -122,7 +122,7 @@ def isCallStmt : Statement → Bool
 def stmtsGen (θ : Tuning) (s : Nat) : Gen (List Statement) := do
   let size := max 1 (min 3 s)
   let len := max 1 s
-  let (ss, _, _) ← genProgramStmtsT (G := Plausible.Gen) θ coreMonoOps [] size len
+  let (ss, _) ← genProgramStmtsT (G := Plausible.Gen) θ coreMonoOps [] size len
   pure ss
 
 structure StmtStats where
@@ -135,7 +135,6 @@ structure StmtStats where
   loop : Nat := 0
   loop2 : Nat := 0
   exit : Nat := 0
-  typeDecl : Nat := 0
   call : Nat := 0
   invLoop : Nat := 0
   loopElim : Nat := 0
@@ -158,7 +157,6 @@ def stmtRow (θ : Tuning) (samples maxSize : Nat) : IO (List String) := do
         loop := t.loop + (if nest ≥ 1 then 1 else 0)
         loop2 := t.loop2 + (if nest ≥ 2 then 1 else 0)
         exit := t.exit + (if countExitStmts ss != 0 then 1 else 0)
-        typeDecl := t.typeDecl + (if countTypeDeclStmts ss != 0 then 1 else 0)
         call := t.call + (if countStmtsByList isCallStmt ss != 0 then 1 else 0)
         invLoop := t.invLoop + (if hasInvLoopStmts ss then 1 else 0)
         loopElim := t.loopElim + (if stmtsEq (loopElimStmts ss) ss then 0 else 1)
@@ -168,12 +166,12 @@ def stmtRow (θ : Tuning) (samples maxSize : Nat) : IO (List String) := do
         size := t.size + sizeStmts ss }
   let k := t.n - t.dropped
   pure [pct t.loop k, pct t.loop2 k, pct t.invLoop k, pct t.exit k,
-        pct t.typeDecl k, pct t.call k,
+        pct t.call k,
         pct t.loopElim k, pct t.anf k, pct t.kleene k,
         mean1 t.stmts k, mean1 t.size k, pct t.firstTry t.n, pct t.dropped t.n]
 
 def stmtHeaders : List String :=
-  ["loop", "loop²", "invLoop", "exit", "tyDecl", "call",
+  ["loop", "loop²", "invLoop", "exit", "call",
    "LpElim≠", "ANF≠id", "Kleene✓", "#stmts", "astSize", "1st-try", "dropped"]
 
 -- ══════════════════════════════════════════════════════════════════════════

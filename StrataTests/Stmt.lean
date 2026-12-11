@@ -64,8 +64,8 @@ def loopElimZeroLoops : TestDecl :=
   .property "stmt: LoopElim eliminates all loops"
     fun (gs : GenStmts) => checkLoopElimZeroLoops gs.stmts
 
-/-- `StmtToKleeneStmt` is defined exactly when the block holds no `exit` and
-    no `typeDecl`. It is also not defined when the block holds a loop that has an invariant.
+/-- `StmtToKleeneStmt` is defined exactly when the block holds no `exit` and no procedure call.
+    It is also not defined when the block holds a loop that has an invariant.
     The panel gives the verdict on definedness *and* the reason for it, so this property keeps
     a panel of its own. -/
 @[strata_property]

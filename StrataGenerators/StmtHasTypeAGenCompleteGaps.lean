@@ -7,11 +7,10 @@ open StrataGenerators.Stmt StrataGenerators.Procedure StrataGenerators.Function
 # The side conditions of `spec_complete_at` are necessary
 
 `spec_complete_at` in `StmtHasTypeAGenComplete.lean` carries five side conditions, `InGenShape`,
-`WritesOk`, `AlphabetOk`, `CallOk` and `ExprOk`, and the names premise `StatementNamesWF`. This
-file shows that two of the five, `InGenShape` and `AlphabetOk`, cannot be
-removed. For each of the two, it gives a statement that is well-typed under `StatementWellTyped`
-but is not in the support of `genStmt`. Therefore no completeness theorem holds for `genStmt`
-without a side condition of this kind.
+`WritesOk`, `AlphabetOk`, `CallOk` and `ExprOk`. This file shows that two of the five, `InGenShape`
+and `AlphabetOk`, cannot be removed. For each of the two, it gives a statement that is well-typed
+under `StatementWellTyped` but is not in the support of `genStmt`. Therefore no completeness theorem
+holds for `genStmt` without a side condition of this kind.
 
 ## The two gaps
 
@@ -44,9 +43,8 @@ Three upstream predicates look close to the side conditions, but none of them
 discharges one:
 
 * `Imperative.Stmt.stripMetaData` erases the metadata of a `block`, an `ite`, a
-  `loop`, an `exit` and a `typeDecl`. It leaves a `.cmd` node
-  untouched. The gap of `metadata_gap` is at a `.cmd` node, so this function
-  cannot close it.
+  `loop` and an `exit`. It leaves a `.cmd` node untouched. The gap of `metadata_gap` is at a
+  `.cmd` node, so this function cannot close it.
 * The call rule's own premise `Core.WF.WFcallProp` gives the `Nodup` fact for the
   write keys of a call (`lhsWF`), and its in-scope premise gives that no write key needs
   an `init`. `call_written_nodup` and `call_no_init` derive both inside `spec_complete_at`, so
@@ -87,11 +85,11 @@ theorem initChain_append_call_singleton {L : List (Identifier Unit × LMonoTy)}
 /-- A one-statement `.cmd` group that `genCallTail` produces is a call whose argument list is a
     `mkArgs` recipe over the callee's in-out block and the out arguments. -/
 theorem genCallTail_cmd_inv {C : LContext CoreLParams} {ctx : VarCtx} {n : Nat} {s : ProcSig}
-    {σ : List (TyIdentifier × LMonoTy)} {T : @LMonoTySignature Unit} {C' : LContext CoreLParams}
+    {σ : List (TyIdentifier × LMonoTy)} {T : @LMonoTySignature Unit}
     {ctx' : VarCtx} {ce : Command} {r : GenStmtResult} {pctx : PolyOpCtx}
     (hr : r ∈ SPMF.support
       (genCallTail (G := SPMF) octx tvars immutableVars C ctx n pctx s σ T))
-    (heq : r = ⟨[Stmt.cmd ce], C', ctx'⟩) :
+    (heq : r = ⟨[Stmt.cmd ce], ctx'⟩) :
     ∃ (exprs : List Expression.Expr) (mask : List Bool),
       ce = CmdExt.call s.pname
         (callTyArgs s.typeArgs σ)
@@ -105,11 +103,11 @@ theorem genCallTail_cmd_inv {C : LContext CoreLParams} {ctx : VarCtx} {n : Nat} 
 /-- A one-statement `.cmd` group that `genCallStmtMatch` produces is a call whose argument list is
     a `mkArgs` recipe over the callee's in-out block. -/
 theorem genCallStmtMatch_cmd_inv (immutableVars : List (Identifier Unit)) (procs : ProcSigCtx)
-    (C C' : LContext CoreLParams) (ctx ctx' : VarCtx) (n : Nat) (ce : Command)
+    (C : LContext CoreLParams) (ctx ctx' : VarCtx) (n : Nat) (ce : Command)
     (r : GenStmtResult)
     (hr : r ∈ SPMF.support
       (genCallStmtMatch (G := SPMF) octx tvars immutableVars procs C ctx n []))
-    (heq : r = ⟨[Stmt.cmd ce], C', ctx'⟩) :
+    (heq : r = ⟨[Stmt.cmd ce], ctx'⟩) :
     ∃ (s : ProcSig) (targets : @LMonoTySignature Unit) (σvals : List LMonoTy)
         (exprs : List Expression.Expr) (mask : List Bool),
         s ∈ procs ∧
@@ -124,12 +122,12 @@ theorem genCallStmtMatch_cmd_inv (immutableVars : List (Identifier Unit)) (procs
     `[.cmd ce]` in exactly three ways. Either `genCmd` produced an imperative
     command, or `genCallStmt` produced a call whose argument list is a `mkArgs`
     recipe, or `genCallStmtMatch` produced a call whose argument list is a `mkArgs`
-    recipe with some targets. The other six branches produce a `block`, an `ite`, a `loop`, an
-    `exit` or a `typeDecl`, so they cannot produce a `.cmd`. -/
+    recipe with some targets. The other five branches produce a `block`, an `ite`, a `loop` or an
+    `exit`, so they cannot produce a `.cmd`. -/
 theorem mem_genStmt_cmd_inv (immutableVars : List (Identifier Unit)) (procs : ProcSigCtx)
-    (labels : List String) (C C' : LContext CoreLParams) (ctx ctx' : VarCtx) (n : Nat)
+    (labels : List String) (C : LContext CoreLParams) (ctx ctx' : VarCtx) (n : Nat)
     (ce : Command)
-    (h : (⟨[Stmt.cmd ce], C', ctx'⟩ : GenStmtResult) ∈
+    (h : (⟨[Stmt.cmd ce], ctx'⟩ : GenStmtResult) ∈
       SPMF.support (genStmt (G := SPMF) octx tvars immutableVars procs labels C ctx [] n maxStmtSeqLen)) :
     (∃ c, ce = CmdExt.cmd c ∧ (⟨c, ctx'⟩ : GenCmdResult) ∈
         SPMF.support
@@ -148,15 +146,14 @@ theorem mem_genStmt_cmd_inv (immutableVars : List (Identifier Unit)) (procs : Pr
         ce = CmdExt.call s.pname
           (callTyArgs s.typeArgs (s.typeArgs.zip σvals))
           (StrataGenerators.Stmt.mkArgs s.M targets exprs mask) default) := by
-  refine (?_ : IsSoundFor _ (fun (r : GenStmtResult) => r = ⟨[Stmt.cmd ce], C', ctx'⟩ → _)) _ h rfl
+  refine (?_ : IsSoundFor _ (fun (r : GenStmtResult) => r = ⟨[Stmt.cmd ce], ctx'⟩ → _)) _ h rfl
   rw [IsSoundFor.iff_obs]
   cases n <;> rw [genStmt] <;>
-    unfold genCmdStmt genExitStmt genTypeDeclStmt genCallStmt <;>
+    unfold genCmdStmt genExitStmt genCallStmt <;>
     walk [(isSoundFor_self_support (genCmd _ _ _ _ _ _ _ _)).obs,
       (isSoundFor_self_support (List.mapM (m := SPMF) _ _)).obs,
       (isSoundFor_self_support (listOf (elements [true, false] _))).obs,
       (isSoundFor_self_support (genCallStmtMatch _ _ _ _ _ _ _ _)).obs,
-      (isSoundFor_self_support (genTypeConstructor _)).obs,
       (isSoundFor_self_support (genFreshLabel _)).obs,
       (isSoundFor_self_support (genStmtChain _ _ _ _ _ _ _ _ _ _ _)).obs,
       (isSoundFor_self_support (genLExpr _ _ _ _ _ _ _)).obs,
@@ -166,11 +163,11 @@ theorem mem_genStmt_cmd_inv (immutableVars : List (Identifier Unit)) (procs : Pr
   all_goals (rename_i heq; try simp only [GenStmtResult.mk.injEq, List.cons.injEq, Stmt.cmd.injEq,
     reduceCtorEq, false_and, and_true] at heq)
   all_goals first
-    | (obtain ⟨rfl, -, rfl⟩ := heq; exact Or.inl ⟨_, rfl, ‹_›⟩)
+    | (obtain ⟨rfl, rfl⟩ := heq; exact Or.inl ⟨_, rfl, ‹_›⟩)
     | (have hcall := initChain_append_call_singleton heq.1.symm
        simp only [Statement.call, Stmt.cmd.injEq] at hcall
        exact Or.inr (Or.inl ⟨_, _, _, _, ‹_›, hcall⟩))
-    | exact Or.inr (Or.inr (genCallStmtMatch_cmd_inv _ _ _ _ _ _ _ _ _ ‹_› ‹_›))
+    | exact Or.inr (Or.inr (genCallStmtMatch_cmd_inv _ _ _ _ _ _ _ _ ‹_› ‹_›))
 
 /-- **Inversion at an `assert` command.** `genAssertCmd` is the only branch of
     `genCmd` that produces an `assert`. It emits `default` metadata, and it draws
@@ -194,7 +191,7 @@ theorem mem_genCmd_assert_inv (immutableVars : List (Identifier Unit)) (ctx ctx'
 theorem assert_wt (P : Program) (C : LContext CoreLParams) (ts : TypeScopes) (L : List String)
     (l : String) (e : Expression.Expr) (md : Imperative.MetaData Expression)
     (he : ExprWellTyped C ts e .bool) :
-    StatementWellTyped P C ts L (Statement.assert l e md) C ts :=
+    StatementWellTyped P C ts L (Statement.assert l e md) ts :=
   .cmd _ _ _ _ _ (.cmd _ _ _ (.assert _ _ _ _ _ he (Strata.Util.HMaps.Equiv.refl _)))
 
 -- ── Gap 1: the metadata clause of `InGenShape` ───────────────────────────
@@ -221,13 +218,13 @@ def mdKey : Imperative.MetaDataElem Expression :=
 
     `assert_wt` gives the well-typedness of the body statement. -/
 theorem metadata_gap (immutableVars : List (Identifier Unit)) (procs : ProcSigCtx)
-    (labels : List String) (C C' : LContext CoreLParams) (ctx ctx' : VarCtx) (n : Nat)
+    (labels : List String) (C : LContext CoreLParams) (ctx ctx' : VarCtx) (n : Nat)
     (l : String) (e : Expression.Expr) (md : Imperative.MetaData Expression)
     (hmd : md ≠ default) :
-    (⟨[Statement.assert l e md], C', ctx'⟩ : GenStmtResult) ∉
+    (⟨[Statement.assert l e md], ctx'⟩ : GenStmtResult) ∉
       SPMF.support (genStmt (G := SPMF) octx tvars immutableVars procs labels C ctx [] n maxStmtSeqLen) := by
   intro h
-  rcases mem_genStmt_cmd_inv immutableVars procs labels C C' ctx ctx' n _ h with
+  rcases mem_genStmt_cmd_inv immutableVars procs labels C ctx ctx' n _ h with
     ⟨c, hce, hc⟩ | ⟨s, σvals, exprs, mask, _, hce⟩ | ⟨s, targets, σvals, exprs, mask, _, hce⟩
   · rw [CmdExt.cmd.injEq] at hce; subst hce
     exact hmd (mem_genCmd_assert_inv immutableVars ctx ctx' n l e md hc).1
@@ -256,17 +253,16 @@ example : (#[mdKey] : Imperative.MetaData Expression) ≠ default := by decide
     `emptyLabel_not_reachable`. `Core.formatProgram` renders it as the degenerate
     `assert [||]: true;`. `assert_wt` gives the well-typedness of the statement.
 
-    The same gap applies to the label of an `assume`, of a `cover`, of an invariant and of a `block`, to the
-    variable name of an `init`, and to the name of a type constructor. Each of those also comes from
-    `genIdentName`. -/
+    The same gap applies to the label of an `assume`, of a `cover`, of an invariant and of a
+    `block`, and to the variable name of an `init`. Each of those also comes from `genIdentName`. -/
 theorem label_gap (immutableVars : List (Identifier Unit)) (procs : ProcSigCtx)
-    (labels : List String) (C C' : LContext CoreLParams) (ctx ctx' : VarCtx) (n : Nat)
+    (labels : List String) (C : LContext CoreLParams) (ctx ctx' : VarCtx) (n : Nat)
     (l : String) (e : Expression.Expr)
     (hl : l ∉ SPMF.support (genIdentName (G := SPMF))) :
-    (⟨[Statement.assert l e default], C', ctx'⟩ : GenStmtResult) ∉
+    (⟨[Statement.assert l e default], ctx'⟩ : GenStmtResult) ∉
       SPMF.support (genStmt (G := SPMF) octx tvars immutableVars procs labels C ctx [] n maxStmtSeqLen) := by
   intro h
-  rcases mem_genStmt_cmd_inv immutableVars procs labels C C' ctx ctx' n _ h with
+  rcases mem_genStmt_cmd_inv immutableVars procs labels C ctx ctx' n _ h with
     ⟨c, hce, hc⟩ | ⟨s, σvals, exprs, mask, _, hce⟩ | ⟨s, targets, σvals, exprs, mask, _, hce⟩
   · rw [CmdExt.cmd.injEq] at hce; subst hce
     exact hl (mem_genCmd_assert_inv immutableVars ctx ctx' n l e default hc).2
@@ -377,7 +373,7 @@ def otherTargetCall : Statement :=
     the type of the formal. The call receives the result in a variable other than the callee's
     own parameter `r`, which `genCallStmt` cannot produce. -/
 theorem otherTargetCall_mem_genCallStmtMatch (C : LContext CoreLParams) (pctx : PolyOpCtx) :
-    ∃ d, (⟨[otherTargetCall], C, callerCtx⟩ : GenStmtResult) ∈
+    ∃ d, (⟨[otherTargetCall], callerCtx⟩ : GenStmtResult) ∈
       SPMF.support (genCallStmtMatch (G := SPMF) octx tvars [] [sigP] C callerCtx d pctx) := by
   have hone : ∃ d, (LExpr.const genLoc (.intConst 1) : LExpr') ∈ SPMF.support
       (genLExpr (G := SPMF) callerCtx.toFVarCtx octx pctx tvars [] d .int) :=
@@ -429,8 +425,8 @@ theorem otherTargetCall_mem_genCallStmtMatch (C : LContext CoreLParams) (pctx : 
     have hNodup : (StrataGenerators.Stmt.substSig [] sigP.M ++
         (show @LMonoTySignature Unit from [(⟨"z", ()⟩, LMonoTy.int)])).keys.Nodup := by decide
     have hannots : ([LExpr.const genLoc (.intConst 1)] : List LExpr').all
-        (binderAnnotsKnownIn C.knownTypes) = true := by
-      simp [binderAnnotsKnownIn, LExpr.binderAnnotations]
+        (annotsKnownIn C.knownTypes) = true := by
+      simp [annotsKnownIn, LExpr.binderAnnotations, LExpr.opAnnots]
     exact genCallTail_mem (octx := octx) (tvars := tvars) (immutableVars := [])
       (pctx := pctx) (C := C) (ctx := callerCtx) (d := d) (s := sigP) (σ := [])
       (T := [(⟨"z", ()⟩, LMonoTy.int)]) hMusable hNodup
