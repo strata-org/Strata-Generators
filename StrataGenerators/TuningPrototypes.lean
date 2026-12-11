@@ -121,12 +121,12 @@ needed, and the difference between them is the whole story of how tuning compose
     the `PSum`, because the shared auxiliary's result type is a `PSum.casesOn` and the two members
     return different types. -/
 @[reducible] private def SuppEq :
-    ∀ x : (_ : List String) ×' (_ : LContext CoreLParams) ×' (_ : VarCtx) ×' Nat ⊕'
-           (_ : List String) ×' (_ : LContext CoreLParams) ×' (_ : VarCtx) ×' (_ : Nat) ×' Nat,
+    ∀ x : (_ : List String) ×' (_ : VarCtx) ×' Nat ⊕'
+           (_ : List String) ×' (_ : VarCtx) ×' (_ : Nat) ×' Nat,
       (PSum.casesOn x (fun _ => SPMF GenStmtResult)
-        (fun _ => SPMF (List Statement × LContext CoreLParams × VarCtx))) →
+        (fun _ => SPMF (List Statement × VarCtx))) →
       (PSum.casesOn x (fun _ => SPMF GenStmtResult)
-        (fun _ => SPMF (List Statement × LContext CoreLParams × VarCtx))) → Prop
+        (fun _ => SPMF (List Statement × VarCtx))) → Prop
   | .inl _ => fun a b => SPMF.support a = SPMF.support b
   | .inr _ => fun a b => SPMF.support a = SPMF.support b
 
@@ -142,10 +142,11 @@ needed, and the difference between them is the whole story of how tuning compose
     `size = 0` list and the `size + 1` list; the `PSum.inr` member, `genStmtChain`, has no site of its
     own. -/
 theorem genStmt_mutual_tuned_support_eq (θ : Tuning) (octx : OpCtx) (tvars : List TyIdentifier)
-    (immutableVars : List (Identifier Unit)) (procs : ProcSigCtx) (pctx : PolyOpCtx) (maxStmtSeqLen : Nat) :
+    (immutableVars : List (Identifier Unit)) (procs : ProcSigCtx) (C : LContext CoreLParams)
+    (pctx : PolyOpCtx) (maxStmtSeqLen : Nat) :
     ∀ x, SuppEq x
-      (genStmt._mutual.tuned (G := SPMF) θ octx tvars immutableVars procs pctx maxStmtSeqLen x)
-      (genStmt._mutual (G := SPMF) octx tvars immutableVars procs pctx maxStmtSeqLen x) := by
+      (genStmt._mutual.tuned (G := SPMF) θ octx tvars immutableVars procs C pctx maxStmtSeqLen x)
+      (genStmt._mutual (G := SPMF) octx tvars immutableVars procs C pctx maxStmtSeqLen x) := by
   delta StrataGenerators.Stmt.genStmt._mutual StrataGenerators.Stmt.genStmt._mutual.tuned
   apply StrataGenerators.wellFounded_fix_rel
   intro x g g' hgg'
@@ -158,14 +159,14 @@ theorem genStmt_mutual_tuned_support_eq (θ : Tuning) (octx : OpCtx) (tvars : Li
     fun y hy => hgg' (.inr y) hy
   cases x with
   | inl a =>
-    obtain ⟨labels, C, ctx, n⟩ := a
+    obtain ⟨labels, ctx, n⟩ := a
     show SPMF.support _ = SPMF.support _
     dsimp only
     cases n with
     | zero => support_congr [hInl, hInr]
     | succ size => support_congr [hInl, hInr]
   | inr a =>
-    obtain ⟨labels, C, ctx, size, len⟩ := a
+    obtain ⟨labels, ctx, size, len⟩ := a
     show SPMF.support _ = SPMF.support _
     dsimp only
     cases len with
@@ -185,8 +186,8 @@ theorem genStmt_tuned_support_eq (θ : Tuning) (octx : OpCtx) (tvars : List TyId
         (genStmtT (G := SPMF) θ octx tvars immutableVars procs labels C ctx pctx size maxStmtSeqLen)
       = SPMF.support
         (genStmt (G := SPMF) octx tvars immutableVars procs labels C ctx pctx size maxStmtSeqLen) :=
-  genStmt_mutual_tuned_support_eq θ octx tvars immutableVars procs pctx maxStmtSeqLen
-    (.inl ⟨labels, C, ctx, size⟩)
+  genStmt_mutual_tuned_support_eq θ octx tvars immutableVars procs C pctx maxStmtSeqLen
+    (.inl ⟨labels, ctx, size⟩)
 
 /-- At every `θ`, the tuned statement chain reaches what `genStmtChain` reaches. This is the generator
     the statement family's harness draws from. -/
@@ -200,8 +201,8 @@ theorem genStmtChain_tuned_support_eq (θ : Tuning) (octx : OpCtx)
       = SPMF.support
         (genStmtChain (G := SPMF) octx tvars immutableVars procs labels C ctx pctx size len
           maxStmtSeqLen) :=
-  genStmt_mutual_tuned_support_eq θ octx tvars immutableVars procs pctx maxStmtSeqLen
-    (.inr ⟨labels, C, ctx, size, len⟩)
+  genStmt_mutual_tuned_support_eq θ octx tvars immutableVars procs C pctx maxStmtSeqLen
+    (.inr ⟨labels, ctx, size, len⟩)
 
 /-- At every `θ`, the tuned statement-list generator reaches what `genProgramStmts` reaches. -/
 theorem genProgramStmtsT_tuned_support_eq (θ : Tuning) (octx : OpCtx)
@@ -214,7 +215,7 @@ theorem genProgramStmtsT_tuned_support_eq (θ : Tuning) (octx : OpCtx)
     bodies. -/
 theorem genProcedureWith_support_congr
     {f g : List TyIdentifier → List (Identifier Unit) → LContext CoreLParams → VarCtx →
-      SPMF (List Statement × LContext CoreLParams × VarCtx)}
+      SPMF (List Statement × VarCtx)}
     (h : ∀ tv imm C' ctx, SPMF.support (f tv imm C' ctx) = SPMF.support (g tv imm C' ctx))
     (octx : OpCtx) (C : LContext CoreLParams) (size : Nat) (pctx : PolyOpCtx) :
     SPMF.support (StrataGenerators.Procedure.genProcedureWith f octx C size pctx)

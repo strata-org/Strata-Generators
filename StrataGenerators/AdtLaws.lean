@@ -597,7 +597,7 @@ def stmtAsserts (s : Statement) : List (String × Expression.Expr) :=
   | .block _ b _ => stmtsAsserts b
   | .ite _ t e _ => stmtsAsserts t ++ stmtsAsserts e
   | .loop _ _ _ b _ => stmtsAsserts b
-  | .exit _ _ | .typeDecl _ _ => []
+  | .exit _ _ => []
 
 /-- `stmtAsserts` over a list of statements. -/
 def stmtsAsserts (ss : List Statement) : List (String × Expression.Expr) :=

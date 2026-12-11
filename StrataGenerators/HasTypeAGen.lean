@@ -3200,51 +3200,7 @@ theorem knownInstance_int {C : LContext CoreLParams} (hC : SimpleTyArities C) :
 
 end StrataGenerators.Function
 
--- ── How a generator can change the context ──────────────────────────
---
--- Only one statement generator changes `C`. `genTypeDeclStmt` calls `addKnownTypeWithError`, which
--- *adds* one name and fails on a name that is already present. It therefore keeps each existing entry
--- of the known types, and that is all that `SimpleTyArities` and `WellKindedTy` read.
-
-/-- A successful `Identifiers.addWithError` inserts a *new* key only. Therefore each entry that is
-    already present keeps its value. -/
-theorem Identifiers.addWithError_mono {IDMeta} [DecidableEq IDMeta]
-    {m m' : Identifiers IDMeta} {x : Identifier IDMeta} {f : Strata.Message}
-    (h : Identifiers.addWithError m x f = .ok m') :
-    ∀ (n : String) (v : IDMeta), m[n]? = some v → m'[n]? = some v := by
-  intro n v hn
-  unfold Identifiers.addWithError at h
-  rcases hcti : Std.HashMap.containsThenInsertIfNew m x.name x.metadata with ⟨b, m2⟩
-  rw [hcti] at h
-  simp only at h
-  have hm2 : m2 = m.insertIfNew x.name x.metadata := by
-    rw [← Std.HashMap.containsThenInsertIfNew_snd (m := m) (k := x.name) (v := x.metadata), hcti]
-  split at h
-  · exact absurd h (by simp)
-  · simp only [Except.ok.injEq] at h
-    subst h; subst hm2
-    rw [Std.HashMap.getElem?_insertIfNew]
-    have hmem : n ∈ m := Std.HashMap.mem_iff_isSome_getElem?.mpr (by rw [hn]; rfl)
-    split
-    · rename_i hc
-      obtain ⟨hbeq, hnotmem⟩ := hc
-      rw [beq_iff_eq] at hbeq
-      subst hbeq
-      exact absurd hmem hnotmem
-    · exact hn
-
-/-- A declaration of a new type constructor keeps each arity that is already registered. -/
-theorem addKnownTypeWithError_mono {C C' : LContext CoreLParams} {k : KnownType}
-    {f : Strata.Message} (h : C.addKnownTypeWithError k f = .ok C') :
-    ∀ (n : String) (v : Nat), C.knownTypes[n]? = some v → C'.knownTypes[n]? = some v := by
-  intro n v hn
-  dsimp only [LContext.addKnownTypeWithError, bind, Except.instMonad, Except.bind] at h
-  split at h
-  · simp at h
-  · rename_i ks hadd
-    simp only [Except.ok.injEq] at h
-    subst h
-    exact Identifiers.addWithError_mono hadd n v hn
+-- ── How a declaration changes the context ──────────────────────────
 
 /-- A declaration of a new type constructor keeps the function table. -/
 theorem addKnownTypeWithError_functions {C C' : LContext CoreLParams} {k : KnownType}
@@ -3261,14 +3217,6 @@ theorem addKnownTypeWithError_functions {C C' : LContext CoreLParams} {k : Known
 @[simp] theorem addFactoryFunction_knownTypes {C : LContext CoreLParams}
     (fn : LFunc CoreLParams) : (C.addFactoryFunction fn).knownTypes = C.knownTypes := by
   simp only [LContext.addFactoryFunction]; split <;> rfl
-
-/-- `SimpleTyArities` transports along a known-type extension. -/
-theorem simpleTyArities_mono {C C' : LContext CoreLParams}
-    (h : ∀ (n : String) (v : Nat), C.knownTypes[n]? = some v → C'.knownTypes[n]? = some v)
-    (hC : SimpleTyArities C) : SimpleTyArities C' :=
-  { bool := h _ _ hC.bool, int := h _ _ hC.int, strings := fun c => h _ _ (hC.strings c)
-    real := h _ _ hC.real, regex := h _ _ hC.regex, arrow := h _ _ hC.arrow
-    map := h _ _ hC.map, seq := h _ _ hC.seq }
 
 -- ── `Map.values` under `insert` ──────────────────────────────────────
 

@@ -155,7 +155,7 @@ theorem genProcedure_sig_decomp {octx : OpCtx} {pctx : PolyOpCtx} {procs : ProcS
   simp only [genProcedure, genProcedureWith, mem_support_bind_iff, mem_support_pure_iff] at hp
   obtain ⟨name, _, typeArgs, _, M, _, rawInputOnly, _,
           rawOutputOnly, _, pre, _, post, _,
-          ⟨body, C', ctx'⟩, _, opq, _, _, _, rfl⟩ := hp
+          ⟨body, ctx'⟩, _, opq, _, _, _, rfl⟩ := hp
   refine ⟨M, disjointInputs rawInputOnly M,
           disjointInputs rawOutputOnly (M ++ disjointInputs rawInputOnly M), rfl, rfl, ?_, hnd⟩
   intro i hi
@@ -395,7 +395,6 @@ theorem genDeclStep_procs_step {s s' : GenState} {b : Bounds} {ds : List Decl}
   -- ProgramGen.Sound generates when both modules are imported.
   simp only [genAlias, mkAliasDecl, bind_assoc, pure_bind]
   walk [(true_law (genAbstractType (G := SPMF) s.reserved b.maxTyConArity)).obs,
-    (true_law (genDeclTypeName (G := SPMF) s.reserved)).obs,
     fun r k => (true_law (DatatypeGen.genFreshNames (G := SPMF) r k)).obs,
     fun tp => (true_law (genNonRecursiveArgTy (G := SPMF) s.baseTypes s.tyCons tp b.tySize)).obs,
     (true_law (genAxiom (G := SPMF) s.octx s.pctx s.reserved b.exprDepth)).obs,

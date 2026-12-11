@@ -36,16 +36,6 @@ theorem DeclsWellTyped.append {P : Program} {ts : TypeScopes} :
   | _ :: _, _, _, _, _, .cons _ _ _ _ _ _ hd hrest, h =>
     .cons _ _ _ _ _ _ hd (DeclsWellTyped.append hrest h)
 
-/-- The names of two consecutive lists of declarations are well formed exactly when those of each
-    list are. -/
-theorem declsNamesWF_append (P : Program) :
-    ∀ (xs ys : List Decl), DeclsNamesWF P (xs ++ ys) ↔ DeclsNamesWF P xs ∧ DeclsNamesWF P ys
-  | [], ys => by
-    simp only [List.nil_append, DeclsNamesWF, true_and]
-  | d :: xs, ys => by
-    simp only [List.cons_append, DeclsNamesWF, and_assoc]
-    exact and_congr_right fun _ => declsNamesWF_append P xs ys
-
 /-- A typing derivation for one procedure declaration gives the typing of the procedure and leaves
     the context unchanged. -/
 theorem declsWellTyped_proc_inv {P : Program} {C C' : LContext CoreLParams} {p : Procedure}
@@ -57,16 +47,6 @@ theorem declsWellTyped_proc_inv {P : Program} {C C' : LContext CoreLParams} {p :
     | proc _ _ _ hp =>
       cases hrest with
       | nil => exact ⟨hp, rfl⟩
-
-/-- A typed statement leaves the function table of the context unchanged. -/
-theorem statementWellTyped_functions {P : Program} {C C' : LContext CoreLParams}
-    {ts ts' : TypeScopes} {L : List String} {st : Statement}
-    (h : StatementWellTyped P C ts L st C' ts') : C'.functions = C.functions := by
-  cases h with
-  | typeDecl =>
-    rename_i hadd _
-    exact addKnownTypeWithError_functions_eq _ _ _ _ hadd
-  | _ => rfl
 
 /-- Extending a context by no function changes nothing. -/
 theorem factoryExtendedBy_nil {agrees : LFunc CoreLParams → LFunc CoreLParams → Prop}

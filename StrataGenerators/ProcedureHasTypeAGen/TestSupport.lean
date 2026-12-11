@@ -310,7 +310,6 @@ def stmtCFEquiv (s1 s2 : Statement) : Bool :=
   | .ite _ t1 e1 _, .ite _ t2 e2 _ => stmtsCFEquiv t1 t2 && stmtsCFEquiv e1 e2
   | .loop _ _ _ b1 _, .loop _ _ _ b2 _ => stmtsCFEquiv b1 b2
   | .exit l1 _, .exit l2 _ => l1 == l2
-  | .typeDecl _ _, .typeDecl _ _ => true
   | _, _ => false
 
 /-- Two statement lists have the same control-flow skeleton pointwise. -/
@@ -507,7 +506,6 @@ def stmtObligations (s : Statement) : Nat :=
     2 * (invariant.map (fun (_, inv) => obligationCount inv)).sum +
     stmtsObligations b
   | .exit _ _ => 0
-  | .typeDecl _ _ => 0
 
 /-- The obligations of a statement list, summed. -/
 def stmtsObligations (ss : List Statement) : Nat :=
@@ -542,7 +540,7 @@ def stmtAssertCount (s : Statement) : Nat :=
   | .block _ b _ => stmtsAssertCount b
   | .ite _ t e _ => stmtsAssertCount t + stmtsAssertCount e
   | .loop _ _ _ b _ => stmtsAssertCount b
-  | .exit _ _ | .typeDecl _ _ => 0
+  | .exit _ _ => 0
 
 /-- Count `assert` commands in a statement list. -/
 def stmtsAssertCount (ss : List Statement) : Nat :=
@@ -827,7 +825,7 @@ def stmtInits (s : Statement) : List (Expression.Ident × ExprOrNondet Expressio
   | .block _ b _ => stmtsInits b
   | .ite _ t e _ => stmtsInits t ++ stmtsInits e
   | .loop _ _ _ b _ => stmtsInits b
-  | .exit _ _ | .typeDecl _ _ => []
+  | .exit _ _ => []
 
 /-- Every `init` statement in a statement list, at any nesting depth. -/
 def stmtsInits (ss : List Statement) : List (Expression.Ident × ExprOrNondet Expression) :=
