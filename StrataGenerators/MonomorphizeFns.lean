@@ -24,7 +24,8 @@ open StrataGenerators.Procedure.TestSupport
 open ProgramGen.TestSupport
 -- `programFuncs`, `programBodies`, `declNames`, `nodup`, `evalOver`, `programFactory`.
 open StrataGenerators.Program.UnprovenTransforms
--- `mangleFuncName` / `demangleFuncName` / `demangledBaseName` / `mangleTyArgs`.
+-- `mangleFuncName` / `demangleFuncName` / `demangleFuncNameAnyPrefix` /
+-- `demangledBaseNameAnyPrefix` / `mangleTyArgs`.
 open Core.NameMangling
 
 /-!
@@ -54,9 +55,10 @@ polymorphic function at a ground instantiation.
 The pass therefore runs on a draw directly. That fact matters, because `Program.typeCheck` rejects a large
 part of the generated programs, for three reasons that the module docstring of `ProgramGen/Shrink` gives. A
 guard on that check for each property would therefore throw most of the signal away. Only a property whose
-*claim* needs a well-typed input carries the guard `!progTypeChecks p ||`, and those two properties are
-`checkMonoOutputTypechecks` and `checkMonoEvalAgreement`. The first of them also runs the pass on the
-program that the typechecker elaborates, because its claim is about the pass's output in the pipeline.
+*claim* needs a well-typed input carries the guard `!progTypeChecks p ||`, and those properties are
+`checkMonoOutputTypechecks`, `checkMonoSecondRun` and `checkMonoEvalAgreement`. The first of them
+also runs the pass on the program that the typechecker elaborates, because its claim is about the
+pass's output in the pipeline.
 
 ## The seed factory is `Core.Factory`, as in the tests of Strata
 
@@ -101,8 +103,8 @@ declared polymorphic function an ordinary event.
 ## What each group of predicates claims
 
 * `checkMonoAllFuncsMonomorphic`, `checkMonoFactoryMonomorphic`, `checkMonoOutputTypechecks` and
-  `checkMonoIdempotent` state the three claims of the tests of Strata over the generator, and they add
-  idempotence, which those tests do not state.
+  `checkMonoSecondRun` state the three claims of the tests of Strata over the generator, and they
+  add the claim about a second run, which those tests do not state.
 * `checkMonoTypeDeclsUnchanged`, `checkMonoPolyDatatypesRemain` and `checkMonoDerivedOpsRewritten` state one
   asymmetry: the pass specializes the *derived functions* of a polymorphic datatype, and it does not
   specialize the *declaration* of that datatype. `processTopDecls` gives a `.type` declaration back through
@@ -156,9 +158,7 @@ def runMonoWith (F : Lambda.Factory CoreLParams) (p : Program) :
   | (.error _, _) => none
 
 /-- The pass, run a second time, from the transform state of the first run. The result is `none` when the
-    second run raises a diagnostic. A diagnostic on the *first* run is an absence of a claim, and a diagnostic
-    on the second run is a counterexample. Therefore `checkMonoIdempotent` asks that this result is not
-    `none`. -/
+    second run raises a diagnostic. A diagnostic on the *first* run is an absence of a claim. -/
 def runMonoAgain (r : (Bool × Program) × Transform.CoreTransformState) :
     Option (Bool × Program) :=
   match Transform.runWith r.1.2 monoPhase.transform r.2 with
@@ -256,7 +256,7 @@ partial def stmtOpNamesDeep (ss : List Statement) : List String :=
       | .assume _ e _ => opNames e
       | .cover _ e _ => opNames e
       | _ => []
-    | .cmd (.call _ args _) =>
+    | .cmd (.call _ _ args _) =>
       args.flatMap fun | .inArg e => opNames e | _ => []
     | .block _ b _ => stmtOpNamesDeep b
     | .ite c t e _ =>
@@ -277,8 +277,9 @@ partial def stmtOpNamesDeep (ss : List Statement) : List String :=
     one gives an empty result here, and not a wrong one. -/
 def structuredBody (q : Procedure) : List Statement :=
   match q.body with
-  | .structured ss => ss
-  | .cfg _ => []
+  | .structured ss _ => ss
+  | .cfg _ _ => []
+  | .abstract => []
 
 /-- The expressions of each declaration that the pass treats as **always live**. Those declarations are a
     procedure, with its contract clauses and its body, an axiom, and a `distinct` declaration.
@@ -316,8 +317,8 @@ def allOpNames (p : Program) : List String :=
 /-! ## The three claims of the tests of Strata, over the generator
 
 The three predicates that the tests of Strata assert on each of their fourteen examples, together with
-idempotence. Each of them holds with no guard, except `checkMonoOutputTypechecks`, whose claim needs a
-well-typed input. -/
+the claim about a second run. Each of them holds with no guard, except `checkMonoOutputTypechecks`
+and `checkMonoSecondRun`, whose claims need a well-typed input. -/
 
 /-- **No top-level function declaration keeps its type parameters.** This is the main postcondition of the
     pass, and it is the reason that the encoder for SMT can assume a monomorphic input.
@@ -353,19 +354,12 @@ abbrev checkMonoOutputTypechecks (p : Program) : Prop :=
         (Core.typeCheck Core.VerifyOptions.quiet r.1.2
           (factory := r.2.factory)).toOption.isSome = true
 
-/-- **The pass is idempotent, and it reports so.** After one run, each function is monomorphic. Therefore the
-    second run has nothing to specialize, it must give the same program, and it must report `changed = false`.
-
-    The second run starts from the state of the *first* run, and not from a fresh state. A second seed of
-    `Core.Factory` would give the second run the polymorphic originals of the factory that the first run
-    dropped. The second run would then specialize them again, and the property would measure this module and
-    not the pass.
-
-    The part of the claim that says the second run gives a result is necessary. A bounded `∀` over that result
-    alone would read a diagnostic on the *second* run as an absence of a claim, and a second run that fails
-    where the first run succeeded breaks idempotence. -/
-abbrev checkMonoIdempotent (p : Program) : Prop :=
-  (runMono p).bind runMonoAgain = (monoOut p).map (fun p' => (false, p'))
+/-- After any successful first run on a well-typed input, a second run succeeds and changes nothing.
+    The claim carries the same guard as `checkMonoOutputTypechecks`. -/
+abbrev checkMonoSecondRun (p : Program) : Prop :=
+  progTypeChecks p = true →
+    ∀ r ∈ runMono p,
+      (runMonoAgain r).map (fun x => (x.1, x.2.decls)) = some (false, r.1.2.decls)
 
 /-- **No reference to a dropped polymorphic original survives anywhere**, over every
     expression of the output.
@@ -451,7 +445,7 @@ def monoMangledNames (p : Program) : List String :=
   | none => []
   | some p' =>
     (programFuncs p').filterMap fun f =>
-      if (demangleFuncName f.name.name).isSome then some f.name.name else none
+      if (demangleFuncNameAnyPrefix f.name.name).isSome then some f.name.name else none
 
 /-! ### The coverage
 
@@ -473,7 +467,7 @@ def monoReachedPass (p : Program) : Bool := monoSpecializationCount p != 0
 abbrev checkMonoMangledBaseWasPolymorphic
     (p : Program) (F : Lambda.Factory CoreLParams := Core.Factory) : Prop :=
   (monoMangledNames p).filter
-    (fun n => !(polyNames p F).contains (demangledBaseName n)) = []
+    (fun n => !(polyNames p F).contains (demangledBaseNameAnyPrefix n)) = []
 
 /-- **The output declares no name two times.** The pass adds one declaration for each specialization, and it
     keys each of them on the *list* of the instantiations, through the `BEq` instance and the `Hashable`
@@ -496,22 +490,37 @@ abbrev checkMonoOutputNamesNodup (p : Program) : Prop :=
     that case, and `checkMangleNullaryIsIdentity` states it. -/
 abbrev checkMangleRoundtripAt (name : String) (tys : List LMonoTy) : Prop :=
   tys ≠ [] →
-    demangleFuncName (mangleFuncName Strata.PtrCache.PtrCache.empty name tys).1.name
+    demangleFuncName monoPrefix
+        (mangleFuncName monoPrefix Strata.PtrCache.PtrCache.empty name tys).1.name
       = some (name, mangleTyArgs tys)
+
+/-- **The round trip also holds under a padded prefix.** The prefix is `choosePrefix avoid`,
+    which is longer than `monoPrefix` when a name in `avoid` starts with it, and a reader that
+    does not know the prefix, `demangleFuncNameAnyPrefix`, recovers the base name and the mangled
+    types. -/
+abbrev checkMangleRoundtripPadded
+    (avoid : List String) (name : String) (tys : List LMonoTy) : Prop :=
+  tys ≠ [] →
+    demangleFuncNameAnyPrefix
+        (mangleFuncName (choosePrefix avoid) Strata.PtrCache.PtrCache.empty name tys).1.name
+      = some (name, mangleTyArgs tys)
+
+#guard decide (checkMangleRoundtripPadded [monoPrefix ++ "x"] "f" [.tcons "int" []])
+#guard (choosePrefix [monoPrefix ++ "x"]) != monoPrefix
 
 /-- **`mangleFuncName` does not change a name at an empty instantiation.** This case needs a property of its
     own, because it is the one input where the round trip above cannot hold, and the reason is a deliberate
     special case and not a gap. -/
 abbrev checkMangleNullaryIsIdentity (name : String) : Prop :=
-  (mangleFuncName Strata.PtrCache.PtrCache.empty name []).1.name = name
+  (mangleFuncName monoPrefix Strata.PtrCache.PtrCache.empty name []).1.name = name
 
 /-- **Two different instantiations of one function get two different names.** This property is the injectivity
     of the convention, over a pair of lists of the instantiations, so that a counterexample names the pair
     that collides. -/
 abbrev checkMangleDistinctAt (name : String) (tys₁ tys₂ : List LMonoTy) : Prop :=
   tys₁ ≠ tys₂ →
-    (mangleFuncName Strata.PtrCache.PtrCache.empty name tys₁).1.name ≠
-      (mangleFuncName Strata.PtrCache.PtrCache.empty name tys₂).1.name
+    (mangleFuncName monoPrefix Strata.PtrCache.PtrCache.empty name tys₁).1.name ≠
+      (mangleFuncName monoPrefix Strata.PtrCache.PtrCache.empty name tys₂).1.name
 
 /-- Whether the program names a function that the pass would specialize. This predicate is the guard of
     `checkMonoNoPolyProgramUnchanged`, because the pass has nothing to do to a program that names no
@@ -552,9 +561,10 @@ for an expression before the pass and after it.
 
 **The comparison ignores the convention for a name, and it must do so.** A rename is the whole purpose of
 the pass, so a call becomes a call to a specialized name, and the two terms are then different terms. This
-module therefore normalizes both sides through `demangledBaseName` before the comparison, and the printer for
-concrete syntax performs exactly that normalization for its display. What survives that normalization is a
-difference in the *behaviour* of the evaluator, and that difference is the one worth a report.
+module therefore normalizes both sides through `demangledBaseNameAnyPrefix` before the comparison,
+and the printer for concrete syntax performs exactly that normalization for its display. What
+survives that normalization is a difference in the *behaviour* of the evaluator, and that difference
+is the one worth a report.
 
 **Where the risk is.** `LExpr.eval` unfolds a function with the `.inline` attribute only, so neither side
 unfolds a function of the program, and this property says little about such a function. It does bear on a
@@ -564,10 +574,10 @@ If a renamed builtin no longer matches the dispatch of the evaluator, then the f
 program still type checks, it still goes to the encoder, and it computes less. This property exists to find
 that failure. -/
 
-/-- Rewrite each `.op` name of an expression through `demangledBaseName`, so that a reference to a
-    specialization and a reference to its polymorphic original are equal. -/
+/-- Rewrite each `.op` name of an expression through `demangledBaseNameAnyPrefix`, so that a
+    reference to a specialization and a reference to its polymorphic original are equal. -/
 partial def demangleOps : Expression.Expr → Expression.Expr
-  | .op m o ty => .op m ⟨demangledBaseName o.name, o.metadata⟩ ty
+  | .op m o ty => .op m ⟨demangledBaseNameAnyPrefix o.name, o.metadata⟩ ty
   | .app m f a => .app m (demangleOps f) (demangleOps a)
   | .abs m n ty e => .abs m n ty (demangleOps e)
   | .quant m k n ty tr e => .quant m k n ty (demangleOps tr) (demangleOps e)

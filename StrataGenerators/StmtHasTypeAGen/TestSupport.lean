@@ -125,7 +125,7 @@ def stmtKind : Statement → String
     the construct under test. -/
 def hasKleeneUnsupported (ss : List Statement) : Bool :=
   countStmtsByList
-    (fun | .exit _ _ | .typeDecl _ _ | .cmd (.call _ _ _) => true
+    (fun | .exit _ _ | .typeDecl _ _ | .cmd (.call _ _ _ _) => true
          | _ => false) ss != 0
 
 /-- Whether a statement list contains any `loop` node carrying a non-empty
@@ -148,7 +148,7 @@ open Imperative
 
 /-- A trivial `assert true` command statement (a leaf, no loops/exits/etc.). -/
 private def leafStmt : Statement :=
-  Statement.assert "l" (.const () (.boolConst true)) .empty
+  Statement.assert "l" (.const genLoc (.boolConst true)) .empty
 
 /-- A loop whose body is a single leaf, wrapped in a block: 1 loop, 0 exits. -/
 private def loopInBlock : Statement :=
@@ -167,7 +167,7 @@ private def typeDeclStmt : Statement :=
 
 /-- A loop carrying one invariant (so `StmtToKleeneStmt` rejects it). -/
 private def invLoop : Statement :=
-  .loop .nondet none [("i", .const () (.boolConst true))] [] .empty
+  .loop .nondet none [("i", .const genLoc (.boolConst true))] [] .empty
 
 #guard countLoopsStmts [leafStmt] == 0
 #guard countLoopsStmts [loopInBlock] == 1
@@ -192,41 +192,47 @@ end Guards
 -- `HasInit`, …) all exist, so these transforms resolve directly on
 -- `List Statement` with no procedure/program wrapper.
 
-/-- Apply loop elimination to a statement list, run from a fresh
-    `CoreTransformState`. The function works on a statement list directly, and it needs no procedure and no
-    program.
+/-- Run a statement pass over a statement list until it reports no change, at most `fuel` rounds, as
+    `Transform.runProgramUntil` does over a program. One round of `Transform.runStmtsRec` does not
+    descend into the statements the pass returns, so a pass that replaces a statement by one that
+    holds the same kind of statement needs further rounds. -/
+def iterateStmtsRecM (f : Statement → Transform.CoreTransformM (Option (List Statement))) :
+    Nat → List Statement → Transform.CoreTransformM (List Statement)
+  | 0, ss => pure ss
+  | fuel + 1, ss => do
+    let (changed, ss') ← Transform.runStmtsRec f ss
+    if changed then iterateStmtsRecM f fuel ss' else pure ss'
 
-    Strata gives the pass as `Core.removeLoop`, which acts on one statement, and `Transform.runStmtsRec` in
-    `CoreTransformM` drives it over a statement list. This function drives it in the same way, and it gives
-    the input back unchanged when the pass throws. The pass throws on a loop that still carries an invariant
-    or a measure, and on a label
-    conflicts), since these properties are all of the shape
-    "if the input type-checks, so does the output". -/
+/-- Apply loop elimination to a statement list, run from a fresh `CoreTransformState`. The function
+    works on a statement list directly, and it needs no procedure and no program.
+
+    Strata gives the pass as `Core.removeLoop`, which acts on one statement. `Core.loopElim` repeats it
+    over a program, at most `numLoops p + 1` rounds, because a round leaves the loops nested inside a
+    replaced loop in place. This function repeats it over the statement list in the same way, at most
+    `countLoopsStmts ss + 1` rounds. It gives the input back unchanged when the pass throws. The pass
+    throws on a loop that still carries an invariant or a measure, so the properties built on this
+    function are of the shape "if the input type-checks, so does the output". -/
 def loopElimStmts (ss : List Statement) : List Statement :=
   match (StateT.run (ExceptT.run
-      (Transform.runStmtsRec Core.removeLoop ss))
+      (iterateStmtsRecM Core.removeLoop (countLoopsStmts ss + 1) ss))
       Transform.CoreTransformState.emp).fst with
-  | .ok (_, ss') => ss'
+  | .ok ss' => ss'
   | .error _ => ss
 
 /-- Run `InsertLoopInvariantAsserts` over a statement list to a fixed point, as
     `insertLoopInvariantAsserts` does over a program. One round decorates the outermost loops
     that carry an invariant or a measure, so `fuel` rounds reach nesting depth `fuel`. -/
-def insertLoopInvStmtsM : Nat → List Statement → Transform.CoreTransformM (List Statement)
-  | 0, ss => pure ss
-  | fuel + 1, ss => do
-    let (changed, ss') ← Transform.runStmtsRec Core.insertInvariantAsserts ss
-    if changed then insertLoopInvStmtsM fuel ss' else pure ss'
+def insertLoopInvStmtsM : Nat → List Statement → Transform.CoreTransformM (List Statement) :=
+  iterateStmtsRecM Core.insertInvariantAsserts
 
 /-- Apply the pipeline's two loop passes to a statement list in pipeline order:
     `InsertLoopInvariantAsserts`, which strips every invariant and measure, then `LoopElim`,
-    threading one `CoreTransformState` through both. The input comes back unchanged when a
-    pass throws. -/
+    each repeated to a fixed point and both threading one `CoreTransformState`. The input comes
+    back unchanged when a pass throws. -/
 def loopPipelineStmts (ss : List Statement) : List Statement :=
   let run : Transform.CoreTransformM (List Statement) := do
     let bare ← insertLoopInvStmtsM (countLoopsStmts ss + 1) ss
-    let (_, out) ← Transform.runStmtsRec Core.removeLoop bare
-    pure out
+    iterateStmtsRecM Core.removeLoop (countLoopsStmts ss + 1) bare
   match (StateT.run (ExceptT.run run) Transform.CoreTransformState.emp).fst with
   | .ok ss' => ss'
   | .error _ => ss
@@ -249,7 +255,7 @@ mutual
     (unreachable for generated statements). -/
 def toCmdStmt : Statement → Option (Stmt Expression (Cmd Expression))
   | .cmd (.cmd c) => some (.cmd c)
-  | .cmd (.call _ _ _) => none
+  | .cmd (.call _ _ _ _) => none
   | .block label body md => (fun b => .block label b md) <$> toCmdStmts body
   | .ite cond thenb elseb md => do
       let t ← toCmdStmts thenb
@@ -293,8 +299,8 @@ end
 -- The round trip really is the identity on the shapes the generator makes, which
 -- is what lets a `Cmd P`-shaped pass be lifted to a `Program` without changing
 -- anything the pass did not touch.
-#guard (toCmdStmts [Statement.assert "a" (.const () (.boolConst true)) .empty]).map
-  ofCmdStmts == some [Statement.assert "a" (.const () (.boolConst true)) .empty]
+#guard (toCmdStmts [Statement.assert "a" (.const genLoc (.boolConst true)) .empty]).map
+  ofCmdStmts == some [Statement.assert "a" (.const genLoc (.boolConst true)) .empty]
 
 /-- The transform from a deterministic statement list to a Kleene statement. The result is `none` if and only
     if the list holds a construct that has no counterpart in the Kleene form. Such a construct is an `exit`, a
@@ -336,11 +342,12 @@ def stmtsBoundNames : List Statement → List BoundName
   | s :: rest => stmtBoundNames s ++ stmtsBoundNames rest
 end
 
-/-- The names a procedure body binds; a control-flow-graph body is not inspected. -/
+/-- The names a procedure body binds; a control-flow-graph or abstract body is not inspected. -/
 def procBoundNames (p : Procedure) : List BoundName :=
   match p.body with
-  | .structured ss => stmtsBoundNames ss
-  | .cfg _ => []
+  | .structured ss _ => stmtsBoundNames ss
+  | .cfg _ _ => []
+  | .abstract => []
 
 /-- The formals of a declaration and the local variables of its body. -/
 def declVarNames : Decl → List String
@@ -425,8 +432,23 @@ def declWritesReservedType : Decl → Bool
     !block.all (·.constrs.all (·.args.all (mtyAllTyConsNames isAllowedName ·.2)))
   | .type (.con _) _ => false
 
+/-- Whether a procedure of `P` calls a procedure that has a type parameter occurring in none of
+    its input and output types. The checker cannot determine such a parameter at the call. -/
+def hasUndeterminedCallTyArg (P : Program) : Bool :=
+  P.decls.any fun
+    | .proc p _ => (bodyCmds p.body).any fun
+      | .call callee _ _ _ =>
+        match Program.Procedure.find? P callee with
+        | some q =>
+          let sigVars := LMonoTys.freeVars (q.header.inputs.values ++ q.header.outputs.values)
+          q.header.typeArgs.any (fun a => !sigVars.contains a)
+        | none => false
+      | .cmd _ => false
+    | _ => false
+
 /-- The reasons the checker may reject `P` that the typing spec allows, as tags: a reserved
-    name (one `Lambda.isAllowedName` refuses) or a clash between names of different kinds. -/
+    name (one `Lambda.isAllowedName` refuses), a clash between names of different kinds, or a call
+    that leaves a type parameter of the callee undetermined. -/
 def expectedRejectionCauses (P : Program) : List String :=
   (if P.decls.any (fun d => (declBoundNames d).any (!Lambda.isAllowedName ·)
       || declWritesReservedType d) then
@@ -434,9 +456,11 @@ def expectedRejectionCauses (P : Program) : List String :=
     ++ (if hasDeclKindClash P then ["decl-kind-clash"] else [])
     ++ (if hasVarFunctionClash P then ["var-function-clash"] else [])
     ++ (if hasLocalTypeClash P then ["local-type-clash"] else [])
+    ++ (if hasUndeterminedCallTyArg P then ["undetermined-call-tyarg"] else [])
 
-/-- Whether a checker rejection of `P` is expected: `P` has a reserved name or a clash between
-    names of different kinds. Every other rejection of a generated program is a failure. -/
+/-- Whether a checker rejection of `P` is expected: `P` has a reserved name, a clash between names
+    of different kinds, or a call that leaves a type parameter undetermined. Every other rejection
+    of a generated program is a failure. -/
 def checkerRejectionExpected (P : Program) : Bool := !(expectedRejectionCauses P).isEmpty
 
 -- ── The six `Bool` check predicates ──────────────────────────────────────
@@ -462,7 +486,8 @@ def checkTypeChecks (ss : List Statement) : Bool :=
     `dummyProc`. -/
 def checkTypeCheckerComplete (ss : List Statement) : Bool :=
   checkTypeChecks ss ||
-    checkerRejectionExpected { decls := [.proc { dummyProc with body := .structured ss } .empty] }
+    checkerRejectionExpected
+      { decls := [.proc { dummyProc with body := .structured ss false } .empty] }
 
 /-- **LoopElim preserves typeability.** A preservation property is
     inherently conditional: a transform can only be blamed for *breaking* an
@@ -490,6 +515,22 @@ def checkAnfIdempotent (ss : List Statement) : Bool :=
     genuinely FAILS if ANF turns an accepted statement list into a rejected one. -/
 def checkAnfPreservesTyping (ss : List Statement) : Bool :=
   !checkTypeChecks ss || checkTypeChecks (anfStmts ss)
+
+/-- The body `var o : real; o := real.neg(o); o := real.neg(o)`, with each free variable and the
+    operator annotated so that common subexpression elimination fires on the repeated
+    `real.neg(o)`. The input typechecks. The elimination moves the repeated subexpression into a
+    `var $__cse.0` at the front of the body, before `o` is declared, so the output uses `o` before
+    its declaration and does not typecheck. -/
+def cseBeforeDeclWitness : List Statement :=
+  let o : Expression.Expr := .fvar genLoc ⟨"o", ()⟩ (some .real)
+  let negO : Expression.Expr :=
+    .app genLoc (.op genLoc ⟨"Real.Neg", ()⟩ (some (.arrow .real .real))) o
+  [ Statement.init ⟨"o", ()⟩ (.forAll [] .real) .nondet .empty,
+    Statement.set ⟨"o", ()⟩ negO .empty,
+    Statement.set ⟨"o", ()⟩ negO .empty ]
+
+-- Fails once the elimination keeps a hoisted subexpression after the declarations that it uses.
+#guard checkTypeChecks cseBeforeDeclWitness && !checkAnfPreservesTyping cseBeforeDeclWitness
 
 /-- **Kleene definedness**: `StmtToKleeneStmt` is defined *exactly* when the block has no
     an `exit` or a `typeDecl`. There is one further condition: the transform *also* rejects a loop
@@ -594,7 +635,7 @@ mutual
 partial def shrinkStmt : Statement → List Statement
   | .cmd (.cmd c) => (fun c' => .cmd (.cmd c')) <$> shrinkCmd c
   -- Procedure calls are unreachable from the generator; nothing to shrink.
-  | .cmd (.call _ _ _) => []
+  | .cmd (.call _ _ _ _) => []
   | .block label body md =>
     (.block label · md) <$> shrinkStmtsList body
   | .ite cond thenb elseb md =>

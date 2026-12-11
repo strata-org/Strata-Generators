@@ -229,7 +229,7 @@ def phaseChangedFlagDiagnostic (phases : List NamedPhase) (prog : Program) : Str
 def mkProc (n : String) : Procedure :=
   { header := { name := ⟨n, ()⟩, typeArgs := [], inputs := [], outputs := [] },
     spec := { preconditions := [], postconditions := [] },
-    body := .structured [] }
+    body := .structured [] false }
 
 /-- A program with one procedure and **no axiom declaration**. `RemoveIrrelevantAxioms` can
     therefore remove nothing, and a `changed = true` for this program is wrong for each meaning
