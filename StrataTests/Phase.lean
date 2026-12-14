@@ -4,10 +4,10 @@ import StrataGenerators.TycheViz
 /-!
 # Properties of the `changed` flag of a pipeline phase
 
-Several phases set `changed := true` without a test; `knownDefectivePhases` lists them. The
-`proc:` suite checks `FilterProcedures` and `PrecondElim` one at a time. The properties here
-state the contract *uniformly over a list of phases*, so they also cover a phase that someone
-adds later.
+Several phases set `changed := true` without testing whether the program changed;
+`knownDefectivePhases` lists them. The `proc:` suite checks `FilterProcedures` and
+`PrecondElim` one at a time. The properties here state the contract *uniformly over a list of
+phases*, so they also cover a phase that someone adds later.
 -/
 
 open Lambda Core Imperative

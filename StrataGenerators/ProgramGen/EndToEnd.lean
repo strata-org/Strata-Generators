@@ -2180,8 +2180,8 @@ theorem notImm_of_modifiable {P : Program} {C : LContext CoreLParams} {p : Proce
     cases hfind : Map.find? (M ++ I ++ (M ++ O) ++ oldVars M) a with
     | none => exact absurd hmem (Map.not_mem_of_find?_none _ a hfind b)
     | some _ => rfl
-  have hfresh := hpw.oldNamesFresh
-  simp only [Procedure.Header.oldNamesFresh, hgio] at hfresh
+  have hfresh := hpw.oldNamesFresh.inout
+  rw [hgio] at hfresh
   intro x hxQ hxname hxi
   rcases List.mem_append.mp hxQ with hxout | hxdef
   · rw [hOut] at hxout

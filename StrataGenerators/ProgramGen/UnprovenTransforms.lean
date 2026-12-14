@@ -515,12 +515,12 @@ def bodyCfg (ss : List Statement) : Core.DetCFG :=
 def cfgLabels (c : Core.DetCFG) : List String := c.blocks.map (·.1)
 
 /-- The target of each transfer command of a CFG. A `.finish` block has no
-    target, and a `.condGoto` has two (which coincide for a `goto`, since Strata
-    models an unconditional jump as a diagonal `condGoto`). -/
+    target, and a `.goto` has two (which coincide for an unconditional jump,
+    since Strata models one as a diagonal `condGoto`). -/
 def cfgTargets (c : Core.DetCFG) : List String :=
   c.blocks.flatMap fun (_, b) =>
     match b.transfer with
-    | .condGoto _ lt lf _ => [lt, lf]
+    | .goto _ lt lf _ => [lt, lf]
     | .finish _ => []
 
 /-- The labels reachable from `entry` in at most `fuel` rounds of a
@@ -538,7 +538,7 @@ where
         match c.blocks.lookup l with
         | some b =>
           (match b.transfer with
-           | .condGoto _ lt lf _ => [lt, lf]
+           | .goto _ lt lf _ => [lt, lf]
            | .finish _ => [])
         | none => []).filter fun t => !seen.contains t
       if next.isEmpty then seen else go fuel (seen ++ next.uniq)
@@ -575,7 +575,7 @@ def stmtsCmdCount (ss : List Statement) : Nat :=
   | s :: rest => stmtCmdCount s + stmtsCmdCount rest
 end
 
-/-- **No dangling label.** Each `.goto` or `.condGoto` target of the emitted CFG
+/-- **No dangling label.** Each `.goto` target of the emitted CFG
     occurs as a block label. Given the manual threading of `k` and `exitConts`
     across eight cases, and the `.exit` fallback that silently continues on an
     invalid exit (`| .none => k`, with the comment "We assume a prior

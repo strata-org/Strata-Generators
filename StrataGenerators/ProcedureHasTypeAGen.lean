@@ -625,8 +625,7 @@ theorem procScopes_equiv_of_blocks {P : Program} {C : LContext CoreLParams} {pro
   have hinout := getInoutParams_of_blocks
     { name := name, typeArgs := tyArgs, inputs := M ++ I, outputs := M ++ O, lemmas := lemmas }
     M I O rfl rfl hIdisj hOdisj
-  have hfresh := hpw.oldNamesFresh
-  simp only [Procedure.Header.oldNamesFresh] at hfresh
+  have hfresh := hpw.oldNamesFresh.inout
   rw [hinout] at hfresh
   have hfun : Map.Functional (M ++ I ++ (M ++ O) ++ oldVars M) := by
     refine Map.functional_append _ _ hsig
