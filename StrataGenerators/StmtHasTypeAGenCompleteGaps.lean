@@ -378,7 +378,7 @@ theorem otherTargetCall_mem_genCallStmtMatch (C : LContext CoreLParams) (pctx : 
       SPMF.support (genCallStmtMatch (G := SPMF) octx tvars [] [sigP] C callerCtx d pctx) := by
   have hone : ∃ d, (LExpr.const genLoc (.intConst 1) : LExpr') ∈ SPMF.support
       (genLExpr (G := SPMF) callerCtx.toFVarCtx octx pctx tvars [] d .int) :=
-    genLExpr_complete_exists _ _ _ _ _ _ genLMonoTy_mem_int _ _ (by exact .const rfl)
+    genLExpr_complete_exists _ _ _ _ _ _ _ _ (by exact .const rfl)
       trivial trivial
       ⟨0, .intConst⟩
   obtain ⟨d, hd⟩ := hone

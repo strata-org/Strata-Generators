@@ -49,14 +49,14 @@ The generator meets the obligations of `ProcHasType'` as follows:
 - The body is a `structured` list of statements, and its opacity flag is drawn from `false` and
   `true`. Its length is not more than the given length, and its initial
   scope holds the inputs, the outputs and the old bindings of the in-out block, as the declarative
-  `procBodyScopes` does, with `inputs.keys ++ (oldVars M).keys` as the immutable names.
+  `procBodyScopes` does, with `I.keys ++ (oldVars M).keys` as the immutable names.
   The body may therefore freely *read* the inputs and the `old` bindings but can
-  only *assign* to the output-only names `O` (`set` targets are drawn from the
-  mutable sub-context, which excludes the immutable inputs and `old` bindings).
+  only *assign* to the outputs `M ++ O` (`set` targets are drawn from the
+  mutable sub-context, which excludes the input-only parameters and the `old` bindings).
   This discharges `bodyTyped` (via `procBodyScopes_inout`, which identifies the
   body scopes with `procToTCtx (inputs ++ outputs ++ oldVars M)`) and `modRights`
   (via `genStmtChain_mutableVars`, whose write-target tracking is over the mutable
-  keys, i.e. exactly the output-only keys `O ⊆ outputs.keys`).
+  keys, i.e. the keys of the outputs `M ++ O`).
 
 The invariant that the soundness proof threads is the `Functional` predicate, and not the one about distinct
 keys. The in-out block occurs in the inputs and in the outputs, at the *same* type, so the seed holds a
@@ -147,11 +147,11 @@ def genProcedureWith [Gen G]
     genChecks (sigFctx (inputs ++ outputs ++ oldVars inout)) (opsOver typeArgs octx) typeArgs size
       pctx
   -- The scope of the body starts with the inputs, the outputs, and the old binding of each entry
-  -- of the in-out block. That scope follows the declarative `procBodyScopes`. The inputs *and*
-  -- each old binding are immutable, so the writable keys are the output-only names, which are
-  -- exactly the outputs the body is entitled to assign.
+  -- of the in-out block. That scope follows the declarative `procBodyScopes`. The input-only
+  -- parameters and each old binding are immutable, so the writable keys are the in-out and the
+  -- output-only names, which are exactly the outputs the body is entitled to assign.
   let (body, _) ← chain typeArgs
-    (ListMap.keys inputs ++ ListMap.keys (oldVars inout))
+    (ListMap.keys inputOnly ++ ListMap.keys (oldVars inout))
     -- The procedure's type parameters are *rigid* inside its body: unification
     -- must not refine them (a caller may instantiate them at any type), so the
     -- body is generated under a context that adds `typeArgs` to the rigid type
@@ -192,8 +192,9 @@ def genProcedureWith [Gen G]
     - The body is a `structured` list of statements with an opacity flag drawn from `false` and
       `true`. Its length is not more than the given length,
       the generator makes each element at the given size, and the initial scope holds the inputs
-      **and** the outputs. Therefore a `set` command and a guard can name either, and the inputs'
-      keys are marked immutable so the body may read but never assign to them.
+      **and** the outputs. Therefore a `set` command and a guard can name either, and the keys of
+      the input-only parameters are marked immutable so the body may read but never assign to
+      them.
 
     - The context of the callable procedures holds the signature of each procedure that the body
       can call. Each entry records the in-out block, the input-only block and the output-only

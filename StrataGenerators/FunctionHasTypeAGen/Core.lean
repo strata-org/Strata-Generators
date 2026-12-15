@@ -301,15 +301,17 @@ def genPrecondition [Gen G] (octx : OpCtx) (inputs : ListMap (Identifier Unit) L
       genLExpr (inputsAsFVarCtx inputs ++ ambient) octx pctx tvars [] depth .bool)
   pure { expr := e, md := genLoc }
 
-/-- The most preconditions, and the most axioms, that a generated function has. -/
-def maxFuncClauses : Nat := 2
+/-- The most preconditions, and the most axioms, that a function generated at `depth` has: two,
+    and `depth - 1` above depth 3, so that every number of clauses is reachable at a large enough
+    depth while the default depth keeps at most two. -/
+def maxFuncClauses (depth : Nat) : Nat := max 2 (depth - 1)
 
-/-- The `preconditions` field of a generated function: at most `maxFuncClauses` clauses from
-    `genPrecondition`. -/
+/-- The `preconditions` field of a generated function: at most `maxFuncClauses depth` clauses
+    from `genPrecondition`. -/
 def genPreconditions [Gen G] (octx : OpCtx) (inputs : ListMap (Identifier Unit) LMonoTy)
     (tvars : List TyIdentifier) (depth : Nat) (pctx : PolyOpCtx := []) (ambient : FVarCtx := []) :
     G (List (Strata.DL.Util.FuncPrecondition LExpr' ExprSourceLoc)) :=
-  listOfMaxLength maxFuncClauses (genPrecondition octx inputs tvars depth pctx ambient)
+  listOfMaxLength (maxFuncClauses depth) (genPrecondition octx inputs tvars depth pctx ambient)
 
 -- ── The generators for the flags, the measure and the attributes ───────
 
@@ -411,7 +413,7 @@ def genFuncParts [Gen G] (genRecursive : G Bool) (fctx : FVarCtx) (octx : OpCtx)
   let body ← genOptExpr exprFctx exprOctx sig.typeArgs depth sig.output pctx
   let preconditions ← genPreconditions exprOctx sig.inputs sig.typeArgs depth pctx
     (ambientFctx fctx sig.inputs sig.typeArgs)
-  let axioms ← listOfMaxLength maxFuncClauses
+  let axioms ← listOfMaxLength (maxFuncClauses depth)
     (genLExpr exprFctx exprOctx pctx sig.typeArgs [] depth .bool)
   let isRecursive ← genRecursive
   let measure ← (if isRecursive then
@@ -445,7 +447,8 @@ def genFuncParts [Gen G] (genRecursive : G Bool) (fctx : FVarCtx) (octx : OpCtx)
       and may be datatypes of `dts`, and whose names `avoid` does not flag;
     - `output`: a type over the type arguments;
     - `body`: an optional expression of the type `output`;
-    - `preconditions` and `axioms`: at most `maxFuncClauses` expressions of the type `bool` each;
+    - `preconditions` and `axioms`: at most `maxFuncClauses depth` expressions of the type `bool`
+      each;
     - `isRecursive`: a rare flag; a recursive function has an optional measure from `genMeasure`;
     - `attr`: at most `depth` attributes, with parameter indices at most `depth`;
     - `lemmas`: a list of names.

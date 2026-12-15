@@ -188,14 +188,14 @@ def reusable (immutableVars : List (Identifier Unit)) (ctx : VarCtx)
 def needsInit (ctx : VarCtx) (q : Identifier Unit × LMonoTy) : Bool :=
   ctx.isFresh q.1
 
-/-- A name that the callee fixes is *usable* exactly when the call site can reuse it, or can declare it with an
-    `init` statement. Two other cases make the callee uncallable at this site: the scope binds the name at a
-    **conflicting** type, or it binds the name at the correct type and the name is **immutable**. The call rule
-    gives the generator no freedom over such a name.
+/-- A name of a callee's formal is *usable* exactly when the call site can reuse it, or can
+    declare it with an `init` statement. Two other cases make the callee uncallable at this site:
+    the scope binds the name at a **conflicting** type, or it binds the name at the correct type and
+    the name is **immutable**.
 
-    This predicate applies to an **in-out** argument only. The last premise of the call rule fixes an in-out
-    argument to exactly the name that the callee declares for it. The rule puts no condition on the name of an
-    output-only argument. Read `outTarget`. -/
+    This predicate applies to an **in-out** argument only. The generator names an in-out argument
+    after the callee's formal; the call rule asks only that it be the matching result variable. An
+    output-only argument gets a name of its own when needed. Read `outTarget`. -/
 def usableName (immutableVars : List (Identifier Unit)) (ctx : VarCtx)
     (q : Identifier Unit × LMonoTy) : Bool :=
   reusable immutableVars ctx q || needsInit ctx q
@@ -213,8 +213,9 @@ def freshOut (base i : Nat) (ty : LMonoTy) : Identifier Unit × LMonoTy :=
     its output-only block; `base` is a length past which invented names are fresh.
 
     The caller chooses that name. The specification of Core asks that an `out` argument exists, that it has the
-    declared type, and that it is writable. It says **nothing about its name**. The call rule does fix the name
-    of an in-out argument to the name that the callee declares. Therefore this function does two things:
+    declared type, and that it is writable. It says **nothing about its name**. The generator
+    names an in-out argument after the callee's formal, but it picks an out target freely.
+    Therefore this function does two things:
 
     * When the scope already binds the name of the callee at exactly that type, and that name is writable, which
       `reusable` decides, the function receives the result in that variable. Real Strata code most often has that
@@ -334,9 +335,10 @@ def sampleTyArg [Gen G] (kt : Lambda.KnownTypes) (tvars : List TyIdentifier) (si
        `inoutNames` and `outTargets` below give. When the in-out block is empty, there is no in-out argument, and
        step 3 covers the out targets only.
     3. **For each in-out arg `x : τ` (then likewise each out arg), check whether
-       `ctx` already has `x : τ`.** For an *in-out* arg the call rule forces the
-       argument to be named *exactly* as the callee declares it, at exactly the
-       declared type, so there is no naming freedom: `reusable` decides the check
+       `ctx` already has `x : τ`.** For an *in-out* arg the generator names the
+       argument exactly as the callee declares it, at the declared type. The call
+       rule fixes the type and asks only that the argument be the matching result
+       variable, so the name is the generator's choice: `reusable` decides the check
        (and additionally requires `x` be writable, since the callee may assign it).
         * **Yes.** Pass the variable of the scope through as the in-out argument, and emit nothing for it.
         * **No.** The variable must be absent, which `needsInit` decides, and the generator emits an `init` for it
@@ -401,8 +403,9 @@ def genCallStmt [Gen G] (octx : OpCtx) (tvars : List TyIdentifier)
     let generableTys := generableTypesFromCtx ctx.values [] octx
     let σvals ← s.typeArgs.mapM (fun _ => sampleTyArg C.knownTypes tvars depth generableTys)
     let σ : List (TyIdentifier × LMonoTy) := s.typeArgs.zip σvals
-    -- Step 3. The callee fixes the name of each in-out argument and the instantiation fixes each
-    -- type. The out targets are chosen for the instantiated output-only block, by `outTargets`.
+    -- Step 3. The generator names each in-out argument after the callee's formal, and the
+    -- instantiation fixes each type. The out targets are chosen for the instantiated output-only
+    -- block, by `outTargets`.
     let Oσ := StrataGenerators.Stmt.substSig σ s.O
     genCallTail octx tvars immutableVars C ctx depth pctx s σ
       (outTargets immutableVars ctx Oσ)

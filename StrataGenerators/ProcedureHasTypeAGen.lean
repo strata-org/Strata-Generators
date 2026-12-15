@@ -282,30 +282,30 @@ theorem mem_writable_append_keys (ins outs : Map (Identifier Unit) LMonoTy)
   · exact absurd h hk_ro
   · exact h
 
-/-- **The in-out write-target containment.** For the body seed
-    `A ++ B ++ C` under the immutable set `A.keys ++ C.keys`, every mutable key is
-    a key of the *middle* block `B`. A mutable key is a key of `A ++ B ++ C` that is neither a key of `A` nor a
-    key of `C`, because both of those blocks are immutable, so it must be a key of `B`. At the instance where
-    `A` is the inputs, `B` is the outputs and `C` is the old variables, this lemma says that each variable that
-    the body modifies is an *output* key, and it therefore discharges `modRights`. No
-    disjointness hypothesis is needed. -/
-theorem mem_writable_seed_keys (A B C : Map (Identifier Unit) LMonoTy)
+/-- **The in-out write-target containment.** For the body seed `M ++ I ++ B ++ C` under the
+    immutable set `I.keys ++ C.keys`, every mutable key is a key of `B` when every key of `M` is
+    one. A mutable key is a key of the seed that is neither a key of `I` nor a key of `C`, so it is
+    a key of `M` or of `B`. At the instance where `M` is the in-out block, `I` the input-only
+    block, `B` the outputs, which start with `M`, and `C` the old variables, this lemma says that
+    each variable that the body modifies is an *output* key, and it therefore discharges
+    `modRights`. No disjointness hypothesis is needed. -/
+theorem mem_writable_seed_keys (M I B C : Map (Identifier Unit) LMonoTy)
     (immutableVars : List (Identifier Unit))
-    (hro : immutableVars = Map.keys A ++ Map.keys C)
+    (hro : immutableVars = Map.keys I ++ Map.keys C)
+    (hMB : ∀ k ∈ Map.keys M, k ∈ Map.keys B)
     (k : Identifier Unit)
-    (hk : k ∈ Map.keys (VarCtx.writable immutableVars (A ++ B ++ C))) :
+    (hk : k ∈ Map.keys (VarCtx.writable immutableVars (M ++ I ++ B ++ C))) :
     k ∈ Map.keys B := by
   subst hro
-  rw [mem_writable_keys_iff, Map_keys_append, Map_keys_append] at hk
+  rw [mem_writable_keys_iff, Map_keys_append, Map_keys_append, Map_keys_append] at hk
   obtain ⟨hk_app, hk_ro⟩ := hk
   rw [Bool.not_eq_true', ← Bool.not_eq_true, List.contains_iff_mem, List.mem_append] at hk_ro
-  have hkA : k ∉ Map.keys A := fun h => hk_ro (Or.inl h)
-  have hkC : k ∉ Map.keys C := fun h => hk_ro (Or.inr h)
-  rcases List.mem_append.mp hk_app with h | h
-  · rcases List.mem_append.mp h with hA | hB
-    · exact absurd hA hkA
-    · exact hB
-  · exact absurd h hkC
+  simp only [List.mem_append] at hk_app
+  rcases hk_app with ((hM | hI) | hB) | hC
+  · exact hMB k hM
+  · exact absurd (Or.inl hI) hk_ro
+  · exact hB
+  · exact absurd (Or.inr hC) hk_ro
 
 -- ── Functionality of the in-out body seed ─────────────────────────────────
 
@@ -837,7 +837,8 @@ theorem genProcedure_sound (P : Program) (octx : OpCtx) (procs : ProcSigCtx)
       (M ++ disjointInputs rawInputOnly M ++
         (M ++ disjointInputs rawOutputOnly (M ++ disjointInputs rawInputOnly M)) ++ oldVars M) :=
     { hWK (C.rigidTypeVars ++ typeArgs) with ctxWK := hseedTyWK }
-  -- Body soundness (seeded at `inputs ++ outputs ++ oldVars M`, immutable = inputs.keys ++ old.keys).
+  -- Body soundness, seeded at `inputs ++ outputs ++ oldVars M`, with the keys of the input-only
+  -- block and of the old variables immutable.
   have hbodyTyped : StatementsWellTyped P { C with rigidTypeVars := C.rigidTypeVars ++ typeArgs }
       (procToTCtx
         (M ++ disjointInputs rawInputOnly M ++
@@ -845,7 +846,7 @@ theorem genProcedure_sound (P : Program) (octx : OpCtx) (procs : ProcSigCtx)
             oldVars M)).types []
       body (procToTCtx ctx').types :=
     genStmtChain_sound P (procStmtEnv octx typeArgs pctx)
-      (ListMap.keys (M ++ disjointInputs rawInputOnly M) ++ ListMap.keys (oldVars M)) procs
+      (ListMap.keys (disjointInputs rawInputOnly M) ++ ListMap.keys (oldVars M)) procs
       hProcs []
       { C with rigidTypeVars := C.rigidTypeVars ++ typeArgs }
       (M ++ disjointInputs rawInputOnly M ++
@@ -853,7 +854,7 @@ theorem genProcedure_sound (P : Program) (octx : OpCtx) (procs : ProcSigCtx)
       hseedWK (hops.mono rfl (fun _ _ hv => hv)) size l hseedFun (body, ctx') hbody
   -- modRights from the sequence invariant (write targets are mutable keys).
   have hmod := genStmtChain_mutableVars octx pctx typeArgs
-      (ListMap.keys (M ++ disjointInputs rawInputOnly M) ++ ListMap.keys (oldVars M)) procs []
+      (ListMap.keys (disjointInputs rawInputOnly M) ++ ListMap.keys (oldVars M)) procs []
       { C with rigidTypeVars := C.rigidTypeVars ++ typeArgs }
       (M ++ disjointInputs rawInputOnly M ++
         (M ++ disjointInputs rawOutputOnly (M ++ disjointInputs rawInputOnly M)) ++ oldVars M)
@@ -964,8 +965,9 @@ theorem genProcedure_sound (P : Program) (octx : OpCtx) (procs : ProcSigCtx)
     rcases List.mem_append.mp hty with h | h
     · exact Or.inl h
     · exact Or.inr h
-  · -- A modified variable is a mutable key of the seed, which is the inputs, then the outputs,
-    -- then the old variables. Therefore `mem_writable_seed_keys` makes it an *output* key, or the
+  · -- A modified variable is a mutable key of the seed, which is the in-out block, the
+    -- input-only block, the outputs and the old variables, with the input-only block and the old
+    -- variables immutable. Therefore `mem_writable_seed_keys` makes it an *output* key, or the
     -- body defines it.
     intro v hv
     show v ∈ ListMap.keys (M ++ disjointInputs rawOutputOnly (M ++ disjointInputs rawInputOnly M))
@@ -973,10 +975,14 @@ theorem genProcedure_sound (P : Program) (octx : OpCtx) (procs : ProcSigCtx)
     rcases List.mem_append.mp (hmod.1 v hv) with h | h
     · refine List.mem_append_left _ ?_
       rw [← Map_keys_eq_ListMap_keys]
-      refine mem_writable_seed_keys (M ++ disjointInputs rawInputOnly M)
+      refine mem_writable_seed_keys M (disjointInputs rawInputOnly M)
         (M ++ disjointInputs rawOutputOnly (M ++ disjointInputs rawInputOnly M)) (oldVars M)
-        (ListMap.keys (M ++ disjointInputs rawInputOnly M) ++ ListMap.keys (oldVars M)) ?_ v h
-      rw [Map_keys_eq_ListMap_keys, Map_keys_eq_ListMap_keys]
+        (ListMap.keys (disjointInputs rawInputOnly M) ++ ListMap.keys (oldVars M)) ?_ ?_ v h
+      · rw [Map_keys_eq_ListMap_keys, Map_keys_eq_ListMap_keys]
+      · intro k hk
+        rw [Map_keys_eq_ListMap_keys] at hk ⊢
+        rw [ListMap_keys_append]
+        exact List.mem_append_left _ hk
     · exact List.mem_append_right _ h
   · -- preconditions: drawn over the inputs, whose scope agrees with the input scopes.
     refine hcheck _ _ pre (Map.functional_of_nodup _ hInNodup') ?_ ?_ hpre
@@ -1048,14 +1054,13 @@ set_option maxHeartbeats 800000 in
     - The premises for each contract clause say that its attribute field and its metadata field hold their
       default values, that `genNameList` reaches its list of labels, and that `genLExpr … .bool`
       reaches its expression.
-    - `hBodyReach` says that the statement list of the body is in the support of `genStmtChain` at a body
-      length `bodyLen ≤ len` (the generator draws it uniformly from `[0, len]`), at exactly the
-      seed that the generator uses, which is the three blocks and then the old variables, with the keys of the
-      inputs and of the old variables as the immutable names, at an empty context of the labels and of the free
-      variables,
-      type-variable list `typeArgs`, and the ambient `C` with `typeArgs` added to its rigid type
-      variables. (A caller can
-      obtain this membership from `spec_complete_chain_at`.)
+    - `hBodyReach` says that the statement list of the body is in the support of `genStmtChain` at a
+      body length `bodyLen ≤ len` (the generator draws it uniformly from `[0, len]`), at exactly the
+      seed that the generator uses, which is the three blocks and then the old variables, with the
+      keys of the input-only block and of the old variables as the immutable names, at an empty
+      context of the labels and of the free variables, type-variable list `typeArgs`, and the
+      ambient `C` with `typeArgs` added to its rigid type variables. (A caller can obtain this
+      membership from `spec_complete_chain_at`.)
     - `hLemmasLen` and `hLemmasReach` say that the lemma names are not more than `size` in number
       and that `genIdentName` reaches each of them.
 
@@ -1115,7 +1120,7 @@ theorem genProcedure_complete (octx : OpCtx) (procs : ProcSigCtx)
     (bodyLen : Nat) (hBodyLen : bodyLen ≤ len)
     (hBodyReach : (bodyss, ctx') ∈ SPMF.support
       (genStmtChain (G := SPMF) (opsOver proc.header.typeArgs octx) proc.header.typeArgs
-        (ListMap.keys (M ++ I) ++ ListMap.keys (oldVars M)) procs []
+        (ListMap.keys I ++ ListMap.keys (oldVars M)) procs []
         { C with rigidTypeVars := C.rigidTypeVars ++ proc.header.typeArgs }
         (M ++ I ++ (M ++ O) ++ oldVars M) pctx size bodyLen maxStmtSeqLen))
     (hLemmasLen : proc.header.lemmas.length ≤ size)

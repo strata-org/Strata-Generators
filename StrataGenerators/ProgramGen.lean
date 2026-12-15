@@ -84,14 +84,14 @@ structure GenState where
   pctx : PolyOpCtx
   /-- The polymorphic schemes that a datatype derives, and nothing else. This field is `pctx` without the
       primitives of Core. The generator gives this field, and not `pctx`, to the body of a *function* and of a
-      *procedure*.
+      *procedure*, unless `Bounds.allBodyPolyOps` asks for the whole of `pctx`.
 
       The whole of `pctx` would give such a body the primitive schemes of Core, such as `Sequence.map`,
       `select` and `update`. That cost is high against its value. `IndirPoly` renames each bound type variable,
       it unifies at each split point, and it samples an instantiation for each candidate. Therefore a draw of a
-      procedure becomes much slower. This field keeps the primitives out and forwards the derived schemes only,
-      which gives a body exactly the reach that it needs. That reach is the constructors, the testers and the
-      accessors of a datatype that an earlier declaration gives, at a small part of the cost.
+      procedure becomes much slower. This field keeps the primitives out and forwards the derived
+      schemes only, which gives a body the constructors, testers and accessors of earlier
+      datatypes at a small part of the cost.
 
       It meets the same conditions as `pctx`. -/
   derivedPctx : PolyOpCtx
@@ -170,7 +170,23 @@ structure Bounds where
       may call: constructors, testers, and safe/unsafe field accessors by default;
       eliminators excluded (see `DerivedOpFamilies`). -/
   derivedFamilies : DerivedOpFamilies := {}
+  /-- Whether function and procedure bodies draw polymorphic operators from every scheme of the
+      state (`pctx`), and not only from the derived schemes of datatypes (`derivedPctx`). Off by
+      default, since the whole of `pctx` makes sampling a body much slower. -/
+  allBodyPolyOps : Bool := false
   deriving Inhabited
+
+/-- The polymorphic operators that a function or procedure body draws from under the bounds `b`. -/
+def GenState.bodyPctx (s : GenState) (b : Bounds) : PolyOpCtx :=
+  if b.allBodyPolyOps then s.pctx else s.derivedPctx
+
+/-- Every polymorphic operator that a body draws from is a scheme of `pctx` or of `derivedPctx`. -/
+theorem GenState.mem_bodyPctx {s : GenState} {b : Bounds} {p : String × LTy}
+    (h : p ∈ s.bodyPctx b) : p ∈ s.pctx ++ s.derivedPctx := by
+  unfold GenState.bodyPctx at h
+  split at h
+  · exact List.mem_append_left _ h
+  · exact List.mem_append_right _ h
 
 /-! ## Emitting declarations while threading state
 
@@ -490,7 +506,7 @@ def genDeclDistinct [Gen G] (s : GenState) (b : Bounds) : G StepResult := do
     the monomorphic minority (measured: 44 of 158 declared functions are
     monomorphic, so the `pctx` half covers the other 114). -/
 def genDeclFunction [Gen G] (s : GenState) (b : Bounds) : G StepResult := do
-  let func₀ ← genFunction [] s.octx b.funcDepth s.derivedPctx (fun _ => false) s.dtCons
+  let func₀ ← genFunction [] s.octx b.funcDepth (s.bodyPctx b) (fun _ => false) s.dtCons
   let name ← genDeclName s.reserved
   let func := { func₀ with name := ⟨name, ()⟩, isRecursive := false, measure := none }
   match s.registerFuncs [func] with
@@ -514,7 +530,7 @@ def genDeclRecFuncBlock [Gen G] (s : GenState) (b : Bounds) : G StepResult := do
   match s.registerFuncs stubs with
   | none => pure ([], s)
   | some sStub =>
-    let pctx := stubs.filterMap funcPolyOpEntry ++ s.derivedPctx
+    let pctx := stubs.filterMap funcPolyOpEntry ++ s.bodyPctx b
     let drawn ← stubs.mapM (genFuncParts (pure true) [] sStub.octx b.funcDepth pctx s.dtCons)
     let funcs := drawn.map dropInline
     match s.registerFuncs funcs with
@@ -534,7 +550,7 @@ def genDeclRecFuncBlock [Gen G] (s : GenState) (b : Bounds) : G StepResult := do
     longest common prefix of `inputs`/`outputs`, which is exact for a generated
     procedure (see `commonPrefix` in `ProgramGen.Core`). -/
 def genDeclProcedure [Gen G] (s : GenState) (b : Bounds) : G StepResult := do
-  let proc₀ ← genProcedure s.octx s.procs s.C s.Γ b.procSize b.procLen s.derivedPctx
+  let proc₀ ← genProcedure s.octx s.procs s.C s.Γ b.procSize b.procLen (s.bodyPctx b)
     (maxStmtSeqLen := b.maxStmtSeqLen)
   let name ← genDeclName s.reserved
   let proc := { proc₀ with header := { proc₀.header with name := ⟨name, ()⟩ } }

@@ -818,13 +818,13 @@ theorem genOptExpr_complete (fctx : FVarCtx) (octx : OpCtx) (tvars : List TyIden
   cases o <;> simp_all
 
 /-- Completeness of `genPreconditions`: the generator reaches every list of at most
-    `maxFuncClauses` clauses whose expressions `genLExpr` reaches at `.bool` over the formals and
-    `ambient`, and whose metadata is the location `genLoc` of generated nodes. -/
+    `maxFuncClauses depth` clauses whose expressions `genLExpr` reaches at `.bool` over the formals
+    and `ambient`, and whose metadata is the location `genLoc` of generated nodes. -/
 theorem genPreconditions_complete (octx : OpCtx)
     (inputs : ListMap (Identifier Unit) LMonoTy) (tvars : List TyIdentifier)
     (depth : Nat) (ambient : FVarCtx)
     (ps : List (Strata.DL.Util.FuncPrecondition LExpr' ExprSourceLoc))
-    {pctx : PolyOpCtx} (hlen : ps.length ≤ maxFuncClauses)
+    {pctx : PolyOpCtx} (hlen : ps.length ≤ maxFuncClauses depth)
     (hreach : ∀ p ∈ ps, p.expr ∈ SPMF.support (genLExpr (G := SPMF)
       (inputsAsFVarCtx inputs ++ ambient) octx pctx tvars [] depth .bool))
     (hmd : ∀ p ∈ ps, p.md = genLoc) :

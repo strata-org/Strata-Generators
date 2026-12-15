@@ -73,12 +73,13 @@ The other clause of `InGenShape` asks that the annotation of an `init` is monomo
 Core builds a local annotation of that form only, so no parsed program can break that clause. It is
 necessary at the level of the abstract syntax tree only.
 
-The *correspondence* for a procedure call is a top-level hypothesis, `ProcSigComplete procs P`, which is
-the converse of `ProcSigCorresponds`. It says that the context `procs` of the generator holds the callee
-that a well-typed call resolves in the program. The list `imm` of immutable variables is a parameter, so
-that a procedure body, whose inputs and `old` variables are immutable, is covered. The statement typing does
-not record which variables are immutable, so `WritesOk imm` asks that no `set` writes one, and `CallOk`
-reads `imm` for the write-backs of a call.
+The *correspondence* for a procedure call is a top-level hypothesis, `ProcSigComplete procs P`,
+which is the converse of `ProcSigCorresponds`. It says that the context `procs` of the generator
+holds the callee that a well-typed call resolves in the program. The list `imm` of immutable
+variables is a parameter, so that a procedure body, whose input-only parameters and `old` variables
+are immutable, is covered. The statement typing does not record which variables are immutable, so
+`WritesOk imm` asks that no `set` writes one, and `CallOk` reads `imm` for the write-backs of a
+call.
 
 ## Why the side conditions are per expression, and not per environment
 
@@ -444,8 +445,8 @@ theorem exprOk_assert_of_syntactic (ctx : VarCtx) (n : Nat) (l : String)
     (hats : AllTypesSimple tvars n [] e)
     (hdepth : termDepth [] e ≤ n) :
     CmdExprOk (octx := octx) (tvars := tvars) (pctx := pctx) ctx n (.assert l e md) :=
-  genLExpr_complete ctx.toFVarCtx octx pctx tvars [] n .bool
-    genLMonoTy_mem_bool 3 e (Or.inl ⟨hwt, hnames, hvars, hats, hdepth⟩)
+  genLExpr_complete ctx.toFVarCtx octx pctx tvars [] n .bool 3 e
+    (Or.inl ⟨hwt, hnames, hvars, hats, hdepth⟩)
 
 /-- **`ExprOk` holds of one concrete statement**, at each size and in the empty scope. That statement is
     `assert [l]: true;`. This witness is what gives `spec_complete_at` real content, and

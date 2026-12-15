@@ -140,12 +140,12 @@ theorem genFuncParts_complete (genRecursive : SPMF Bool) (fctx : FVarCtx) (octx 
     (hBodyReach : ∀ b, func.body = some b →
       b ∈ SPMF.support (genLExpr (G := SPMF) (funcFctx fctx func.inputs func.typeArgs)
         (opsOver func.typeArgs octx) pctx func.typeArgs [] depth func.output))
-    (hPreLen : func.preconditions.length ≤ maxFuncClauses)
+    (hPreLen : func.preconditions.length ≤ maxFuncClauses depth)
     (hPreReach : ∀ p ∈ func.preconditions, p.expr ∈ SPMF.support
       (genLExpr (G := SPMF) (funcFctx fctx func.inputs func.typeArgs)
         (opsOver func.typeArgs octx) pctx func.typeArgs [] depth .bool))
     (hPreMd : ∀ p ∈ func.preconditions, p.md = genLoc)
-    (hAxiomsLen : func.axioms.length ≤ maxFuncClauses)
+    (hAxiomsLen : func.axioms.length ≤ maxFuncClauses depth)
     (hAxiomsReach : ∀ ax ∈ func.axioms, ax ∈ SPMF.support
       (genLExpr (G := SPMF) (funcFctx fctx func.inputs func.typeArgs)
         (opsOver func.typeArgs octx) pctx func.typeArgs [] depth .bool))
@@ -225,12 +225,12 @@ theorem genFunction_complete (fctx : FVarCtx) (octx : OpCtx) (depth : Nat) (pctx
     (hBodyReach : ∀ b, func.body = some b →
       b ∈ SPMF.support (genLExpr (G := SPMF) (funcFctx fctx func.inputs func.typeArgs)
         (opsOver func.typeArgs octx) pctx func.typeArgs [] depth func.output))
-    (hPreLen : func.preconditions.length ≤ maxFuncClauses)
+    (hPreLen : func.preconditions.length ≤ maxFuncClauses depth)
     (hPreReach : ∀ p ∈ func.preconditions, p.expr ∈ SPMF.support
       (genLExpr (G := SPMF) (funcFctx fctx func.inputs func.typeArgs)
         (opsOver func.typeArgs octx) pctx func.typeArgs [] depth .bool))
     (hPreMd : ∀ p ∈ func.preconditions, p.md = genLoc)
-    (hAxiomsLen : func.axioms.length ≤ maxFuncClauses)
+    (hAxiomsLen : func.axioms.length ≤ maxFuncClauses depth)
     (hAxiomsReach : ∀ ax ∈ func.axioms, ax ∈ SPMF.support
       (genLExpr (G := SPMF) (funcFctx fctx func.inputs func.typeArgs)
         (opsOver func.typeArgs octx) pctx func.typeArgs [] depth .bool))

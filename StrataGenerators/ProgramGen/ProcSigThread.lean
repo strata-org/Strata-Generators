@@ -403,11 +403,11 @@ theorem genDeclStep_procs_step {s s' : GenState} {b : Bounds} {ds : List Decl}
     (true_law (genMutuallyRecursiveDatatypes (G := SPMF) s.baseTypes (s.tyCons ++ s.dtCons)
       b.maxExtraDatatypes b.maxTyParams b.maxExtraBaseConstrs b.maxRecConstrs
       b.maxArgs b.maxDatatypeSize s.reserved)).obs,
-    (true_law (genFunction (G := SPMF) [] s.octx b.funcDepth s.derivedPctx
+    (true_law (genFunction (G := SPMF) [] s.octx b.funcDepth (s.bodyPctx b)
       (fun _ => false) s.dtCons)).obs,
     (true_law (genDeclName (G := SPMF) s.reserved)).obs,
     (isSoundFor_self_support (genProcedure (G := SPMF) s.octx s.procs s.C s.Γ b.procSize
-      b.procLen s.derivedPctx b.maxStmtSeqLen)).obs,
+      b.procLen (s.bodyPctx b) b.maxStmtSeqLen)).obs,
     hR.obs]
   all_goals try first
     | exact .inl rfl

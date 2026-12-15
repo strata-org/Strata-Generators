@@ -1480,7 +1480,7 @@ theorem genDeclFunction_names {s : GenState} {b : Bounds} {ds : List Decl} {s' :
     NamesStep s ds s' := by
   refine IsSoundFor.of_mem_pair h ?_
   rw [IsSoundFor.iff_obs]; unfold genDeclFunction; dsimp only
-  walk [(true_law (genFunction (G := SPMF) [] s.octx b.funcDepth s.derivedPctx
+  walk [(true_law (genFunction (G := SPMF) [] s.octx b.funcDepth (s.bodyPctx b)
       (fun _ => false) s.dtCons)).obs,
     (isSoundFor_self_support (genDeclName (G := SPMF) s.reserved)).obs]
   all_goals first
@@ -1496,7 +1496,8 @@ theorem genDeclProcedure_names {s : GenState} {b : Bounds} {ds : List Decl} {s' 
   refine IsSoundFor.of_mem_pair h ?_
   rw [IsSoundFor.iff_obs]; unfold genDeclProcedure; dsimp only
   walk [(true_law (genProcedure (G := SPMF) s.octx s.procs s.C s.Γ b.procSize b.procLen
-    s.derivedPctx b.maxStmtSeqLen)).obs, (isSoundFor_self_support (genDeclName (G := SPMF) s.reserved)).obs]
+    (s.bodyPctx b) b.maxStmtSeqLen)).obs,
+    (isSoundFor_self_support (genDeclName (G := SPMF) s.reserved)).obs]
   refine namesStep_single ?_ rfl (genDeclName_fresh ‹_›).1
   simp [declNames, Decl.names, Decl.name]
 
