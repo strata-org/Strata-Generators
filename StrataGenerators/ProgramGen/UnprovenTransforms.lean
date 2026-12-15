@@ -1925,7 +1925,7 @@ private def guardAssert (l : String) : Statement := Statement.assert l trueLit .
 
 -- ── The two known defects, and the `.cfg` body ────────────────────────────
 
--- `LoopElim` mints `loopElim_havoc_{n}` two times for one loop, so the output
+-- `LoopElim` mints `$__loopElim_havoc_{n}` two times for one loop, so the output
 -- holds two blocks under one label. Pinned on a bare loop, which is the shape
 -- `LoopElim` accepts.
 #guard !checkLoopBlockLabelsNodup (guardProg [.loop .nondet none [] [guardAssert "a"] .empty])

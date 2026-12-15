@@ -194,6 +194,10 @@ def iterateStmtsRecM (f : Statement → Transform.CoreTransformM (Option (List S
     let (changed, ss') ← Transform.runStmtsRec f ss
     if changed then iterateStmtsRecM f fuel ss' else pure ss'
 
+/-- The program whose one procedure has the body `ss`. -/
+def stmtsProgram (ss : List Statement) : Program :=
+  { decls := [.proc { (default : Procedure) with body := .structured ss false } .empty] }
+
 /-- Apply loop elimination to a statement list, run from a fresh `CoreTransformState`. The function
     works on a statement list directly, and it needs no procedure and no program.
 
@@ -202,28 +206,34 @@ def iterateStmtsRecM (f : Statement → Transform.CoreTransformM (Option (List S
     replaced loop in place. This function repeats it over the statement list in the same way, at most
     `countLoopsStmts ss + 1` rounds. It gives the input back unchanged when the pass throws. The pass
     throws on a loop that still carries an invariant or a measure, so the properties built on this
-    function are of the shape "if the input type-checks, so does the output". -/
+    function are of the shape "if the input type-checks, so does the output". The label prefix is
+    chosen as the pipeline phase chooses it. -/
 def loopElimStmts (ss : List Statement) : List Statement :=
   match (StateT.run (ExceptT.run
-      (iterateStmtsRecM (Core.removeLoop {}) (countLoopsStmts ss + 1) ss))
+      (iterateStmtsRecM (Core.removeLoop (Core.LoopElim.chosenPrefix (stmtsProgram ss)) {})
+        (countLoopsStmts ss + 1) ss))
       Transform.CoreTransformState.emp).fst with
   | .ok ss' => ss'
   | .error _ => ss
 
 /-- Run `InsertLoopInvariantAsserts` over a statement list to a fixed point, as
     `insertLoopInvariantAsserts` does over a program. One round decorates the outermost loops
-    that carry an invariant or a measure, so `fuel` rounds reach nesting depth `fuel`. -/
-def insertLoopInvStmtsM : Nat → List Statement → Transform.CoreTransformM (List Statement) :=
-  iterateStmtsRecM (Core.insertInvariantAsserts {})
+    that carry an invariant or a measure, so `fuel` rounds reach nesting depth `fuel`. The
+    snapshot prefix is chosen as the pipeline phase chooses it. -/
+def insertLoopInvStmtsM (fuel : Nat) (ss : List Statement) :
+    Transform.CoreTransformM (List Statement) :=
+  let mp := Core.InsertLoopInvAsserts.chosenPrefix (stmtsProgram ss)
+  iterateStmtsRecM (Core.insertInvariantAsserts mp {}) fuel ss
 
 /-- Apply the pipeline's two loop passes to a statement list in pipeline order:
     `InsertLoopInvariantAsserts`, which strips every invariant and measure, then `LoopElim`,
     each repeated to a fixed point and both threading one `CoreTransformState`. The input comes
-    back unchanged when a pass throws. -/
+    back unchanged when a pass throws. Each prefix is chosen as the pipeline phase chooses it. -/
 def loopPipelineStmts (ss : List Statement) : List Statement :=
   let run : Transform.CoreTransformM (List Statement) := do
     let bare ← insertLoopInvStmtsM (countLoopsStmts ss + 1) ss
-    iterateStmtsRecM (Core.removeLoop {}) (countLoopsStmts ss + 1) bare
+    let lp := Core.LoopElim.chosenPrefix (stmtsProgram bare)
+    iterateStmtsRecM (Core.removeLoop lp {}) (countLoopsStmts ss + 1) bare
   match (StateT.run (ExceptT.run run) Transform.CoreTransformState.emp).fst with
   | .ok ss' => ss'
   | .error _ => ss
