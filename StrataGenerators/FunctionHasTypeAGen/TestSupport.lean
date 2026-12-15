@@ -91,16 +91,10 @@ def functionFvarsAnnotatedBy (tyMap : Map (Identifier Unit) LMonoTy) (func : Fun
 
 -- ── The known types and the context for `Function.typeCheck` ──────────────
 
-/-- The known types. The list covers each base type and each type constructor that the generator can
-    make. `Function.typeCheck` needs it to resolve the alias of an arrow, of a `Map` and of a
-    `Sequence`. -/
-def funcCheckKnownTypes : Lambda.KnownTypes :=
-  open Lambda.LTy.Syntax in
-  Lambda.makeKnownTypes ([t[∀a b. %a → %b],
-    t[bool], t[int], t[string], t[real], t[regex],
-    t[∀n. bitvec n],
-    t[∀a b. Map %a %b],
-    t[∀a. Sequence %a]].map (fun k => k.toKnownType!))
+/-- The known types: `resolveKnownTypes`, which covers each base type and each type constructor
+    that the generator can make. `Function.typeCheck` needs it to resolve the alias of an arrow, of
+    a `Map` and of a `Sequence`. -/
+def funcCheckKnownTypes : Lambda.KnownTypes := resolveKnownTypes
 
 /-- An `LContext` that holds `coreFactory` and each known type that the generator needs. It is the
     same context as the `resolveLContext` that the tests for an expression use. -/
@@ -112,12 +106,10 @@ def funcCheckContext : Lambda.LContext CoreLParams :=
 -- ── The wrappers around the generator ─────────────────────────────────────
 
 /-- Makes one well-typed `Function` in `IO`, with a direct call of `genFunction`. The default values
-    follow the other wrappers of the harness: `defaultFCtx`, `coreMonoOps` and the depth 3. No input
-    is named after a function of `funcCheckContext`. -/
+    follow the other wrappers of the harness: `defaultFCtx`, `coreMonoOps` and the depth 3. -/
 def genFunctionIO (fctx : FVarCtx := defaultFCtx) (octx : OpCtx := coreMonoOps)
     (depth : Nat := 3) : IO Function :=
-  genFunction (G := IO) fctx octx depth []
-    (fun s => (StrataGenerators.Stmt.functionNames funcCheckContext).contains s)
+  genFunction (G := IO) fctx octx depth [] (fun _ => false)
 
 -- ── The checks for a function, which both drivers share ───────────────────
 

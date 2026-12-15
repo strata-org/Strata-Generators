@@ -62,9 +62,12 @@ private def exprKind : LExpr' → String
   | .eq _ _ _ => "eq"
   | .const _ (.boolConst _) => "boolConst"
   | .const _ (.intConst _) => "intConst"
-  | .const _ (.strConst _) => "strConst"
+  | .const _ (.strConst _ _) => "strConst"
   | .const _ (.rationalConst _) => "realConst"
   | .const _ (.bitvecConst _ _) => "bitvecConst"
+  | .const _ (.mapConst ..) => "mapConst"
+  | .const _ (.sequenceConst ..) => "sequenceConst"
+  | .const _ (.dataConst ..) => "dataConst"
   | .quant _ _ _ _ _ _ => "quant"
 
 /-- The name of the constructor at the top of a type. -/
@@ -120,7 +123,6 @@ def stmtsFeatures (ss : List Statement) : List (String × Tyche.Feature) :=
     ("ast_size", .ordinal (sizeStmts ss)),
     ("num_loops", .ordinal (countLoopsStmts ss)),
     ("num_exits", .ordinal (countExitStmts ss)),
-    ("num_typeDecls", .ordinal (countTypeDeclStmts ss)),
     ("top_kind", .nominal (match ss with | s :: _ => stmtKind s | [] => "empty")) ]
 
 open StrataGenerators.Procedure.TestSupport in
@@ -285,7 +287,7 @@ instance : TunableGen GenStmts where
   genWith θ := retryGen 4000 <| Gen.sized fun s => do
     let size := max 1 (min 3 s)
     let len := max 1 s
-    let (ss, _, _) ← genProgramStmtsT (G := Plausible.Gen) θ coreMonoOps [] size len
+    let (ss, _) ← genProgramStmtsT (G := Plausible.Gen) θ coreMonoOps [] size len
     pure ⟨ss⟩
   sites := StrataGenerators.Stmt.genStmt._mutual.sites
 
@@ -310,8 +312,7 @@ instance : TunableGen GenProcs where
     and `cmdCheckHeavy` address this instance. -/
 instance : TunableGen GenCmdsWithCtx where
   genWith θ := retryGen 1000 <| do
-    let (cmds, ctx') ← genCmdsT (G := Plausible.Gen) θ coreMonoOps [] [] [] 2 4
-      (StrataGenerators.Stmt.functionNames cmdSeqCheckContext)
+    let (cmds, ctx') ← genCmdsT (G := Plausible.Gen) θ coreMonoOps [] [] [] 2 4 []
     pure ⟨cmds, [], ctx'⟩
   sites := genCmd.sites
 
@@ -321,14 +322,14 @@ instance : TunableGen GenCmdsWithCtx where
     an empty context reaches the other site. -/
 instance : TunableGen GenCmdWithCtx where
   genWith θ := retryGen 1000 <| do
-    let avoid := StrataGenerators.Stmt.functionNames cmdSeqCheckContext
+    let avoid : List String := []
     let (_, baseCtx) ← genCmdsT (G := Plausible.Gen) θ coreMonoOps [] [] [] 2 3 avoid
     let ⟨cmd, ctx'⟩ ← genCmd.tuned (G := Plausible.Gen) θ coreMonoOps [] [] baseCtx 2 [] avoid
       Core.KnownTypes
     pure ⟨cmd, baseCtx, ctx'⟩
   sites := genCmd.sites
 
-/-- Typed expressions over `defaultFCtx`, with `genLExprBase`'s 84 branch weights read from `θ`. The
+/-- Typed expressions over `defaultFCtx`, with `genLExprBase`'s 86 branch weights read from `θ`. The
     four expression profiles address this instance.
 
     It draws through `genLExprT`, which restates the entry point that `Arbitrary` uses. That includes
@@ -408,9 +409,9 @@ example : TunableGen.arity GenStmts = 12 := rfl
 example : TunableGen.arity GenProcs = 12 := rfl
 example : TunableGen.arity GenCmdsWithCtx = 12 := rfl
 example : TunableGen.arity GenCmdWithCtx = 12 := rfl
-example : TunableGen.arity TypedExpr = 84 := rfl
-example : TunableGen.arity ClosedTypedExpr = 84 := rfl
-example : TunableGen.arity ResolveTypedExpr = 84 := rfl
+example : TunableGen.arity TypedExpr = 86 := rfl
+example : TunableGen.arity ClosedTypedExpr = 86 := rfl
+example : TunableGen.arity ResolveTypedExpr = 86 := rfl
 example : TunableGen.arity GenProgram = 10 := rfl
 
 end Tunable

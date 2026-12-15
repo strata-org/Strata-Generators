@@ -25,7 +25,6 @@ one field (`genNonRecursiveArgTy` at `tySize`, `genLExpr` at `exprDepth`, `genPr
 
 open Lambda RandomChoice Core Imperative
 open StrataGenerators StrataGenerators.Procedure StrataGenerators.Stmt.SpecComplete
-open StrataGenerators.Stmt (isLocalTypeName)
 
 namespace ProgramGen
 
@@ -51,21 +50,41 @@ def Bounds.uniform (N : Nat) (fam : DerivedOpFamilies) : Bounds where
 
 -- ── Declaration-extension lemmas, at every large enough uniform bound ───────
 
+/-- A type that names no datatype of the pool is reached by `genNonRecursiveArgTy` at every large
+    enough size, in a context that stores datatypes. This is
+    `genNonRecursiveArgTy_complete_of_datatypePool` with the size made uniform by
+    `genArgTy_mono`. -/
+theorem genNonRecursiveArgTy_eventually_of_datatypePool {baseTypes : BaseTys}
+    {tyCons dtCons : TyCons} {C : LContext CoreLParams}
+    (htyCons : ∀ kc ∈ tyCons ++ dtCons, kc.1 ≠ "arrow")
+    (hvocab : DatatypeGen.VocabOk C baseTypes (tyCons ++ dtCons))
+    (tyParams : List TyIdentifier) (ty : LMonoTy)
+    (hfv : ∀ v ∈ LMonoTy.freeVars ty, v ∈ tyParams)
+    (hwk : DatatypeGen.ArgsWellKinded C [] ty)
+    (hbv : DatatypeGen.BitvecWidthOnly ty)
+    (hnodt : ∀ r ∈ getTypeRefs ty, ∀ kc ∈ dtCons, kc.1 ≠ r) :
+    Eventually fun d => ty ∈ SPMF.support
+      (genNonRecursiveArgTy (G := SPMF) baseTypes tyCons tyParams d) := by
+  obtain ⟨size, hsize⟩ := genNonRecursiveArgTy_complete_of_datatypePool htyCons hvocab tyParams ty
+    hfv hwk hbv hnodt
+  unfold genNonRecursiveArgTy at hsize ⊢
+  exact ⟨size, fun _ hn => DatatypeGen.genArgTy_mono _ hsize hn⟩
+
 section steps
 variable {fam : DerivedOpFamilies} {s : GenState}
 
 theorem extendAbstract_eventually {nm : String} {ar : Nat} {C' : LContext CoreLParams}
     (hnm : nm ∈ SPMF.support (DatatypeGen.genFreshName (G := SPMF) s.reserved))
-    (hnmAllowed : isAllowedName nm = true) (hnmNotLocal : isLocalTypeName nm = false)
+    (hnmAllowed : isAllowedName nm = true)
     (hC : s.C.addKnownTypeWithError { name := nm, metadata := ar } default = .ok C') :
     Eventually fun N => (([mkAbstractTypeDecl nm ar]), s.addAbstract nm ar C') ∈
       SPMF.support (genDeclStep (G := SPMF) s (Bounds.uniform N fam)) :=
   (le_eventually ar).mono fun _ h =>
-    genDeclStep_complete_of_mem (.inl (genDeclAbstract_complete hnm hnmAllowed hnmNotLocal h hC))
+    genDeclStep_complete_of_mem (.inl (genDeclAbstract_complete hnm hnmAllowed h hC))
 
 theorem extendAlias_eventually {nm : String} {tyParams : List TyIdentifier} {body : LMonoTy}
     (hnm : nm ∈ SPMF.support (DatatypeGen.genFreshName (G := SPMF) s.reserved))
-    (hnmAllowed : isAllowedName nm = true) (hnmNotLocal : isLocalTypeName nm = false)
+    (hnmAllowed : isAllowedName nm = true)
     (hparams : tyParams ∈ SPMF.support
       (DatatypeGen.genFreshNames (G := SPMF) s.reserved tyParams.length))
     (hbody : Eventually fun d => body ∈ SPMF.support
@@ -81,7 +100,7 @@ theorem extendAlias_eventually {nm : String} {tyParams : List TyIdentifier} {bod
           (genDeclStep (G := SPMF) s (Bounds.uniform N fam)) :=
   ((le_eventually tyParams.length).and hbody).mono fun _ ⟨h₁, h₂⟩ =>
     genDeclStep_complete_of_mem (.inr (.inl
-      (genDeclAlias_complete hnm hnmAllowed hnmNotLocal h₁ hparams h₂ hallowed)))
+      (genDeclAlias_complete hnm hnmAllowed h₁ hparams h₂ hallowed)))
 
 theorem extendAxiom_eventually {nm : String} {e : PExpr}
     (hnm : nm ∈ SPMF.support (DatatypeGen.genFreshName (G := SPMF) s.reserved))
@@ -94,32 +113,31 @@ theorem extendAxiom_eventually {nm : String} {e : PExpr}
     genDeclStep_complete_of_mem (.inr (.inr (.inl (genDeclAxiom_complete hnm hnmAllowed h))))
 
 theorem extendDistinct_eventually {nm : String} {τ : LMonoTy} {constNames : List String}
-    {C' : LContext CoreLParams} {constDecls : List Decl}
+    {s₁ : GenState}
     (hnm : nm ∈ SPMF.support (DatatypeGen.genFreshName (G := SPMF) s.reserved))
     (hnmAllowed : isAllowedName nm = true)
     (hτ : Eventually fun d => τ ∈ SPMF.support
       (genNonRecursiveArgTy (G := SPMF) s.baseTypes s.tyCons [] d))
     (hτAllowed : mtyAllTyConsNames isAllowedName τ = true)
-    (hlen2 : 2 ≤ constNames.length)
     (hconsts : constNames ∈ SPMF.support
       (DatatypeGen.genFreshNames (G := SPMF) (nm :: s.reserved) constNames.length))
     (hconstsAllowed : ∀ c ∈ constNames, isAllowedName c = true)
-    (hadd : addConstants s.C τ constNames = some (C', constDecls)) :
-    Eventually fun N => ((constDecls ++ [mkDistinctDecl nm (distinctElems τ constNames)]),
-        { s with C := C', reserved := constNames ++ nm :: s.reserved }) ∈
+    (hreg : s.registerFuncs (constNames.map (constantFunc · τ)) = some s₁) :
+    Eventually fun N => ((constNames.map (mkConstantDecl · τ) ++
+          [mkDistinctDecl nm (distinctElems τ constNames)]),
+        { s₁ with reserved := constNames ++ nm :: s.reserved }) ∈
       SPMF.support (genDeclStep (G := SPMF) s (Bounds.uniform N fam)) :=
   (hτ.and (le_eventually constNames.length)).mono fun _ ⟨h₁, h₂⟩ =>
     genDeclStep_complete_of_mem (.inr (.inr (.inr (.inl
-      (genDeclDistinct_complete hnm hnmAllowed h₁ hτAllowed hlen2 (le_max_of_le_right h₂) hconsts
-        hconstsAllowed hadd)))))
+      (genDeclDistinct_complete hnm hnmAllowed h₁ hτAllowed (le_max_of_le_right h₂) hconsts
+        hconstsAllowed hreg)))))
 
 theorem extendDatatype_eventually {block : MutualDatatype Unit} {C' : LContext CoreLParams}
     (hblock : Eventually fun N => block ∈ SPMF.support
       (DatatypeGen.genMutuallyRecursiveDatatypes (G := SPMF)
         s.baseTypes (s.tyCons ++ s.dtCons) N N N N N N s.reserved))
     (hnamesAllowed : ∀ d ∈ block, isAllowedName d.name = true)
-    (hnamesNotLocal : ∀ d ∈ block, isLocalTypeName d.name = false)
-    (hC : @LContext.addMutualBlock CoreLParams _ instInhabitedPUnit instInhabitedPUnit
+    (hC : @LContext.addMutualBlock CoreLParams _ instInhabitedPUnit _
       _ s.C block = .ok C') :
     Eventually fun N => (([.type (.data block) .empty]),
         { s with C := C'
@@ -130,7 +148,7 @@ theorem extendDatatype_eventually {block : MutualDatatype Unit} {C' : LContext C
                  derivedPctx := adtDerivedPolyOps block fam ++ s.derivedPctx }) ∈
       SPMF.support (genDeclStep (G := SPMF) s (Bounds.uniform N fam)) :=
   hblock.mono fun _ h => genDeclStep_complete_of_mem (.inr (.inr (.inr (.inr (.inl
-    (genDeclDatatype_complete h hnamesAllowed hnamesNotLocal hC))))))
+    (genDeclDatatype_complete h hnamesAllowed hC))))))
 
 theorem extendProcedure_eventually {proc : Procedure} {nm : String}
     (hproc : Eventually fun N => proc ∈ SPMF.support
@@ -146,7 +164,7 @@ theorem extendProcedure_eventually {proc : Procedure} {nm : String}
 
 theorem extendFunction_eventually {nm : String} {func : Function} {s' : GenState}
     (hfunc : Eventually fun d => func ∈ SPMF.support (genFunction (G := SPMF) [] s.octx d
-      s.derivedPctx (fun x => (StrataGenerators.Stmt.functionNames s.C).contains x) s.dtCons))
+      s.derivedPctx (fun _ => false) s.dtCons))
     (hname : func.name = ⟨nm, ()⟩) (hnonrec : func.isRecursive = false)
     (hmeasure : func.measure = none)
     (hnm : nm ∈ SPMF.support (DatatypeGen.genFreshName (G := SPMF) s.reserved))
@@ -164,7 +182,7 @@ theorem extendRecFuncBlock_eventually {names : List String} {funcs : List Functi
     (hfnames : funcs.map (fun f => f.name.name) = names)
     (hsigs : ∀ f ∈ funcs, Eventually fun d => funcStub f ∈ SPMF.support (genFuncSig (G := SPMF)
       f.name.name d
-      (fun x => (StrataGenerators.Stmt.functionNames s.C).contains x || names.contains x)
+      (fun _ => false)
       s.dtCons))
     (hstub : s.registerFuncs (funcs.map funcStub) = some sStub)
     (hparts : ∀ f ∈ funcs, Eventually fun d => f ∈ SPMF.support (genFuncParts (G := SPMF)
@@ -218,7 +236,7 @@ theorem genDeclsFold_complete_eventually (fam : DerivedOpFamilies) :
 theorem genProgram_complete_eventually (fam : DerivedOpFamilies)
     (steps : List (List Decl × GenState)) (h : TraceReach fam initState steps) :
     ∃ b : Bounds, b.derivedFamilies = fam ∧
-      Program.mk (decls := (steps.map Prod.fst).flatten) ∈
+      ({ decls := (steps.map Prod.fst).flatten } : Program) ∈
         SPMF.support (genProgram (G := SPMF) steps.length b) := by
   obtain ⟨N, hN⟩ := genDeclsFold_complete_eventually fam steps initState h
   exact ⟨Bounds.uniform N fam, rfl, genProgram_complete_of_fold (hN N (Nat.le_refl N))⟩

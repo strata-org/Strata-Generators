@@ -12,13 +12,16 @@ def monoProperties : List TestDecl :=
         -- The pass gives a program, or it raises a diagnostic. One property scores that choice, here,
         -- so that a diagnostic cannot silently empty each property below.
         [ ("mono: the pass returns a program", fun gp => checkMonoSucceeds gp.prog),
-        -- The three claims of the tests of Strata, over the generator, together with idempotence.
+        -- The three claims of the tests of Strata over the generator, and the claim about
+        -- a second run.
         ("mono: no top-level function keeps its type parameters",
             fun gp => checkMonoAllFuncsMonomorphic gp.prog),
-        ("mono: no factory entry keeps its type parameters",
+        ("mono: no factory entry added for the program keeps its type parameters",
             fun gp => checkMonoFactoryMonomorphic gp.prog),
-        ("mono: output of monomorphization typechecks", fun gp => checkMonoOutputTypechecks gp.prog),
-        ("mono: monomorphization pass is idempotent", fun gp => checkMonoIdempotent gp.prog),
+        ("mono: output of monomorphization typechecks",
+            fun gp => checkMonoOutputTypechecks gp.prog),
+        ("mono: a second run changes nothing",
+            fun gp => checkMonoSecondRun gp.prog),
         -- A reference to a dropped polymorphic original, anywhere in the output.
         ("mono: no reference to a dropped polymorphic original survives",
             fun gp => checkMonoNoPolyRefsSurvive gp.prog),
@@ -49,19 +52,15 @@ private def polyInoutOutProcDecl : Decl :=
                       outputs := [(⟨"U", ()⟩, .string), (⟨"ugb", ()⟩, .ftvar "S")],
                       lemmas := [] }
           spec := { preconditions := [], postconditions := [] }
-          body := .structured [] } .empty
+          body := .structured [] false } .empty
 
 /-- A hand-built witness for the sampled property
     `mono: output of monomorphization typechecks`, which a draw falsifies only sometimes. -/
 @[strata_property]
 def monoPolyInoutOutputTypechecks : TestDecl :=
-  knownFailure "on a polymorphic procedure with an inout parameter and an output of a \
-    type-parameter type, Core's `Program.typeCheck` gives the output a type variable in its \
-    reserved namespace (`$__ty0`), and re-checking the monomorphized output rejects that \
-    name; the same checker defect as the inout re-typecheck property" <|
-    TestDecl.witness "mono: a polymorphic procedure with an inout parameter and a \
-      type-parameter output re-typechecks after the pass"
-      (decide (checkMonoOutputTypechecks { decls := [polyInoutOutProcDecl] }))
+  TestDecl.witness "mono: a polymorphic procedure with an inout parameter and a \
+    type-parameter output re-typechecks after the pass"
+    (decide (checkMonoOutputTypechecks { decls := [polyInoutOutProcDecl] }))
 
 /-- The two specialization properties, checked a second time under a distribution that makes a
     polymorphic function common. `MonomorphizeFunctions` is the identity on a program that declares

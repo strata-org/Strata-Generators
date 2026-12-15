@@ -120,24 +120,31 @@ namespace StrataGenerators.Procedure.TestSupport
 def mkProgram (ps : List Procedure) : Program :=
   { decls := ps.map (Decl.proc · .empty) }
 
-/-- The structured statement list of the body of a procedure. The result is the empty list for a body that
-    is a control-flow graph. `genProcedure` gives a structured body only, so this function is total on
-    generated input. -/
+/-- The structured statement list of the body of a procedure. The result is the empty list for a
+    body that is a control-flow graph or abstract. `genProcedure` gives a structured body only, so
+    this function is total on generated input. -/
 def bodyStmts : Procedure.Body → List Statement
-  | .structured ss => ss
-  | .cfg _ => []
+  | .structured ss _ => ss
+  | .cfg _ _ => []
+  | .abstract => []
+
+/-- The opacity flag of a structured body, and `false` for any other body. -/
+def bodyOpaque : Procedure.Body → Bool
+  | .structured _ opq => opq
+  | .cfg _ _ => false
+  | .abstract => false
 
 /-- A fixed abstract type declaration, present in every `mkMixedProgram`. -/
 def fixedTypeDecl : Decl := .type (.con { name := "TestSupportT", params := [] }) .empty
 
 /-- A fixed (trivially true) axiom declaration, present in every `mkMixedProgram`. -/
 def fixedAxiomDecl : Decl :=
-  .ax { name := "testSupportAx", e := .const () (.boolConst true) } .empty
+  .ax { name := "testSupportAx", e := .const genLoc (.boolConst true) } .empty
 
 /-- A fixed `distinct` declaration, present in every `mkMixedProgram`. -/
 def fixedDistinctDecl : Decl :=
   .distinct ⟨"testSupportDistinct", ()⟩
-    [.const () (.intConst 0), .const () (.intConst 1)] .empty
+    [.const genLoc (.intConst 0), .const genLoc (.intConst 1)] .empty
 
 /-- The three fixed non-procedure, non-function declarations. Their only job is
     to make `onlyProcsRemoved` / `nonProcDeclsPreserved` / `nonProcsUnchanged`
@@ -270,11 +277,12 @@ def checkAnalysisPreserving (ph : Core.PipelinePhase) (prog : Program) : Bool :=
   | none => true
 
 /-- **`changedFlagValid`** for one phase and one input program: `changed = true ↔
-    progOut ≠ progIn`, on full structural equality of `Program` (see the module
-    doc on why that is both available and metadata-safe). -/
+    progOut ≠ progIn`, on structural equality of the declarations. The recorded identifier
+    prefixes of a `Program` are bookkeeping that a phase may extend without changing the program,
+    so they are not compared. -/
 def checkChangedFlagValid (ph : Core.PipelinePhase) (prog : Program) : Bool :=
   match runPhase ph prog with
-  | some (changed, out) => changed == decide (out ≠ prog)
+  | some (changed, out) => changed == decide (out.decls ≠ prog.decls)
   | none => true
 
 -- ── Control-flow-skeleton equivalence ─────────
@@ -288,7 +296,7 @@ def cmdKindEquiv (c1 c2 : Command) : Bool :=
   | .cmd (.assert l1 _ _), .cmd (.assert l2 _ _) => l1 == l2
   | .cmd (.assume l1 _ _), .cmd (.assume l2 _ _) => l1 == l2
   | .cmd (.cover l1 _ _), .cmd (.cover l2 _ _) => l1 == l2
-  | .call p1 _ _, .call p2 _ _ => p1 == p2
+  | .call p1 _ _ _, .call p2 _ _ _ => p1 == p2
   | _, _ => false
 
 mutual
@@ -302,7 +310,6 @@ def stmtCFEquiv (s1 s2 : Statement) : Bool :=
   | .ite _ t1 e1 _, .ite _ t2 e2 _ => stmtsCFEquiv t1 t2 && stmtsCFEquiv e1 e2
   | .loop _ _ _ b1 _, .loop _ _ _ b2 _ => stmtsCFEquiv b1 b2
   | .exit l1 _, .exit l2 _ => l1 == l2
-  | .typeDecl _ _, .typeDecl _ _ => true
   | _, _ => false
 
 /-- Two statement lists have the same control-flow skeleton pointwise. -/
@@ -478,13 +485,13 @@ def cmdObligations : Command → Nat
   | .cmd (.assert _ e _)        => obligationCount e
   | .cmd (.assume _ e _)        => obligationCount e
   | .cmd (.cover _ e _)         => obligationCount e
-  | .call pname args md         =>
-    let _ := (pname, md)
+  | .call pname tyArgs args md =>
+    let _ := (pname, tyArgs, md)
     ((CallArg.getInputExprs args).map obligationCount).sum
 
 mutual
 /-- The number of asserts PrecondElim should insert for a statement, mirroring
-    `transformStmt` branch for branch. A `loop`'s guard and measure are each
+    `transformStmt` branch for branch. A `loop`'s guard, measure and each invariant are
     asserted **twice** (once before the loop, once at the end of the body). -/
 def stmtObligations (s : Statement) : Nat :=
   match s with
@@ -496,10 +503,9 @@ def stmtObligations (s : Statement) : Nat :=
   | .loop guard measure invariant b _ =>
     2 * (match guard with | .det g => obligationCount g | .nondet => 0) +
     2 * (match measure with | some m => obligationCount m | none => 0) +
-    (invariant.map (fun (_, inv) => obligationCount inv)).sum +
+    2 * (invariant.map (fun (_, inv) => obligationCount inv)).sum +
     stmtsObligations b
   | .exit _ _ => 0
-  | .typeDecl _ _ => 0
 
 /-- The obligations of a statement list, summed. -/
 def stmtsObligations (ss : List Statement) : Nat :=
@@ -534,7 +540,7 @@ def stmtAssertCount (s : Statement) : Nat :=
   | .block _ b _ => stmtsAssertCount b
   | .ite _ t e _ => stmtsAssertCount t + stmtsAssertCount e
   | .loop _ _ _ b _ => stmtsAssertCount b
-  | .exit _ _ | .typeDecl _ _ => 0
+  | .exit _ _ => 0
 
 /-- Count `assert` commands in a statement list. -/
 def stmtsAssertCount (ss : List Statement) : Nat :=
@@ -819,7 +825,7 @@ def stmtInits (s : Statement) : List (Expression.Ident × ExprOrNondet Expressio
   | .block _ b _ => stmtsInits b
   | .ite _ t e _ => stmtsInits t ++ stmtsInits e
   | .loop _ _ _ b _ => stmtsInits b
-  | .exit _ _ | .typeDecl _ _ => []
+  | .exit _ _ => []
 
 /-- Every `init` statement in a statement list, at any nesting depth. -/
 def stmtsInits (ss : List Statement) : List (Expression.Ident × ExprOrNondet Expression) :=
@@ -895,12 +901,12 @@ private def procOf (name : String) (ss : List Statement) : Procedure :=
   { header := { name := ⟨name, ()⟩, typeArgs := [], inputs := [], outputs := [],
                 lemmas := [] }
     spec := { preconditions := [], postconditions := [] }
-    body := .structured ss }
+    body := .structured ss false }
 
-private def intLit (i : Int) : Expression.Expr := .const () (.intConst i)
+private def intLit (i : Int) : Expression.Expr := .const genLoc (.intConst i)
 
 private def callOp (name : String) (a b : Expression.Expr) : Expression.Expr :=
-  .app () (.app () (.op () ⟨name, ()⟩ none) a) b
+  .app genLoc (.app genLoc (.op genLoc ⟨name, ()⟩ none) a) b
 
 -- On the empty program (no declarations) every pass is the identity, so every
 -- structural preservation check holds. `checkPrecondFactoryStripped` is the sole
@@ -970,8 +976,8 @@ private def callOp (name : String) (a b : Expression.Expr) : Expression.Expr :=
 private def callerCalleeProgram : List Procedure :=
   [ procOf "D" [],
     procOf "C" [],
-    procOf "B" [.call "C" [] .empty],
-    procOf "A" [.call "B" [] .empty] ]
+    procOf "B" [.call "C" (some []) [] .empty],
+    procOf "A" [.call "B" (some []) [] .empty] ]
 
 -- Targeting `A` keeps `A`, `B`, `C` (the closure) and drops the unrelated `D`.
 #guard (match runPhase (Core.filterProceduresPipelinePhase ["A"] true)

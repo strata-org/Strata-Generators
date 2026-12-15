@@ -31,7 +31,7 @@ namespace ProgramGen
 /-- A successful `addMutualBlock` leaves `rigidTypeVars` unchanged (it only grows
     `datatypes`/`knownTypes`/`functions`). -/
 theorem addMutualBlock_rigid {C C' : LContext CoreLParams} {block : MutualDatatype Unit}
-    (h : @LContext.addMutualBlock CoreLParams _ instInhabitedPUnit instInhabitedPUnit
+    (h : @LContext.addMutualBlock CoreLParams _ instInhabitedPUnit _
       _ C block = .ok C') :
     C'.rigidTypeVars = C.rigidTypeVars := by
   unfold LContext.addMutualBlock at h
@@ -125,6 +125,7 @@ theorem genDeclDatatype_sound (P : Program) {s : GenState} {b : Bounds}
           _ _ _ _ _ hadd hinv.datatypesKnown
         octxWK := ?_
         sigsWK := fun sig hsig ty hty => wellKindedTy_mono hmono (hinv.sigsWK sig hsig ty hty)
+        sigsTyVars := hinv.sigsTyVars
         exprCtx := exprCtxOk_addMutualBlock hinv.exprCtx hb hmono hpctx
         polysClosed := polysClosed_addMutualBlock hb hinv.polysClosed hpctx }
     · -- known types of `C'` reserved in the grown set.
@@ -232,8 +233,10 @@ theorem procWellTyped_rename {P : Program} {C : LContext CoreLParams} {ts : Type
   { inputsNodup := h.inputsNodup
     outputsNodup := h.outputsNodup
     oldNamesFresh := h.oldNamesFresh
+    inoutTypesEqual := h.inoutTypesEqual
     typeArgsNodup := h.typeArgsNodup
     noUndeclaredVars := h.noUndeclaredVars
+    annotTyVarsBound := h.annotTyVarsBound
     signatureWellKinded := h.signatureWellKinded
     modRights := h.modRights
     preconditionsTyped := h.preconditionsTyped
@@ -243,10 +246,9 @@ theorem procWellTyped_rename {P : Program} {C : LContext CoreLParams} {ts : Type
 /-- Soundness of the procedure step. The body is generated under the context and scope of the fold,
     so the procedure is well-typed in `C`; renaming it keeps that. `C` is unchanged, and `Inv`
     survives: `reserved` grows, and the new callable signature writes types that are well kinded
-    in `C`. -/
+    in `C` and mention only the type parameters of the procedure. -/
 theorem genDeclProcedure_sound (P : Program) {s : GenState} {b : Bounds}
     (hinv : Inv s) (hProcs : ProcSigCorresponds s.procs P)
-    (hLocalTypes : ∀ n ∈ programNamesOfKind P .type, ¬ isLocalTypeName n.name)
     {ds : List Decl} {s' : GenState}
     (h : (ds, s') ∈ SPMF.support (genDeclProcedure (G := SPMF) s b)) :
     DeclsWellTyped P s.C [] ds s'.C ∧ Inv s' := by
@@ -258,14 +260,18 @@ theorem genDeclProcedure_sound (P : Program) {s : GenState} {b : Bounds}
   have hops : ExprCtxOk s.C [] [] s.octx s.derivedPctx :=
     hinv.exprCtx.restrict (fun _ hp => absurd hp List.not_mem_nil) (fun _ hp => hp)
       (fun _ hp => List.mem_append_right _ hp)
+  have hpolys : ∀ nm bvs body, (nm, LTy.forAll bvs body) ∈ s.derivedPctx →
+      ∀ v ∈ LMonoTy.freeVars body, v ∈ bvs := by
+    intro nm bvs body hm
+    exact hinv.polysClosed nm bvs body (List.mem_append_right _ hm)
   have hpt : ProcWellTyped P s.C [] proc₀ :=
-    genProcedure_sound_ambient P s.octx s.procs hProcs hLocalTypes b.procSize b.procLen s.C s.Γ
-      (wellKindedAmbient_of_inv hinv) s.derivedPctx hops proc₀ hproc₀
+    genProcedure_sound_ambient P s.octx s.procs hProcs b.procSize b.procLen s.C s.Γ
+      (wellKindedAmbient_of_inv hinv) hinv.sigsTyVars s.derivedPctx hpolys hops proc₀ hproc₀
   have hpt' : ProcWellTyped P s.C []
       { proc₀ with header := { proc₀.header with name := ⟨nm, ()⟩ } } :=
     procWellTyped_rename hpt
   -- The registered signature's written-to blocks are the outputs.
-  obtain ⟨M, I, O, hcp, _, hdO, _, houts, _⟩ := genProcedure_commonPrefix_decomp hproc₀
+  obtain ⟨M, I, O, hcp, hdI, hdO, hins, houts, _⟩ := genProcedure_commonPrefix_decomp hproc₀
   have hout : ∀ ty ∈ (M ++ O).values, ty ∈ proc₀.header.outputs.values := by
     intro ty hty
     rw [houts]
@@ -274,9 +280,23 @@ theorem genDeclProcedure_sound (P : Program) {s : GenState} {b : Bounds}
     fun ty hty => hpt.signatureWellKinded ty (List.mem_append_right _ (hout ty hty))
   refine ⟨DeclsWellTyped.cons _ _ _ _ _ _
       (DeclWellTyped.proc s.C [] _ .empty hpt') (DeclsWellTyped.nil _ _), ?_⟩
-  refine inv_cons_reserved_procs hinv _ _ ?_
-  simp only [hcp, hdO]
-  exact hsigWK
+  have hsigTyVars : ∀ ty ∈ (M ++ I ++ O).values, ∀ v ∈ ty.freeVars,
+      v ∈ proc₀.header.typeArgs := by
+    intro ty hty v hv
+    rw [ListMap.values_append, List.mem_append] at hty
+    rcases hty with hMI | hO
+    · refine hpt.noUndeclaredVars v (List.mem_append_left _ ?_)
+      refine Freshening.freeVars_mem_of_mem ?_ hv
+      rw [hins]
+      exact hMI
+    · exact hpt.noUndeclaredVars v
+        (List.mem_append_right _ (Freshening.freeVars_mem_of_mem
+          (hout ty (by rw [ListMap.values_append, List.mem_append]; exact Or.inr hO)) hv))
+  refine inv_cons_reserved_procs hinv _ _ ?_ ?_
+  · simp only [hcp, hdO]
+    exact hsigWK
+  · simp only [hcp, hdI, hdO]
+    exact hsigTyVars
 
 /-! ## Registering declared functions -/
 
@@ -451,7 +471,7 @@ theorem funcWellTyped_rename_nonrec {C : LContext CoreLParams} {ts : TypeScopes}
       simp only [Strata.DL.Util.Func.exprs, List.mem_append, Option.toList_none,
         List.not_mem_nil, or_false] at he ⊢
       exact Or.inl he
-    constrNoBody := h.constrNoBody }
+    notConstr := h.notConstr }
 
 /-- Every datatype of the fold's datatype pool is declared in the context and registered among its
     known types with its arity. -/
@@ -507,6 +527,94 @@ theorem genDeclFunction_sound (P : Program) {s : GenState} {b : Bounds}
     subst hds hs'
     exact ⟨DeclsWellTyped.nil _ _, hinv⟩
 
+/-! ## Per-declaration soundness: distinct groups -/
+
+/-- Registering the constants of a group, at a ground type that the context knows, takes the context
+    through one well-typed function declaration per constant. -/
+theorem registerFuncs_constants_wellTyped (P : Program) {τ : LMonoTy}
+    (hτ : LMonoTy.freeVars τ = []) :
+    ∀ (names : List String) {s s' : GenState}, s.C.WellKindedTy τ →
+      s.registerFuncs (names.map (constantFunc · τ)) = some s' →
+      DeclsWellTyped P s.C [] (names.map (mkConstantDecl · τ)) s'.C := by
+  intro names
+  induction names with
+  | nil =>
+    intro s s' _ h
+    simp only [List.map_nil, GenState.registerFuncs, Option.some.injEq] at h
+    subst h
+    exact DeclsWellTyped.nil _ _
+  | cons c cs ih =>
+    intro s s' hwk h
+    simp only [List.map_cons, GenState.registerFuncs] at h
+    split at h
+    · rename_i C₁ hadd
+      have hwk₁ : C₁.WellKindedTy τ := by
+        unfold LContext.WellKindedTy at hwk ⊢
+        rw [(addFactory_fields hadd).1]; exact hwk
+      exact DeclsWellTyped.cons _ _ _ _ _ _
+        (DeclWellTyped.func s.C C₁ [] (constantFunc c τ) .empty
+          (constantFunc_nonrec c τ) (addFactory_name_fresh hadd) (constantFunc_wellTyped hτ hwk)
+          (factoryExtendedBy_of_addFactory hadd))
+        (ih (s := s.registerFunc C₁ (constantFunc c τ)) hwk₁ h)
+    · exact absurd h (by simp)
+
+/-- Soundness of the distinct step: the emitted constants are well-typed and extend `C`, and the
+    `distinct` over them is well-typed in the grown context. On a factory clash nothing is emitted
+    and the state is unchanged. -/
+theorem genDeclDistinct_sound (P : Program) {s : GenState} {b : Bounds}
+    (hinv : Inv s) {ds : List Decl} {s' : GenState}
+    (h : (ds, s') ∈ SPMF.support (genDeclDistinct (G := SPMF) s b)) :
+    DeclsWellTyped P s.C [] ds s'.C ∧ Inv s' := by
+  simp only [genDeclDistinct, mem_support_bind_iff] at h
+  obtain ⟨⟨nm, τ, constNames⟩, hparts, hmatch⟩ := h
+  have hτ : LMonoTy.freeVars τ = [] := genDistinctAssertion_ground hparts
+  -- The group's type comes from `genNonRecursiveArgTy`, so it is well-kinded in `s.C` by `ctxOk`.
+  have hτwk : s.C.WellKindedTy τ := by
+    simp only [genDistinctAssertion, mem_support_bind_iff, mem_support_pure_iff,
+      Prod.mk.injEq] at hparts
+    obtain ⟨_, _, τ', hτ', _, _, _, _, _, hτ_eq, _⟩ := hparts
+    exact hτ_eq ▸ wellKindedTy_of_genNonRecursiveArgTy hinv.ctxOk hτ'
+  split at hmatch
+  · rename_i hgate
+    split at hmatch
+    · rename_i s₁ hreg
+      simp only [mem_support_pure_iff, Prod.mk.injEq] at hmatch
+      obtain ⟨hds, hs'⟩ := hmatch
+      subst hds hs'
+      have hsig : ∀ f ∈ constNames.map (constantFunc · τ),
+          StrataGenerators.Function.FuncSigOk s.C f := by
+        intro f hf
+        obtain ⟨c, _, rfl⟩ := List.mem_map.mp hf
+        exact StrataGenerators.Function.FuncSigOk.of_funcWellTyped
+          (constantFunc_wellTyped (ts := []) hτ hτwk)
+      obtain ⟨hinv₁, hext, _⟩ := registerFuncs_sound hinv hreg hsig
+      have hlook : ∀ c ∈ constNames, s₁.C.functions[c]? = some (constantFunc c τ).toLFunc := by
+        intro c hc
+        obtain ⟨g, hg, hgeq⟩ := hext.contains_new (constantFunc c τ).toLFunc
+          (List.mem_map.mpr ⟨constantFunc c τ, List.mem_map.mpr ⟨c, hc, rfl⟩, rfl⟩)
+        rw [hgeq] at hg
+        exact hg
+      have hτknown : LMonoTy.knownInstance τ s₁.C.knownTypes = true := by
+        rw [hext.knownTypes_eq]
+        exact Lambda.LMonoTy.wellKinded_knownInstance τ s.C.knownTypes hτwk
+      refine ⟨declsWellTyped_append
+        (registerFuncs_constants_wellTyped P hτ constNames hτwk hreg) ?_, ?_⟩
+      · exact DeclsWellTyped.cons _ _ _ _ _ _
+          (DeclWellTyped.distinct s₁.C [] ⟨nm, ()⟩ (distinctElems τ constNames) .empty
+            ⟨τ, distinctElems_typed hτknown hlook⟩ (distinctElems_annots hτ))
+          (DeclsWellTyped.nil _ _)
+      · have hgrown := inv_grow_reserved hinv₁ (constNames ++ [nm])
+        rw [(registerFuncs_fields hreg).1] at hgrown
+        simpa using hgrown
+    · simp only [mem_support_pure_iff, Prod.mk.injEq] at hmatch
+      obtain ⟨hds, hs'⟩ := hmatch
+      subst hds hs'
+      exact ⟨DeclsWellTyped.nil _ _, hinv⟩
+  · simp only [mem_support_pure_iff, Prod.mk.injEq] at hmatch
+    obtain ⟨hds, hs'⟩ := hmatch
+    subst hds hs'
+    exact ⟨DeclsWellTyped.nil _ _, hinv⟩
+
 /-! ## Per-declaration soundness: recursive function blocks -/
 
 /-- Dropping `inline` attributes keeps a function well typed. -/
@@ -523,7 +631,7 @@ theorem funcWellTyped_dropInline {C : LContext CoreLParams} {ts : TypeScopes} {f
     preconditionsTyped := h.preconditionsTyped
     axiomsTyped := h.axiomsTyped
     annotsScoped := h.annotsScoped
-    constrNoBody := h.constrNoBody }
+    notConstr := h.notConstr }
 
 /-- A function without its `inline` attributes carries none. -/
 theorem dropInline_attr {f : Function} : ∀ a ∈ (dropInline f).attr, a ≠ .inline := by
@@ -620,7 +728,6 @@ theorem genDeclRecFuncBlock_sound (P : Program) {s : GenState} {b : Bounds}
     well-typed from the context of `s` to that of `s'`, and `Inv` is preserved. -/
 theorem genDeclStep_sound (P : Program) {s : GenState} {b : Bounds}
     (hinv : Inv s) (hProcs : ProcSigCorresponds s.procs P)
-    (hLocalTypes : ∀ n ∈ programNamesOfKind P .type, ¬ isLocalTypeName n.name)
     {ds : List Decl} {s' : GenState}
     (h : (ds, s') ∈ SPMF.support (genDeclStep (G := SPMF) s b)) :
     DeclsWellTyped P s.C [] ds s'.C ∧ Inv s' := by
@@ -637,20 +744,18 @@ theorem genDeclStep_sound (P : Program) {s : GenState} {b : Bounds}
   · exact genDeclDistinct_sound P hinv hmem
   · exact genDeclDatatype_sound P hinv hmem
   · exact genDeclFunction_sound P hinv hmem
-  · exact genDeclProcedure_sound P hinv hProcs hLocalTypes hmem
+  · exact genDeclProcedure_sound P hinv hProcs hmem
   · exact genDeclRecFuncBlock_sound P hinv hmem
 
 /-! ## The declaration fold -/
 
 /-- Soundness of the declaration fold: the emitted declaration list is well-typed from the context
     of the initial state to that of the final state, for any enclosing program `P` whose procedures
-    the final callable signatures describe and with no local type name among its type names, and
-    `Inv` is preserved throughout. -/
+    the final callable signatures describe, and `Inv` is preserved throughout. -/
 theorem genDeclsFold_sound (P : Program) (n : Nat) {s : GenState} {b : Bounds}
     (hinv : Inv s) {ds : List Decl} {s' : GenState}
     (h : (ds, s') ∈ SPMF.support (genDeclsFold (G := SPMF) s b n))
-    (hProcs : ProcSigCorresponds s'.procs P)
-    (hLocalTypes : ∀ d ∈ programNamesOfKind P .type, ¬ isLocalTypeName d.name) :
+    (hProcs : ProcSigCorresponds s'.procs P) :
     DeclsWellTyped P s.C [] ds s'.C ∧ Inv s' := by
   induction n generalizing s ds s' with
   | zero =>
@@ -670,8 +775,7 @@ theorem genDeclsFold_sound (P : Program) (n : Nat) {s : GenState} {b : Bounds}
       genDeclStep_procs_mono hstep
     obtain ⟨hstep_sound, hinv₁⟩ :=
       genDeclStep_sound P hinv
-        (ProcSigCorresponds.mono hProcs (fun sig hsig => hsub₁ sig (hsub₀ sig hsig)))
-        hLocalTypes hstep
+        (ProcSigCorresponds.mono hProcs (fun sig hsig => hsub₁ sig (hsub₀ sig hsig))) hstep
     obtain ⟨hrest_sound, hinv₂⟩ := ih hinv₁ hrest hProcs
     exact ⟨declsWellTyped_append hstep_sound hrest_sound, hinv₂⟩
 
@@ -708,7 +812,6 @@ theorem genProgram_sound {numDecls : Nat} {b : Bounds} {P : Program}
   have hProcs : ProcSigCorresponds sf.procs { decls := decls } :=
     procSigCorresponds_of_emitted hem (genProgram_getNames_nodup hfold)
   obtain ⟨hsound, _⟩ := genDeclsFold_sound { decls := decls } numDecls inv_initState hfold hProcs
-    (genDeclsFold_typeNames numDecls hfold)
   exact ⟨sf.C, hsound⟩
 
 end ProgramGen

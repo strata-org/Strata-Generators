@@ -144,16 +144,14 @@ def mapCmdTys (f : LMonoTy → LMonoTy) : Command → Command
   | .cmd (.assert l e md) => .cmd (.assert l (mapExprTys f e) md)
   | .cmd (.assume l e md) => .cmd (.assume l (mapExprTys f e) md)
   | .cmd (.cover l e md) => .cmd (.cover l (mapExprTys f e) md)
-  | .call p args md =>
-    .call p (args.map (fun a =>
+  | .call p tyArgs args md =>
+    .call p (tyArgs.map (·.map (mapLTy f))) (args.map (fun a =>
       match a with
       | .inArg e => .inArg (mapExprTys f e)
       | a => a)) md
 
 mutual
-/-- `mapTy` over a statement: its command, and each nested body. A `.typeDecl` holds a
-    `TypeConstructor`, which is a name and a number of parameters, and it therefore holds
-    no type to rewrite. -/
+/-- `mapTy` over a statement: its command, and each nested body. -/
 def mapStmtTys (f : LMonoTy → LMonoTy) : Statement → Statement
   | .cmd c => .cmd (mapCmdTys f c)
   | .block l b md => .block l (mapStmtsTys f b) md
@@ -164,7 +162,6 @@ def mapStmtTys (f : LMonoTy → LMonoTy) : Statement → Statement
           (inv.map (fun (l, e) => (l, mapExprTys f e)))
           (mapStmtsTys f b) md
   | .exit l md => .exit l md
-  | .typeDecl tc md => .typeDecl tc md
 
 /-- `mapStmtTys` over a list of statements. -/
 def mapStmtsTys (f : LMonoTy → LMonoTy) : List Statement → List Statement
@@ -185,7 +182,7 @@ def mapProcTys (f : LMonoTy → LMonoTy) (p : Core.Procedure) : Core.Procedure :
               postconditions := p.spec.postconditions.map
                 (fun (l, c) => (l, { c with expr := mapExprTys f c.expr })) }
     body := match p.body with
-            | .structured ss => .structured (mapStmtsTys f ss)
+            | .structured ss o => .structured (mapStmtsTys f ss) o
             | b => b }
 
 /-- `mapTy` over one declaration.

@@ -63,7 +63,7 @@ def formatStmtsAsProgram (ss : List Statement) : String :=
   let proc : Core.Procedure :=
     { header := { name := ⟨"p", ()⟩, typeArgs := [], inputs := [], outputs := [] },
       spec := default,
-      body := .structured ss }
+      body := .structured ss false }
   let prog : Core.Program := { decls := [ .proc proc .empty ] }
   (Core.formatProgram prog).pretty
 

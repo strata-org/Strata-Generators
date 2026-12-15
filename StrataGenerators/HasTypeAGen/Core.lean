@@ -37,14 +37,19 @@ open Lambda RandomChoice ArbNat ArbChar ArbString
 
 -- ── Parameter types ──────────────────────────────────────────────────
 
-/-- The base `LExprParams` of this package: unit metadata and unit identifier metadata. -/
-abbrev LExprParams' : LExprParams := ⟨Unit, Unit⟩
+/-- The location of every generated expression node: Core's location for synthesized nodes
+    (`Core.coreLoc`). -/
+abbrev genLoc : ExprSourceLoc := Core.coreLoc
+
+/-- The base `LExprParams` of this package: Core's source-location metadata and unit
+    identifier metadata. -/
+abbrev LExprParams' : LExprParams := Core.CoreLParams
 /-- The full `LExprParamsT`, which uses `LMonoTy` as the type of an annotation. -/
 abbrev LExprParamsT' : LExprParamsT := LExprParams.mono LExprParams'
 
 instance : DecidableEq Unit := instDecidableEqPUnit
 
-/-- The expression type of this package: an `LExpr` with unit metadata and monotype annotations. -/
+/-- The expression type of this package: an `LExpr` with Core metadata and monotype annotations. -/
 abbrev LExpr' := LExpr LExprParamsT'
 
 instance : BEq LMonoTy := instBEqOfDecidableEq
@@ -184,7 +189,7 @@ where
 /-- Draw a uniformly random bound variable of the type `τ` from `bctx`. -/
 def pickBVar [Gen G] (bctx : BVarCtx) (τ : LMonoTy)
     (h : (bvarsOfType bctx τ).length > 0) : G LExpr' :=
-  have hne : (bvarsOfType bctx τ).map (LExpr.bvar () ·) ≠ [] := by
+  have hne : (bvarsOfType bctx τ).map (LExpr.bvar genLoc ·) ≠ [] := by
     simp [List.map_eq_nil_iff]
     exact List.length_pos_iff.mp h
   elements _ hne
@@ -197,7 +202,7 @@ def fvarsOfType (fctx : FVarCtx) (τ : LMonoTy) : List String :=
     annotation `(some τ)`, so `HasTypeA` can type check it with no external environment. -/
 def pickFVar [Gen G] (fctx : FVarCtx) (τ : LMonoTy)
     (h : (fvarsOfType fctx τ).length > 0) : G LExpr' :=
-  have hne : (fvarsOfType fctx τ).map (fun name => LExpr.fvar () ⟨name, ()⟩ (some τ)) ≠ [] := by
+  have hne : (fvarsOfType fctx τ).map (fun name => LExpr.fvar genLoc ⟨name, ()⟩ (some τ)) ≠ [] := by
     simp [List.map_eq_nil_iff]
     exact List.length_pos_iff.mp h
   elements _ hne
@@ -231,7 +236,7 @@ theorem opsOfType_empty (τ : LMonoTy) : opsOfType ∅ τ = [] := by
 /-- Draw a uniformly random operator of the type `τ` from `octx`. -/
 def pickOp [Gen G] (octx : OpCtx) (τ : LMonoTy)
     (h : (opsOfType octx τ).length > 0) : G LExpr' :=
-  have hne : (opsOfType octx τ).map (fun name => LExpr.op () ⟨name, ()⟩ (some τ)) ≠ [] := by
+  have hne : (opsOfType octx τ).map (fun name => LExpr.op genLoc ⟨name, ()⟩ (some τ)) ≠ [] := by
     simp [List.map_eq_nil_iff]
     exact List.length_pos_iff.mp h
   elements _ hne
@@ -251,21 +256,32 @@ def pickBitvecWidth [Gen G] : G LMonoTy :=
   LMonoTy.bitvec <$> Nat.arbitrary
 
 /-- The names of the base type constructors of arity 0 in Strata Core, which are `bool`, `int`,
-    `string`, `real` and `regex`.
+    the five string types (`string`, `cpString`, `u16String`, `u8String`, `u32String`), `real`
+    and `regex`.
 
     These are the ground type names that `pickBaseType` gives, as `.tcons name []`. They are also the
     names that `inGenLMonoTySupport` accepts, and the pool of base types for the datatype generator.
     A bitvector is separate, because its width is a parameter and not a name. `pickBitvecWidth`
     handles it. -/
 def nullaryBaseTypeNames : List String :=
-  ["bool", "int", "string", "real", "regex"]
+  ["bool", "int", "string", "cpString", "u16String", "u8String", "u32String", "real", "regex"]
 
-/-- Draw a uniformly random base type: `bool`, `int`, `string`, `real`, `regex` or a bitvector. -/
+/-- Draw a base type uniformly over six kinds: `bool`, `int`, a string type, `real`, `regex` or
+    a bitvector. A string type is `string` half of the time, and otherwise one of the four other
+    string types, each equally likely. -/
 def pickBaseType [Gen G] : G LMonoTy :=
   oneOf
     [ (fun () => pure .bool),
       (fun () => pure .int),
-      (fun () => pure .string),
+      (fun () => oneOf
+        [ (fun () => pure .string),
+          (fun () => oneOf
+            [ (fun () => pure .cpString),
+              (fun () => pure .u16String),
+              (fun () => pure .u8String),
+              (fun () => pure .u32String) ]
+            (by simp)) ]
+        (by simp)),
       (fun () => pure .real),
       (fun () => pure .regex),
       (fun () => pickBitvecWidth) ]
@@ -322,6 +338,37 @@ def genLMonoTy [Gen G] (tvars : List TyIdentifier) : Nat → G LMonoTy
               (by simp)) ]
         (by simp)
 
+/-- Draw a type with no arguments to fill: a bitvector, a type variable of
+    `tvars`, or a type constructor of `kt` that takes no arguments. -/
+def genKnownLeaf [Gen G] (kt : Lambda.KnownTypes) (tvars : List TyIdentifier) : G LMonoTy :=
+  let nullary := ((Std.HashMap.toList kt).filter (·.2 == 0)).map Prod.fst
+  oneOf
+    ((fun () => pickBitvecWidth) ::
+      ((if h : tvars.length > 0 then [fun () => pickTyVar tvars h] else []) ++
+        (if h : nullary ≠ [] then
+          [fun () => (fun name => LMonoTy.tcons name []) <$> elements nullary h]
+        else [])))
+    (List.cons_ne_nil _ _)
+
+/-- Generate a type of depth at most `n` that is well-kinded for the known
+    types `kt`: every type constructor of `kt` with arguments, at its
+    registered arity, over arguments of smaller depth, with leaves from
+    `genKnownLeaf`. The constructor `bitvec` is skipped, so a bitvector only
+    appears as `.bitvec w`. -/
+def genKnownTy [Gen G] (kt : Lambda.KnownTypes) (tvars : List TyIdentifier) : Nat → G LMonoTy
+  | 0 => genKnownLeaf kt tvars
+  | n + 1 =>
+    let compound := (Std.HashMap.toList kt).filter (fun kc => kc.2 != 0 && kc.1 != "bitvec")
+    if h : compound ≠ [] then
+      frequency
+        [ (2, fun () => genKnownLeaf kt tvars),
+          (1, fun () => do
+            let kc ← elements compound h
+            let args ← vectorOf kc.2 (genKnownTy kt tvars n)
+            pure (.tcons kc.1 args)) ]
+        (by simp)
+    else genKnownLeaf kt tvars
+
 -- ── The combinators for a sub-generator of an expression ─────────────
 --
 -- Each combinator takes the generators that it calls as explicit arguments. Therefore no combinator
@@ -329,34 +376,32 @@ def genLMonoTy [Gen G] (tvars : List TyIdentifier) : Nat → G LMonoTy
 
 /-- Generate a random boolean constant, which is `true` or `false`. -/
 @[reducible] def genBoolConst [Gen G] : G LExpr' :=
-  oneOf [fun () => pure (.boolConst () true),
-         fun () => pure (.boolConst () false)]
+  oneOf [fun () => pure (.boolConst genLoc true),
+         fun () => pure (.boolConst genLoc false)]
 
 /-- Generate a random integer constant. The value can be negative or not negative. -/
 @[reducible] def genIntConst [Gen G] : G LExpr' :=
-  oneOf [fun () => do let k ← Nat.arbitrary; pure (.intConst () (k : Int)),
-         fun () => do let k ← Nat.arbitrary; pure (.intConst () (-(↑k + 1 : Int)))]
+  oneOf [fun () => do let k ← Nat.arbitrary; pure (.intConst genLoc (k : Int)),
+         fun () => do let k ← Nat.arbitrary; pure (.intConst genLoc (-(↑k + 1 : Int)))]
 
 /-- The list of characters that `String.arbitrary` of Basalt draws from. -/
 abbrev genAlphanumList [Gen G] : G (List Char) := listOf Char.arbitrary
 
-/-- Generate a random string constant.
+/-- Generate a random string constant of carrier `c`.
 
-    The generator draws from `genInterestingString`
-    (`StrataGenerators.PrimitiveGens`), and not from `String.arbitrary` of Basalt.
-    `String.arbitrary` gives only characters that satisfy `Char.isAlphanum`, and
-    therefore it never goes outside printable ASCII. The non-ASCII pool is what
-    makes the agreement property between SMT and concrete evaluation non-vacuous
-    at type `string`. An ASCII-only pool cannot reach the defect in the SMT-LIB
-    escape function.
+    The generator draws from `genStrOf` (`StrataGenerators.PrimitiveGens`), and not from
+    `String.arbitrary` of Basalt. `String.arbitrary` gives only characters that satisfy
+    `Char.isAlphanum`, and therefore it never goes outside printable ASCII. The non-ASCII elements
+    are what make the agreement property between SMT and concrete evaluation non-vacuous at the
+    string types. An ASCII-only pool cannot reach the defect in the SMT-LIB escape function.
 
-    The support proofs depend on the shape `do let s ← _; pure (.strConst () s)`. Each such proof
-    takes the shape apart as one `bind` and then one `pure`, and it discards the inner membership
-    hypothesis. Therefore a proof does not depend on *which* generator gives the string, but it does
-    depend on the shape. -/
-@[reducible] def genStrConst [Gen G] : G LExpr' := do
-  let s ← StrataGenerators.PrimitiveGens.genInterestingString
-  pure (.strConst () s)
+    The support proofs depend on the shape `do let s ← _; pure (.strConstOf genLoc c s)`. Each
+    such proof takes the shape apart as one `bind` and then one `pure`, and it discards the inner
+    membership hypothesis. Therefore a proof does not depend on *which* generator gives the
+    string, but it does depend on the shape. -/
+@[reducible] def genStrConstOf [Gen G] (c : Strata.Str.Carrier) : G LExpr' := do
+  let s ← StrataGenerators.PrimitiveGens.genStrOf c
+  pure (.strConstOf genLoc c s)
 
 /-- Generate a random rational constant.
 
@@ -368,10 +413,10 @@ abbrev genAlphanumList [Gen G] : G (List Char) := listOf Char.arbitrary
     whole value zero, and about 46% of its draws are zero.
 
     The code depends on the shape, which is one `bind` and then one `pure`. Read
-    `genStrConst`. -/
+    `genStrConstOf`. -/
 @[reducible] def genRealConst [Gen G] : G LExpr' := do
   let r ← StrataGenerators.PrimitiveGens.genRat
-  pure (.rationalConst () r)
+  pure (.rationalConst genLoc r)
 
 /-- Generate a random bitvector constant of width `n`.
 
@@ -387,10 +432,10 @@ abbrev genAlphanumList [Gen G] : G (List Char) := listOf Char.arbitrary
     The unbiased tail, which is 1 draw in 8, keeps the support complete. Each
     `BitVec n` stays reachable, so this generator narrows nothing that the
     completeness proofs quantify over. The code depends on the shape, which is one
-    `bind` and then one `pure`. Read `genStrConst`. -/
+    `bind` and then one `pure`. Read `genStrConstOf`. -/
 @[reducible] def genBitvecConst [Gen G] (n : Nat) : G LExpr' := do
   let k ← StrataGenerators.PrimitiveGens.genBiasedBitVec n
-  pure (.bitvecConst () n k)
+  pure (.bitvecConst genLoc n k)
 
 /-- Generate an application. The generator draws a random argument type. It then generates the
     argument, and a function from that type to `τ`, and it applies the function to the argument. -/
@@ -399,19 +444,19 @@ abbrev genAlphanumList [Gen G] : G (List Char) := listOf Char.arbitrary
   let τ' ← genTy
   let arg ← genExpr τ'
   let fn ← genExpr (.arrow τ' τ)
-  pure (.app () fn arg)
+  pure (.app genLoc fn arg)
 
 /-- Generate a lambda abstraction whose binder has the type `τ₁`. -/
 @[reducible] def genAbs [Gen G] (genBody : G LExpr') (τ₁ : LMonoTy) : G LExpr' := do
   let body ← genBody
-  pure (.abs () "" (some τ₁) body)
+  pure (.abs genLoc "" (some τ₁) body)
 
 /-- Generate an `if-then-else` expression. -/
 @[reducible] def genIte [Gen G] (genCond genThen genElse : G LExpr') : G LExpr' := do
   let c ← genCond
   let t ← genThen
   let e ← genElse
-  pure (.ite () c t e)
+  pure (.ite genLoc c t e)
 
 /-- Generate an equality test. The generator draws a random type, and it then generates two
     expressions of that type. -/
@@ -419,7 +464,7 @@ abbrev genAlphanumList [Gen G] : G (List Char) := listOf Char.arbitrary
   let τ' ← genTy
   let e₁ ← genExpr τ'
   let e₂ ← genExpr τ'
-  pure (.eq () e₁ e₂)
+  pure (.eq genLoc e₁ e₂)
 
 /-- Generate a quantifier expression, which is a `∀` or a `∃`.
 
@@ -432,7 +477,7 @@ abbrev genAlphanumList [Gen G] : G (List Char) := listOf Char.arbitrary
   let τ_trigger ← genTy
   let trigger ← genTrigger τ' τ_trigger
   let body ← genBody τ'
-  pure (.quant () k "" (some τ') trigger body)
+  pure (.quant genLoc k "" (some τ') trigger body)
 
 /-- Each syntactic subtype of a type, which is each subterm of the type expression. -/
 def syntacticSubtypes : LMonoTy → List LMonoTy
@@ -714,7 +759,7 @@ def genAppArgTy [Gen G] (fctx : FVarCtx) (octx : OpCtx) (tvars : List TyIdentifi
 
 /-- Build an application that nests to the left, such as `app (app base a₁) a₂`. -/
 def mkApps (base : LExpr') (args : List LExpr') : LExpr' :=
-  args.foldl (fun acc arg => .app () acc arg) base
+  args.foldl (fun acc arg => .app genLoc acc arg) base
 
 -- ── The helpers for the IndirPoly rule ──────────────────────────────
 
@@ -777,8 +822,8 @@ def freshenBoundVars (boundVars : List TyIdentifier) (monoTy : LMonoTy)
   -- The conflicting type variables are the ones that appear in `varsAlreadyInUse`
   let conflictingTyVars := boundVars.filter (· ∈ varsAlreadyInUse)
 
-  -- Aggregate all the type variables that are in use
-  let allTypeVarsInUse := varsAlreadyInUse ++ conflictingTyVars
+  -- Aggregate all the type variables that are in use, which includes every bound variable
+  let allTypeVarsInUse := varsAlreadyInUse ++ boundVars
 
   -- The fresh names, which are the names outside the set of each name in use.
   let numFreshNames := allTypeVarsInUse.length + conflictingTyVars.length + 1
@@ -942,7 +987,7 @@ def genIndir [Gen G] (octx : OpCtx) (τ : LMonoTy)
   let (name, argTys) ← elements ops (by apply List.ne_nil_of_length_pos; assumption)
   -- Construct the `LExpr` corresponding to the chosen `op`
   let fullArrowTy := argTys.foldr (fun σ acc => .arrow σ acc) τ
-  let opExpr := .op () ⟨name, ()⟩ (some fullArrowTy)
+  let opExpr := .op genLoc ⟨name, ()⟩ (some fullArrowTy)
   -- Iterate through the argument types in order
   -- and generate successive random terms of those types
   let args ← List.mapM genArg argTys
@@ -980,7 +1025,7 @@ def genIndirPolyCore [Gen G] (fctx : FVarCtx) (octx : OpCtx)
   -- Sample one random type for each binder that unification can leave open: as many as the scheme
   -- of `pctx` with the most binders has, and never fewer than `maxNumArgs`.
   -- When no generable types exist, fall back to an arbitrary base type
-  -- (`pickBaseType`: bool/int/string/real/regex/bitvec) rather than always `.bool`,
+  -- (`pickBaseType`: bool/int/a string type/real/regex/bitvec) rather than always `.bool`,
   -- so the empty-context case still explores every ground type.
   let sampledTys ← List.replicate (max maxNumArgs (maxBinders pctx)) ()
     |>.mapM (fun _ =>
@@ -1001,7 +1046,7 @@ def genIndirPolyCore [Gen G] (fctx : FVarCtx) (octx : OpCtx)
     -- There are no quantified type variables in the annotated type (although it may contain free type variables
     -- which appear in the context)
     let fullArrowTy := argTys.foldr (fun σ acc => .arrow σ acc) τ
-    let opExpr : LExpr' := .op () ⟨functionName, ()⟩ (some fullArrowTy)
+    let opExpr : LExpr' := .op genLoc ⟨functionName, ()⟩ (some fullArrowTy)
 
     -- For each argument, generate a random term of that type
     let args ← argTys.mapM genArg
@@ -1013,6 +1058,70 @@ def genIndirPolyCore [Gen G] (fctx : FVarCtx) (octx : OpCtx)
     fallback
 
 -- ── Expression generator ─────────────────────────────────────────────
+
+/-- A leaf at the string type of carrier `c`: a constant of the carrier, or a bound variable,
+    free variable or operator of type `strOf c` when the context has one. This is the depth-0
+    case of `genLExprBase` at each of the five string types. -/
+def genStrCarrierLeaf [Gen G] (fctx : FVarCtx) (octx : OpCtx) (bctx : BVarCtx)
+    (c : Strata.Str.Carrier) : G LExpr' :=
+  oneOf
+    [ (fun () => genStrConstOf c),
+      (fun () =>
+        if hv : (bvarsOfType bctx (.strOf c)).length > 0 then pickBVar bctx (.strOf c) hv
+        else genStrConstOf c),
+      (fun () =>
+        if hf : (fvarsOfType fctx (.strOf c)).length > 0
+        then pickFVar fctx (.strOf c) hf
+        else genStrConstOf c),
+      (fun () =>
+        if ho : (opsOfType octx (.strOf c)).length > 0
+        then pickOp octx (.strOf c) ho
+        else genStrConstOf c) ]
+    (by simp)
+
+/-- A weighted choice among the eight branches of `genStrCarrierNode`, which come in the order
+    constant, application, conditional, bound variable, free variable, operator, Indir and
+    IndirPoly. -/
+abbrev StrNodeChoice (G : Type → Type u) : Type u :=
+  (Unit → G LExpr') → (Unit → G LExpr') → (Unit → G LExpr') → (Unit → G LExpr') →
+    (Unit → G LExpr') → (Unit → G LExpr') → (Unit → G LExpr') → (Unit → G LExpr') → G LExpr'
+
+/-- The compound case at the string type of carrier `c`, with `choose` weighing its branches.
+    `genArg` generates a term of a given type at the smaller depth. -/
+def genStrCarrierNode [Gen G] (fctx : FVarCtx) (octx : OpCtx) (pctx : PolyOpCtx)
+    (tvars : List TyIdentifier) (bctx : BVarCtx) (n : Nat) (c : Strata.Str.Carrier)
+    (choose : StrNodeChoice G) (genArg : LMonoTy → G LExpr') : G LExpr' :=
+  choose
+    (fun () => genStrConstOf c)
+    (fun () => genApp (genAppArgTy fctx octx tvars bctx n (.strOf c)) genArg (.strOf c))
+    (fun () => genIte (genArg .bool) (genArg (.strOf c)) (genArg (.strOf c)))
+    (fun () =>
+      if hv : (bvarsOfType bctx (.strOf c)).length > 0 then pickBVar bctx _ hv
+      else genStrConstOf c)
+    (fun () =>
+      if hf : (fvarsOfType fctx (.strOf c)).length > 0
+      then pickFVar fctx (.strOf c) hf
+      else genStrConstOf c)
+    (fun () =>
+      if ho : (opsOfType octx (.strOf c)).length > 0
+      then pickOp octx (.strOf c) ho
+      else genStrConstOf c)
+    -- The monomorphic Indir rule.
+    (fun () =>
+      if hi : (findOpsInCtx octx (.strOf c)).length > 0
+      then genIndir octx (.strOf c) genArg hi
+      else genArg (.strOf c))
+    -- The polymorphic IndirPoly rule.
+    (fun () => genIndirPolyCore fctx octx pctx bctx (.strOf c) genArg (genArg (.strOf c)))
+
+/-- The fixed branch weights of the compound case at the string types other than `string`. They
+    are the default weights of the `string` case, which `genLExprBase` tunes. -/
+def strCarrierChoice [Gen G] : StrNodeChoice G :=
+  fun const app ite bvar fvar op indir indirPoly =>
+    frequency
+      [ (1, const), (1, app), (2, ite), (2, bvar), (2, fvar), (2, op), (4, indir),
+        (4, indirPoly) ]
+      (by show 0 < 1+1+2+2+2+2+4+4; omega)
 
 /-- Generate a well-typed `LExpr` of the type `τ`. The first `Nat` argument is an upper limit on the
     depth of the term. At the depth 0, the generator gives a leaf only, which is a bound variable, a
@@ -1258,52 +1367,18 @@ def genLExprBase [Gen G] (fctx : FVarCtx) (octx : OpCtx) (pctx : PolyOpCtx)
             (genLExprBase fctx octx pctx tvars bctx n (.ftvar name))) ]
       (by show 0 < 1+2+2+2+2+4+4; omega)
   -- ── String type ────────────────────────────────────────────────────
-  | 0, .string =>
-    let bvars := bvarsOfType bctx .string
-    oneOf
-      [ (fun () => genStrConst),
-        (fun () =>
-          if hv : bvars.length > 0 then pickBVar bctx .string hv
-          else genStrConst),
-        (fun () =>
-          if hf : (fvarsOfType fctx .string).length > 0
-          then pickFVar fctx .string hf
-          else genStrConst),
-        (fun () =>
-          if ho : (opsOfType octx .string).length > 0
-          then pickOp octx .string ho
-          else genStrConst) ]
-      (by simp)
+  --
+  -- The arms share the case of the other string types; only the compound case of `string` is a
+  -- tunable site.
+  | 0, .string => genStrCarrierLeaf fctx octx bctx .smt
   | n + 1, .string =>
-    let bvars := bvarsOfType bctx .string
-    frequency
-      [ (1, fun () => genStrConst),
-        (1, fun () => genApp (genAppArgTy fctx octx tvars bctx n .string) (genLExprBase fctx octx pctx tvars bctx n) .string),
-        (2, fun () => genIte (genLExprBase fctx octx pctx tvars bctx n .bool)
-                              (genLExprBase fctx octx pctx tvars bctx n .string)
-                              (genLExprBase fctx octx pctx tvars bctx n .string)),
-        (2, fun () =>
-          if hv : bvars.length > 0 then pickBVar bctx _ hv
-          else genStrConst),
-        (2, fun () =>
-          if hf : (fvarsOfType fctx .string).length > 0
-          then pickFVar fctx .string hf
-          else genStrConst),
-        (2, fun () =>
-          if ho : (opsOfType octx .string).length > 0
-          then pickOp octx .string ho
-          else genStrConst),
-        -- The monomorphic Indir rule.
-        (4, fun () =>
-          if hi : (findOpsInCtx octx .string).length > 0
-          then genIndir octx .string (genLExprBase fctx octx pctx tvars bctx n) hi
-          else genLExprBase fctx octx pctx tvars bctx n .string),
-        -- The polymorphic IndirPoly rule.
-        (4, fun () =>
-          genIndirPolyCore fctx octx pctx bctx .string
-            (genLExprBase fctx octx pctx tvars bctx n)
-            (genLExprBase fctx octx pctx tvars bctx n .string)) ]
-      (by show 0 < 1+1+2+2+2+2+4+4; omega)
+    genStrCarrierNode fctx octx pctx tvars bctx n .smt
+      (fun const app ite bvar fvar op indir indirPoly =>
+        frequency
+          [ (1, const), (1, app), (2, ite), (2, bvar), (2, fvar), (2, op), (4, indir),
+            (4, indirPoly) ]
+          (by show 0 < 1+1+2+2+2+2+4+4; omega))
+      (genLExprBase fctx octx pctx tvars bctx n)
   -- ── Real type ─────────────────────────────────────────────────────
   | 0, .real =>
     let bvars := bvarsOfType bctx .real
@@ -1584,6 +1659,26 @@ def genLExprBase [Gen G] (fctx : FVarCtx) (octx : OpCtx) (pctx : PolyOpCtx)
             (genLExprBase fctx octx pctx tvars bctx n)
             (genLExprBase fctx octx pctx tvars bctx n (.seq τ))) ]
       (by show 0 < 1+2+2+2+2+4+4; omega)
+  -- ── The string types other than `string` ──────────────────────────
+  --
+  -- Each such type has no zero-argument operator, so without these arms a leaf at such a type
+  -- could be only a variable. Their compound case has fixed weights and no tunable site.
+  | 0, .cpString => genStrCarrierLeaf fctx octx bctx .codePoints
+  | 0, .u16String => genStrCarrierLeaf fctx octx bctx .units
+  | 0, .u8String => genStrCarrierLeaf fctx octx bctx .bytes
+  | 0, .u32String => genStrCarrierLeaf fctx octx bctx .units32
+  | n + 1, .cpString =>
+    genStrCarrierNode fctx octx pctx tvars bctx n .codePoints strCarrierChoice
+      (genLExprBase fctx octx pctx tvars bctx n)
+  | n + 1, .u16String =>
+    genStrCarrierNode fctx octx pctx tvars bctx n .units strCarrierChoice
+      (genLExprBase fctx octx pctx tvars bctx n)
+  | n + 1, .u8String =>
+    genStrCarrierNode fctx octx pctx tvars bctx n .bytes strCarrierChoice
+      (genLExprBase fctx octx pctx tvars bctx n)
+  | n + 1, .u32String =>
+    genStrCarrierNode fctx octx pctx tvars bctx n .units32 strCarrierChoice
+      (genLExprBase fctx octx pctx tvars bctx n)
   -- ── The other type constructors ──────────────────────────────────
   --
   -- Such a type is a datatype, an abstract type or the body of an alias. There is no constant at such a type,
@@ -1613,17 +1708,22 @@ def genLExprBase [Gen G] (fctx : FVarCtx) (octx : OpCtx) (pctx : PolyOpCtx)
           then pickFVar fctx _ hf
           else default) ]
       (by simp)
-  -- The same three leaves at depth `n + 1`, and also the monomorphic Indir branch
-  -- and the polymorphic IndirPoly branch that each named arm has. Indir applies an
+  -- The same three leaves at depth `n + 1`, and also the application, conditional, monomorphic
+  -- Indir and polymorphic IndirPoly branches that each named arm has. Indir applies an
   -- operator whose result type is `τ`, and a constructor of the datatype is such an
   -- operator. IndirPoly applies a polymorphic operator at an instance that it
   -- samples, and a derived function of a polymorphic datatype is such an operator.
-  -- The two branches put a compound term, such as `Cons(1, Nil)`, at the position of an argument. A variable
-  -- and a constructor of arity 0 are the two other terms that can fill that position.
+  -- The two branches put a compound term, such as `Cons(1, Nil)`, at the position of an argument.
+  -- A variable and a constructor of arity 0 are the two other terms that can fill that position.
   | n + 1, τ =>
     let bvars := bvarsOfType bctx τ
     frequency
-      [ (2, fun () =>
+      [ (1, fun () => genApp (genAppArgTy fctx octx tvars bctx n τ)
+                      (genLExprBase fctx octx pctx tvars bctx n) τ),
+        (2, fun () => genIte (genLExprBase fctx octx pctx tvars bctx n .bool)
+                              (genLExprBase fctx octx pctx tvars bctx n τ)
+                              (genLExprBase fctx octx pctx tvars bctx n τ)),
+        (2, fun () =>
           if hv : bvars.length > 0 then pickBVar bctx _ hv
           else if hf : (fvarsOfType fctx τ).length > 0
           then pickFVar fctx _ hf
@@ -1654,7 +1754,7 @@ def genLExprBase [Gen G] (fctx : FVarCtx) (octx : OpCtx) (pctx : PolyOpCtx)
           genIndirPolyCore fctx octx pctx bctx τ
             (genLExprBase fctx octx pctx tvars bctx n)
             (genLExprBase fctx octx pctx tvars bctx n τ)) ]
-      (by show 0 < 2+2+2+4+4; omega)
+      (by show 0 < 1+2+2+2+2+4+4; omega)
 
 
 /-- The depth-indexed IndirPoly rule, which is `genIndirPolyCore` with a default value for each of its

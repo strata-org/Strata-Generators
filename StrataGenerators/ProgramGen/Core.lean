@@ -6,7 +6,7 @@ import StrataGenerators.DatatypeGenProofs
 import StrataGenerators.FunctionHasTypeAGen.Core
 import StrataGenerators.ProcedureHasTypeAGen.Core
 import StrataGenerators.HasTypeAGen.Defs
-import Strata.Languages.Core.ProgramTypeSpec
+import Strata.Languages.Core.Typing.Spec.ProgramTypeSpec
 
 open Lambda RandomChoice Core Core.TypeSpec Imperative
 open DatatypeGen
@@ -129,8 +129,9 @@ which are the ones of an arity of 1 or more, as a list of a name and an arity. T
 parameterized primitives of Strata Core, which are `Sequence` and `Map`, and each abstract
 type of arity ≥ 1. Nullary abstract types extend the base-type pool. -/
 
-/-- The base (arity-0) referenceable type names: the datatype generator's
-    defaults (`bool`, `int`, `string`, `real`, `regex`). -/
+/-- The base (arity-0) referenceable type names. The pool starts as
+    `DatatypeGen.defaultBaseTypes`, the nullary type constructors that Strata Core knows, and
+    each nullary abstract type joins it. -/
 abbrev BaseTys := List String
 
 /-- The applied (arity ≥ 1) referenceable type constructors with their arity. -/
@@ -170,12 +171,6 @@ def genDeclNames [Gen G] (reserved : List String) : Nat → G (List String)
     let rest ← genDeclNames (nm :: reserved) k
     pure (nm :: rest)
 
-/-- Draw a type declaration name as `genDeclName` does, replacing a local type name
-    (`isLocalTypeName`) by `fallbackName reserved`. -/
-def genDeclTypeName [Gen G] (reserved : List String) : G String := do
-  let s ← genDeclName reserved
-  pure (if StrataGenerators.Stmt.isLocalTypeName s then DatatypeGen.fallbackName reserved else s)
-
 /-! ## Abstract-type generation -/
 
 /-- Generate an abstract type declaration with a fresh name (drawn against
@@ -183,7 +178,7 @@ def genDeclTypeName [Gen G] (reserved : List String) : G String := do
     name, and its arity (the caller uses the arity to extend the pool). -/
 def genAbstractType [Gen G] (reserved : List String) (maxArity : Nat) :
     G (Decl × String × Nat) := do
-  let name ← genDeclTypeName reserved
+  let name ← genDeclName reserved
   let arity ← chooseNat 0 maxArity (by omega)
   pure (mkAbstractTypeDecl name arity, name, arity)
 
@@ -196,7 +191,7 @@ def genAbstractType [Gen G] (reserved : List String) (maxArity : Nat) :
     construction even though the drawn parameters may not all appear in the body. -/
 def genAlias [Gen G] (baseTypes : BaseTys) (tyCons : TyCons)
     (reserved : List String) (maxTyParams size : Nat) : G (Decl × String) := do
-  let name ← genDeclTypeName reserved
+  let name ← genDeclName reserved
   let numTyParams ← chooseNat 0 maxTyParams (by omega)
   let tyParams ← DatatypeGen.genFreshNames reserved numTyParams
   let body ← genNonRecursiveArgTy baseTypes tyCons tyParams size
@@ -239,17 +234,16 @@ type arguments). -/
     `HasTypeA.op`, and resolvable by the checker because `genDeclDistinct`
     declares every `c ∈ names` as a 0-ary function at `τ` first. -/
 def distinctElems (τ : LMonoTy) (names : List String) : List PExpr :=
-  names.map (fun c => (.op () ⟨c, ()⟩ (some τ) : PExpr))
+  names.map (fun c => (.op genLoc ⟨c, ()⟩ (some τ) : PExpr))
 
 /-- Draw the ingredients of a `distinct` declaration: a fresh declaration name, a
-    ground element type `τ`, and at least two fresh constant names, of which those the checker accepts as
-    user names (`isAllowedName`) are kept.
+    ground element type `τ`, and at most `max 2 maxVars` fresh constant names, of which those the
+    checker accepts as user names (`isAllowedName`) are kept.
 
     The generator draws each name of a constant against the name of the declaration and the reserved set.
     Therefore those names differ from each other *and* from the name of the declaration. Each of them becomes a
     declaration name of the program, so each of them must differ from each other name of the program.
-    `DeclHasType'.distinct` asks for at least two elements, and `genDeclDistinct` skips a draw whose kept names
-    are fewer.
+    `DeclHasType'.distinct` accepts any number of elements, so a group may have none or one.
 
     Turning these parts into declarations needs the ambient `LContext` (each
     constant is added with the checker's own `addFactoryFunctionWithError`), so it
@@ -258,7 +252,7 @@ def genDistinctAssertion [Gen G] (baseTypes : BaseTys) (tyCons : TyCons)
     (reserved : List String) (maxVars size : Nat) : G (String × LMonoTy × List String) := do
   let name ← genDeclName reserved
   let τ ← genNonRecursiveArgTy baseTypes tyCons [] size
-  let numVars ← chooseNat 2 (max 2 maxVars) (by omega)
+  let numVars ← chooseNat 0 (max 2 maxVars) (by omega)
   let constNames ← DatatypeGen.genFreshNames (name :: reserved) numVars
   pure (name, τ, constNames.filter isAllowedName)
 
@@ -349,7 +343,7 @@ def DerivedOpFamilies.admits (sel : DerivedOpFamilies) : DerivedOpFamily → Boo
     so the vocabulary is read off the very factory the context received. -/
 def blockDerivedFactory (block : MutualDatatype Unit) :
     Option (@Lambda.Factory LExprParams') :=
-  (@Lambda.genBlockFactory LExprParams' instInhabitedPUnit instInhabitedPUnit
+  (@Lambda.genBlockFactory LExprParams' _ instInhabitedPUnit
     _ _ block).toOption
 
 /-- The quantified type variables of a type scheme. `[]` exactly when the scheme

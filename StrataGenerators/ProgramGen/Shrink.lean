@@ -283,7 +283,7 @@ def shrinkDecl : Decl → List Decl
 
 mutual
 /-- Whether an expression mentions a free variable. A top-level `distinct` element
-    of the form `.fvar () ⟨v, ()⟩ (some τ)` names a variable no legal Core program
+    of the form `.fvar genLoc ⟨v, ()⟩ (some τ)` names a variable no legal Core program
     can bind, which is what the algorithm rejects. (`genDistinctAssertion` does not
     produce this shape.) -/
 def exprHasFvar : Expression.Expr → Bool
@@ -351,11 +351,11 @@ def programFuncNames (p : Program) : List String :=
 def declHasGap (declared : List String) (d : Decl) : Bool :=
   declDistinctFvar d || declMeasureNoBody d || declUnknownOp declared d
 
-/-- Whether `Program.typeCheck` rejects `p` because a function, an axiom or a `distinct`
-    declaration is typed at a generated type variable that nothing declares: a polymorphic
-    instance whose type nothing fixes, such as `Sequence.empty` with no annotation. The
-    specification accepts such an open instance, and the checker refuses it. The cause is read
-    off the checker's message. -/
+/-- Whether `Program.typeCheck` rejects `p` because a declaration leaves a type undetermined by an
+    unresolved type variable: a polymorphic instance whose type nothing fixes, such as
+    `Sequence.empty` with no annotation, or a binder that nothing determines, such as an unused
+    quantifier variable without its annotation. The specification accepts both, and the checker
+    refuses them. The cause is read off the checker's message. -/
 def hasOpenInstanceRejection (p : Program) : Bool :=
   match progTypeCheckError p with
   | some msg => (msg.splitOn openInstanceRejectionMsg).length > 1
@@ -444,9 +444,9 @@ def checkProgramStripMetaPreservesTyping (p : Program) : Bool :=
     check. The program-level analogue of the expression-level resolve-after-erase
     property (`checkResolveAfterErase`).
 
-    A rejection of the erased program caused by an open polymorphic instance is excused:
-    erasing `Sequence.length(Sequence.empty<int>()) == 0` leaves no annotation that fixes the
-    element type. -/
+    A rejection of the erased program caused by an unresolved type variable is excused: erasing
+    `Sequence.length(Sequence.empty<int>()) == 0` leaves no annotation that fixes the element
+    type, and erasing the annotation of an unused quantifier variable leaves its type open. -/
 def checkProgramEraseTypesPreservesTyping (p : Program) : Bool :=
   !progTypeChecks p || progTypeChecks p.eraseTypes || hasOpenInstanceRejection p.eraseTypes
 
@@ -538,7 +538,7 @@ def minimizeProgramCounterexample (check : Program → Bool) (fuel : Nat := 200)
 
 section Guards
 
-private def trueExpr : Expression.Expr := .const () (.boolConst true)
+private def trueExpr : Expression.Expr := .const genLoc (.boolConst true)
 
 /-- An abstract type of arity 2: `type G _ _;`. -/
 private def conDecl : Decl :=
@@ -550,7 +550,7 @@ private def axDecl : Decl := .ax { name := "a0", e := trueExpr } .empty
 /-- A `distinct` declaration over two closed integer literals. It holds no free variable, so the algorithm
     accepts it, and it does not accept a generated one. -/
 private def distinctDecl : Decl :=
-  .distinct ⟨"d0", ()⟩ [.const () (.intConst 0), .const () (.intConst 1)] .empty
+  .distinct ⟨"d0", ()⟩ [.const genLoc (.intConst 0), .const genLoc (.intConst 1)] .empty
 
 /-- The alias `type S x := Sequence x;`, whose `typeArgs` field comes from the body, as `mkAliasDecl`
     computes it. -/
@@ -562,7 +562,7 @@ private def procDecl : Decl :=
   .proc { header := { name := ⟨"P0", ()⟩, typeArgs := [], inputs := [], outputs := [],
                       lemmas := [] }
           spec := { preconditions := [], postconditions := [] }
-          body := .structured [] } .empty
+          body := .structured [] false } .empty
 
 /-- A constant function `function f() : bool { true }`. -/
 private def funcDecl : Decl :=
@@ -598,8 +598,9 @@ private def reservedTesterBlock : MutualDatatype Unit :=
       constrs := [ { name := ⟨"mkD", ()⟩, args := [], testerName := "$__tyIsMkD" } ]
       constrs_ne := by decide } ]
 
-/-- A recursive block of `r0` and `r1`, where `r0` has a parameter named `r1`. -/
-private def clashRecBlockDecl : Decl :=
+/-- A recursive block of `r0` and `r1`, where `r0` has a parameter named `r1` that shadows the
+    member `r1`. -/
+private def recBlockParamShadowsMember : Decl :=
   .recFuncBlock
     [ { name := ⟨"r0", ()⟩, typeArgs := [], isRecursive := true,
         inputs := [(⟨"r1", ()⟩, .int)], output := .bool, body := some trueExpr },
@@ -612,14 +613,16 @@ private def reservedSigFuncDecl : Decl :=
   .func { name := ⟨"f1", ()⟩, typeArgs := [], inputs := [(⟨"x", ()⟩, .tcons "$__ty0" [])],
           output := .bool, body := some trueExpr } .empty
 
--- A checker that enforces reserved names and name clashes rejects each of these programs, and
--- the oracles tag the cause.
+-- A checker that enforces reserved names rejects each of these programs, and the oracles tag the
+-- cause.
 def reservedTesterBlockRejected : Bool :=
   progTypeChecks (prog [.type (.data reservedTesterBlock) .empty]) == false
 #guard expectedRejectionCauses (prog [.type (.data reservedTesterBlock) .empty]) ==
   ["reserved-name"]
-def clashRecBlockRejected : Bool := progTypeChecks (prog [clashRecBlockDecl]) == false
-#guard expectedRejectionCauses (prog [clashRecBlockDecl]) == ["var-function-clash"]
+-- The checker accepts a parameter named like a member of its block, which shadows the member.
+def recBlockParamNamedLikeMemberAccepted : Bool :=
+  progTypeChecks (prog [recBlockParamShadowsMember]) == true
+#guard expectedRejectionCauses (prog [recBlockParamShadowsMember]) == []
 #guard progTypeChecks (prog [reservedSigFuncDecl]) == false
 #guard expectedRejectionCauses (prog [reservedSigFuncDecl]) == ["reserved-name"]
 
@@ -729,8 +732,8 @@ private def argDT : LDatatype Unit :=
 private def precondFunc : Function :=
   { name := ⟨"f0", ()⟩, typeArgs := [], inputs := [(⟨"y", ()⟩, .int)], output := .bool,
     body := some trueExpr,
-    preconditions := [{ expr := .eq () (.fvar () ⟨"y", ()⟩ (some .int))
-                                       (.const () (.intConst 0)), md := () }] }
+    preconditions := [{ expr := .eq genLoc (.fvar genLoc ⟨"y", ()⟩ (some .int))
+                                       (.const genLoc (.intConst 0)), md := genLoc }] }
 /-- The same function with the input removed, so its `requires` clause names a variable that nothing
     declares. -/
 private def precondFuncDangling : Function := { precondFunc with inputs := [] }
@@ -747,7 +750,7 @@ def precondFuncDanglingRejected : Bool :=
 -- The filter also rejects a clause whose type is not `bool`, which is the other condition that no check of
 -- Strata gives.
 #guard funcWellFormed { precondFunc with
-  preconditions := [{ expr := .const () (.intConst 0), md := () }] } == false
+  preconditions := [{ expr := .const genLoc (.intConst 0), md := genLoc }] } == false
 
 -- THE PRECONDITION REDUCTIONS. Dropping the clause is offered...
 #guard (shrinkDecl (.func precondFunc .empty)).any
@@ -757,9 +760,9 @@ def precondFuncDanglingRejected : Bool :=
 -- `requires (y == 0) == true` reduces to `requires y == 0`.
 private def nestedPrecondFunc : Function :=
   { precondFunc with
-    preconditions := [{ expr := .eq () (.eq () (.fvar () ⟨"y", ()⟩ (some .int))
-                                               (.const () (.intConst 0)))
-                                       trueExpr, md := () }] }
+    preconditions := [{ expr := .eq genLoc (.eq genLoc (.fvar genLoc ⟨"y", ()⟩ (some .int))
+                                               (.const genLoc (.intConst 0)))
+                                       trueExpr, md := genLoc }] }
 #guard funcWellFormed nestedPrecondFunc == true
 #guard (shrinkDecl (.func nestedPrecondFunc .empty)).any
   (fun | .func f _ => f.preconditions == precondFunc.preconditions | _ => false) == true
@@ -802,7 +805,7 @@ private def nestedPrecondFunc : Function :=
 -- A checker that enforces recursion for a measure rejects a `decreases` clause on a function that
 -- is not recursive, so a non-recursive function with a measure is rejected whatever its inputs.
 private def measureFunc : Function :=
-  { precondFunc with preconditions := [], measure := some (.fvar () ⟨"y", ()⟩ (some .int)) }
+  { precondFunc with preconditions := [], measure := some (.fvar genLoc ⟨"y", ()⟩ (some .int)) }
 def measureFuncRejected : Bool := progTypeChecks (prog [.func measureFunc .empty]) == false
 def measureFuncNoInputsRejected : Bool :=
   progTypeChecks (prog [.func { measureFunc with inputs := [] } .empty]) == false
@@ -825,27 +828,29 @@ private def recBlock : Decl :=
     algorithm-rejected. Hand-built here, since `genDistinctAssertion` emits `.op`s
     at declared constants instead. -/
 private def fvarDistinctDecl : Decl :=
-  .distinct ⟨"d1", ()⟩ [.fvar () ⟨"v", ()⟩ (some .int)] .empty
+  .distinct ⟨"d1", ()⟩ [.fvar genLoc ⟨"v", ()⟩ (some .int)] .empty
 
 /-- A top-level function with a `decreases` clause and no body, which is the gap about a measure with no
     body. -/
 private def measureNoBodyDecl : Decl :=
   .func { name := ⟨"f1", ()⟩, typeArgs := [], inputs := [], output := .bool,
-          body := none, measure := some (.const () (.intConst 0)) } .empty
+          body := none, measure := some (.const genLoc (.intConst 0)) } .empty
 
 /-- A non-recursive function with a body and the measure `0`. The specification accepts it, and
     the checker rejects a measure on a function that does not call itself. -/
 private def measureNonRecDecl : Decl :=
   .func { name := ⟨"f2", ()⟩, typeArgs := [], inputs := [], output := .bool,
-          body := some trueExpr, measure := some (.const () (.intConst 0)) } .empty
+          body := some trueExpr, measure := some (.const genLoc (.intConst 0)) } .empty
 
 /-- An axiom that compares `Sequence.length Sequence.empty` with `0`, with no annotation on either
     operator. Nothing fixes the element type of the empty sequence, so the checker types it at a
     generated type variable and rejects the axiom. -/
 private def openInstanceDecl : Decl :=
   .ax { name := "a2",
-        e := .eq () (.app () (.op () ⟨"Sequence.length", ()⟩ none) (.op () ⟨"Sequence.empty", ()⟩ none))
-               (.const () (.intConst 0)) } .empty
+        e := .eq genLoc
+               (.app genLoc (.op genLoc ⟨"Sequence.length", ()⟩ none)
+                 (.op genLoc ⟨"Sequence.empty", ()⟩ none))
+               (.const genLoc (.intConst 0)) } .empty
 
 /-- An axiom applying `id`, a name `Core.Factory` does not define.
 
@@ -855,7 +860,7 @@ private def openInstanceDecl : Decl :=
     an operator that the factory does not define, and such a name makes this gap reachable. -/
 private def unknownOpDecl : Decl :=
   .ax { name := "a1",
-        e := .app () (.op () ⟨"id", ()⟩ (some (.arrow .bool .bool))) trueExpr } .empty
+        e := .app genLoc (.op genLoc ⟨"id", ()⟩ (some (.arrow .bool .bool))) trueExpr } .empty
 
 /-- The `distinct` shape the generator emits: `.op` elements at 0-ary constants
     (Core's constants) that the same step declares just before the `distinct`.
@@ -865,7 +870,7 @@ private def opDistinctDecls : List Decl :=
   [ .func { name := ⟨"c0", ()⟩, typeArgs := [], inputs := [], output := .int } .empty,
     .func { name := ⟨"c1", ()⟩, typeArgs := [], inputs := [], output := .int } .empty,
     .distinct ⟨"d2", ()⟩
-      [.op () ⟨"c0", ()⟩ (some .int), .op () ⟨"c1", ()⟩ (some .int)] .empty ]
+      [.op genLoc ⟨"c0", ()⟩ (some .int), .op genLoc ⟨"c1", ()⟩ (some .int)] .empty ]
 #guard progTypeChecks (prog opDistinctDecls) == true
 -- The constants have to be *there*: the same `distinct` without them is rejected,
 -- which is why `genDeclDistinct` emits the two together or not at all.
@@ -880,39 +885,89 @@ def unexpectedRejectionsIncomplete : Bool :=
   [fvarDistinctDecl, measureNoBodyDecl, unknownOpDecl, measureNonRecDecl, openInstanceDecl].all
     (fun d => !progTypeChecks (prog [d]) && !checkProgramTypeCheckerComplete (prog [d])) == true
 
+/-- A function whose body quantifies over an unused variable: `function f3 () : bool
+    { forall q : int :: true }`. Erasing the annotation of `q` leaves nothing that determines its
+    type. -/
+private def unusedBinderDecl : Decl :=
+  .func { name := ⟨"f3", ()⟩, typeArgs := [], inputs := [], output := .bool,
+          body := some (.all genLoc "q" (some .int) trueExpr) } .empty
+
+-- The program with the unused binder checks, its erasure is rejected for the unresolved type
+-- variable, and the erasure property excuses that rejection. A rejection for another cause is
+-- not excused.
+#guard progTypeChecks (prog [unusedBinderDecl]) == true
+#guard progTypeChecks (prog [unusedBinderDecl]).eraseTypes == false
+#guard hasOpenInstanceRejection (prog [unusedBinderDecl]).eraseTypes == true
+#guard checkProgramEraseTypesPreservesTyping (prog [unusedBinderDecl]) == true
+#guard hasOpenInstanceRejection (prog [measureNonRecDecl]) == false
+
 /-- A procedure `name` with no formals and no contract, and the body `ss`. -/
 private def procWithBody (name : String) (ss : List Statement) : Decl :=
   .proc { header := { name := ⟨name, ()⟩, typeArgs := [], inputs := [], outputs := [],
                       lemmas := [] }
           spec := { preconditions := [], postconditions := [] }
-          body := .structured ss } .empty
+          body := .structured ss false } .empty
 
-/-- A function with the reserved type parameter `$__ty0`. -/
+/-- The function `function g0<$__ty0> (x : $__ty0) : $__ty0`, which uses its reserved type
+    parameter. -/
 private def reservedTyArgDecl : Decl :=
-  .func { name := ⟨"g0", ()⟩, typeArgs := ["$__ty0"], inputs := [], output := .bool,
-          body := some trueExpr } .empty
+  .func { name := ⟨"g0", ()⟩, typeArgs := ["$__ty0"],
+          inputs := [(⟨"x", ()⟩, .ftvar "$__ty0")], output := .ftvar "$__ty0" } .empty
 
 /-- An axiom named like `funcDecl`. -/
 private def axNamedF0 : Decl := .ax { name := "f0", e := trueExpr } .empty
 
-/-- A procedure with a local variable named like the Core function `Int.Add`. -/
-private def varFunctionClashDecl : Decl :=
+/-- A procedure whose local variable `Int.Add` shadows the Core function of that name. -/
+private def varShadowsFunction : Decl :=
   procWithBody "P1" [.init "Int.Add" (.forAll [] .int) .nondet .empty]
 
-/-- A procedure `P2` that declares a local type `P2`. -/
-private def localTypeClashDecl : Decl :=
-  procWithBody "P2" [.typeDecl { name := "P2", params := [] } .empty]
-
--- Each expected cause on its own: a checker that enforces reserved names and name clashes
--- rejects the program, and the tag names the cause.
-def reservedTyArgRejected : Bool := progTypeChecks (prog [reservedTyArgDecl]) == false
+-- The checker accepts a function that uses the reserved type parameter `$__ty0`, and it renames
+-- the parameter everywhere in the output.
+def reservedTyArgRenamed : Bool :=
+  match Program.typeCheck stmtCheckContext TEnv.default (prog [reservedTyArgDecl]) with
+  | .ok (p', _) =>
+    match p'.decls with
+    | [.func f _] =>
+      match f.typeArgs with
+      | [a] => a != "$__ty0" && f.inputs.map (·.2) == [.ftvar a] && f.output == .ftvar a
+      | _ => false
+    | _ => false
+  | .error _ => false
+-- The oracle tags every reserved type parameter, including one the checker renames and accepts.
 #guard expectedRejectionCauses (prog [reservedTyArgDecl]) == ["reserved-name"]
+-- Each expected cause on its own: a checker that enforces reserved names and name clashes
+-- rejects the program, and the tag names the cause. A variable named like a function shadows it
+-- and is accepted.
 #guard progTypeChecks (prog [funcDecl, axNamedF0]) == false
 #guard expectedRejectionCauses (prog [funcDecl, axNamedF0]) == ["decl-kind-clash"]
-def varFunctionClashRejected : Bool := progTypeChecks (prog [varFunctionClashDecl]) == false
-#guard expectedRejectionCauses (prog [varFunctionClashDecl]) == ["var-function-clash"]
-def localTypeClashRejected : Bool := progTypeChecks (prog [localTypeClashDecl]) == false
-#guard expectedRejectionCauses (prog [localTypeClashDecl]) == ["local-type-clash"]
+def varNamedLikeFunctionAccepted : Bool := progTypeChecks (prog [varShadowsFunction]) == true
+#guard expectedRejectionCauses (prog [varShadowsFunction]) == []
+/-- A procedure `Q0<a>(x : int)` whose type parameter occurs in none of its input and output types,
+    and a procedure `P4` that calls it. -/
+private def undeterminedCallDecls : List Decl :=
+  [ .proc { header := { name := ⟨"Q0", ()⟩, typeArgs := ["a"], inputs := [(⟨"x", ()⟩, .int)],
+                        outputs := [], lemmas := [] }
+            spec := { preconditions := [], postconditions := [] }
+            body := .structured [] false } .empty,
+    procWithBody "P4"
+      [.call "Q0" (some []) [.inArg (.const genLoc (.intConst 0))] .empty] ]
+
+/-- A procedure `Q1<a>(x : a)` whose type parameter is the type of its input, and a procedure `P5`
+    that calls it with an integer. -/
+private def determinedCallDecls : List Decl :=
+  [ .proc { header := { name := ⟨"Q1", ()⟩, typeArgs := ["a"], inputs := [(⟨"x", ()⟩, .ftvar "a")],
+                        outputs := [], lemmas := [] }
+            spec := { preconditions := [], postconditions := [] }
+            body := .structured [] false } .empty,
+    procWithBody "P5"
+      [.call "Q1" (some []) [.inArg (.const genLoc (.intConst 0))] .empty] ]
+
+-- The checker rejects a call that leaves a type parameter of its callee undetermined, and the
+-- oracle tags the cause. A call whose arguments determine the parameter is accepted, with no tag.
+#guard progTypeChecks (prog undeterminedCallDecls) == false
+#guard expectedRejectionCauses (prog undeterminedCallDecls) == ["undetermined-call-tyarg"]
+#guard progTypeChecks (prog determinedCallDecls) == true
+#guard expectedRejectionCauses (prog determinedCallDecls) == []
 -- A variable named like a function that is declared only later is accepted, and no cause fires.
 #guard progTypeChecks
   (prog [procWithBody "P3" [.init "f0" (.forAll [] .int) .nondet .empty], funcDecl]) == true
@@ -925,8 +980,7 @@ def localTypeClashRejected : Bool := progTypeChecks (prog [localTypeClashDecl]) 
 #guard programStatusNote mixed == ""
 #guard programStatusNote Program.init == ""
 def reservedTyArgStatusNote : Bool :=
-  programStatusNote (prog [reservedTyArgDecl]) ==
-    "\n  -- typechecker-rejected, expected: reserved-name"
+  programStatusNote (prog [reservedTyArgDecl]) == ""
 -- Any other rejection, such as two axioms of one name, is unexpected, and the note gives the
 -- checker's message.
 #guard progTypeChecks (prog [axDecl, axDecl]) == false
@@ -982,31 +1036,39 @@ private def polyInoutProcDecl : Decl :=
                       outputs := [(⟨"g", ()⟩, .int), (⟨"q", ()⟩, .ftvar "a")],
                       lemmas := [] }
           spec := { preconditions := [], postconditions := [] }
-          body := .structured [] } .empty
+          body := .structured [] false } .empty
 
 /-- Whether the type checker accepts its own output for a polymorphic procedure with an
     `inout` parameter of its type variable. -/
 def polyInoutProcRetypechecks : Bool :=
   checkProgramTypeCheckIdempotent (prog [polyInoutProcDecl])
 
-/-- Shrinker checks that hold only under a checker that rejects their programs, each paired
-    with its report name. -/
-def strictCheckerShrinkChecks : List (String × Bool) :=
-  [ ("shrink: a datatype block with a reserved tester name is rejected",
-      reservedTesterBlockRejected),
-    ("shrink: a recursive block that clashes with a variable is rejected", clashRecBlockRejected),
+/-- The shrinker check that holds only under a checker that rejects a datatype block with a
+    reserved tester name, paired with its report name. -/
+def reservedTesterShrinkCheck : String × Bool :=
+  ("shrink: a datatype block with a reserved tester name is rejected",
+    reservedTesterBlockRejected)
+
+/-- The shrinker checks about rejected programs, each paired with its report name. -/
+def rejectedProgramShrinkChecks : List (String × Bool) :=
+  [ ("shrink: a recursive block parameter named like a member is accepted",
+    recBlockParamNamedLikeMemberAccepted),
     ("shrink: a precondition naming a non-formal is rejected", precondFuncDanglingRejected),
     ("shrink: a non-recursive function with a measure is rejected", measureFuncRejected),
     ("shrink: a non-recursive function with a measure and no inputs is rejected",
       measureFuncNoInputsRejected),
     ("shrink: unexpected rejections fail the completeness oracle",
       unexpectedRejectionsIncomplete),
-    ("shrink: a reserved type parameter is rejected", reservedTyArgRejected),
-    ("shrink: a variable named like a function is rejected", varFunctionClashRejected),
-    ("shrink: a local type named like its procedure is rejected", localTypeClashRejected),
-    ("shrink: the status note tags a reserved type parameter", reservedTyArgStatusNote),
+    ("shrink: a variable named like a function is accepted", varNamedLikeFunctionAccepted),
     ("shrink: no shrink candidate keeps a measure without a body",
       illTypedShrinkDropsMeasureNoBody) ]
+
+/-- The shrinker checks about a reserved type parameter, which the checker renames and accepts,
+    each paired with its report name. -/
+def renamedTyArgShrinkChecks : List (String × Bool) :=
+  [ ("shrink: a reserved type parameter is renamed", reservedTyArgRenamed),
+    ("shrink: the status note is empty for a reserved type parameter that is renamed",
+      reservedTyArgStatusNote) ]
 
 end Guards
 

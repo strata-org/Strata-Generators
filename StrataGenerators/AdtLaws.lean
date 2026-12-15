@@ -154,7 +154,7 @@ def groundFieldTys (d : LDatatype Unit) (c : LConstr Unit) : List LMonoTy :=
       `genConstructorsForAllTypes` also changes the shape that the soundness proofs in
       `DatatypeGenProofs` use, so that change is later work. -/
 def blockAccepted (block : MutualDatatype Unit) : Bool :=
-  match @LContext.addMutualBlock CoreLParams _ instInhabitedPUnit instInhabitedPUnit
+  match @LContext.addMutualBlock CoreLParams _ instInhabitedPUnit _
       _ DatatypeGen.coreContext block with
   | .ok _ => true
   | .error _ => false
@@ -248,24 +248,29 @@ def isSmtSafeSymbol (s : String) : Bool :=
 def blockSymbols (block : MutualDatatype Unit) : List String :=
   blockNames block ++ block.flatMap (·.typeArgs)
 
-/-- Whether a solver can receive each obligation of the block. Three conditions must hold: the
+/-- Whether a solver can receive each obligation of the block. Four conditions must hold: the
     block holds no arrow type, so that `validateDatatypesForSMT` does not throw; the block
-    holds no `bitvec 0` field; and each emitted symbol is a bare SMT-LIB symbol.
+    holds no `bitvec 0` field; no field mentions a string type other than `string`; and each
+    emitted symbol is a bare SMT-LIB symbol.
 
     This is the screen that the two law properties apply, and it is *not* a claim about
-    Strata. The last two conditions are the defects of the encoder that
-    `adtSolverAcceptsQuery` reports. The screen keeps the claim about injectivity a claim
-    about injectivity, and not a second report of a known defect. Without the screen, the
-    solver refuses most of the obligations, and a real counterexample is then hard to see. -/
+    Strata. The last three conditions are the causes of refusal that `adtSolverAcceptsQuery`
+    reports. The encoder has no SMT encoding for the other string types, and the field check
+    is the encoder's own test, `holdsNonSmtString`, with no datatypes in scope: each datatype
+    of the block has its fields checked directly. The screen keeps the claim about injectivity a
+    claim about injectivity, and not a second report of a known refusal. Without the screen,
+    the solver refuses most of the obligations, and a real counterexample is then hard to
+    see. -/
 def blockIsSmtSafe (block : MutualDatatype Unit) : Bool :=
   blockIsSmtEligible block
-  && block.all (fun d => d.constrs.all fun c => c.args.all fun (_, τ) => !mentionsBv0 τ)
+  && block.all (fun d => d.constrs.all fun c => c.args.all fun (_, τ) =>
+      !mentionsBv0 τ && !Core.LMonoTy.holdsNonSmtString Core.SMT.Context.default τ)
   && (blockSymbols block).all isSmtSafeSymbol
 
 /-! ## How the module builds the assertion program -/
 
 /-- A free variable at a known type. -/
-private def fv (n : String) (τ : LMonoTy) : Expression.Expr := .fvar () ⟨n, ()⟩ (some τ)
+private def fv (n : String) (τ : LMonoTy) : Expression.Expr := .fvar genLoc ⟨n, ()⟩ (some τ)
 
 /-- `f a₁ … a_n` for an operator `f` that the factory names. Here `f` is always a datatype
     constructor, and `genBlockFactory` inside `addMutualBlock` registered it. The type
@@ -273,7 +278,7 @@ private def fv (n : String) (τ : LMonoTy) : Expression.Expr := .fvar () ⟨n, (
     receives the application holds the ground result type. `letDecl` builds that binding, and
     the ground type is what gives the type parameters of the constructor their values. -/
 private def opApp (name : String) (args : List Expression.Expr) : Expression.Expr :=
-  args.foldl (fun acc a => .app () acc a) (.op () ⟨name, ()⟩ none)
+  args.foldl (fun acc a => .app genLoc acc a) (.op genLoc ⟨name, ()⟩ none)
 
 /-- `var n : τ;`, which is a local with no initial value. It is the universally quantified
     variable of a law. Symbolic evaluation gives such a local a symbolic value with no
@@ -309,7 +314,7 @@ private def assertSt (l : String) (e : Expression.Expr) : Statement :=
 private def lawProc (name : String) (body : List Statement) : Decl :=
   .proc { header := { name := ⟨name, ()⟩, typeArgs := [], inputs := [], outputs := [] }
           spec := { preconditions := [], postconditions := [] }
-          body := .structured body } .empty
+          body := .structured body false } .empty
 
 /-- The variable names for one obligation. There are `n` names. Each name is fresh for the
     block, and the names are pairwise different, because `indexedFreshName` gives a different
@@ -344,9 +349,9 @@ def injObligation (block : MutualDatatype Unit) (di : Nat) (d : LDatatype Unit)
     let decls :=
       (xs ++ ys).map (fun (n, τ) => varDecl n τ)
       ++ [ letDecl u dτ (mkApp xs), letDecl v dτ (mkApp ys),
-           assumeSt s!"inj_{di}_{ci}_h" (.eq () (fv u dτ) (fv v dτ)) ]
+           assumeSt s!"inj_{di}_{ci}_h" (.eq genLoc (fv u dτ) (fv v dτ)) ]
       ++ (labels.zip (xs.zip ys)).map (fun (l, (x, y)) =>
-            assertSt l (.eq () (fv x.1 x.2) (fv y.1 y.2)))
+            assertSt l (.eq genLoc (fv x.1 x.2) (fv y.1 y.2)))
     some (lawProc s!"inj_{di}_{ci}" decls, labels)
 
 /-- The obligation for disjointness of the pair of constructors `(c₁, c₂)`, at the indices
@@ -375,7 +380,7 @@ def disjObligation (block : MutualDatatype Unit) (di : Nat) (d : LDatatype Unit)
   let body :=
     (xs ++ ys).map (fun (n, τ) => varDecl n τ)
     ++ [ letDecl u dτ (mkApp c1.name.name xs), letDecl v dτ (mkApp c2.name.name ys),
-         assertSt label (opApp "Bool.Not" [.eq () (fv u dτ) (fv v dτ)]) ]
+         assertSt label (opApp "Bool.Not" [.eq genLoc (fv u dτ) (fv v dτ)]) ]
   (lawProc s!"disj_{di}_{c1i}_{c2i}" body, label)
 
 /-- The **tester form** of disjointness: for a symbolic `u : d`, no two different testers hold
@@ -592,7 +597,7 @@ def stmtAsserts (s : Statement) : List (String × Expression.Expr) :=
   | .block _ b _ => stmtsAsserts b
   | .ite _ t e _ => stmtsAsserts t ++ stmtsAsserts e
   | .loop _ _ _ b _ => stmtsAsserts b
-  | .exit _ _ | .typeDecl _ _ => []
+  | .exit _ _ => []
 
 /-- `stmtAsserts` over a list of statements. -/
 def stmtsAsserts (ss : List Statement) : List (String × Expression.Expr) :=
@@ -607,7 +612,7 @@ def programAsserts (p : Program) : List (String × Expression.Expr) :=
     match d with
     | .proc proc _ =>
       match proc.body with
-      | .structured ss => stmtsAsserts ss
+      | .structured ss _ => stmtsAsserts ss
       | _ => []
     | _ => []
 
@@ -630,15 +635,15 @@ def checkDisjFoldsDuringSymEval (block : MutualDatatype Unit) : Bool :=
   | some sp =>
     (programAsserts sp).all fun (l, e) =>
       match LawKind.ofLabel l with
-      | some .disjApp => e == .const () (.boolConst true)
-      | some .disjTester => e != .const () (.boolConst true)
+      | some .disjApp => e == .const genLoc (.boolConst true)
+      | some .disjTester => e != .const genLoc (.boolConst true)
       | _ => true
 
-/-! ## The witness blocks for the two defects of the SMT encoder
+/-! ## The witness blocks for the refusals of the SMT encoder
 
 These blocks are here and not in `AdtLawsSmt`, so that the `#guard` statements below stay
 next to the screen that they exercise. Those statements need no solver. `AdtLawsSmt` runs
-the same blocks against a live solver. -/
+the `bitvec 0` and quoted-name blocks against a live solver. -/
 
 namespace AdtLawsWitnesses
 
@@ -650,6 +655,17 @@ def bv0Block : MutualDatatype Unit :=
         [ { name := ⟨"Bv0Zero", ()⟩, args := [(⟨"w", ()⟩, .bitvec 0)],
             testerName := "AdtBv0..isBv0Zero" },
           { name := ⟨"Bv0One", ()⟩, args := [], testerName := "AdtBv0..isBv0One" } ]
+      constrs_ne := by decide } ]
+
+/-- A block with a `cpString` field. Core accepts it, and the SMT encoder has no encoding for
+    that string type. -/
+def cpStringBlock : MutualDatatype Unit :=
+  [ { name := "AdtCpStr"
+      typeArgs := []
+      constrs :=
+        [ { name := ⟨"CpStrBox", ()⟩, args := [(⟨"v", ()⟩, .cpString)],
+            testerName := "AdtCpStr..isCpStrBox" },
+          { name := ⟨"CpStrNone", ()⟩, args := [], testerName := "AdtCpStr..isCpStrNone" } ]
       constrs_ne := by decide } ]
 
 /-- A block whose constructor names and field names hold `'`. They are legal Core identifiers,
@@ -665,11 +681,11 @@ def quoteBlock : MutualDatatype Unit :=
 
 end AdtLawsWitnesses
 
--- ── The two defects of the SMT encoder, pinned without a solver ───────
+-- ── The refusals of the SMT encoder, pinned without a solver ──────────
 --
--- `AdtLawsSmt.adtSolverAcceptsQuery` is the property that reports these two defects, and it
+-- `AdtLawsSmt.adtSolverAcceptsQuery` is the property that reports these refusals, and it
 -- needs a live solver. The classification under that property needs no solver, so the
--- statements below pin it. Each `#guard` says that the *screen* sees the defect, and this
+-- statements below pin it. Each `#guard` says that the *screen* sees the refusal, and this
 -- keeps the screen and the reported cause in agreement.
 
 -- A `bitvec 0` field holds no arrow and its names are correct, so only the screen on the width
@@ -684,6 +700,10 @@ end AdtLawsWitnesses
 #guard blockIsSmtEligible AdtLawsWitnesses.quoteBlock
 #guard !blockIsSmtSafe AdtLawsWitnesses.quoteBlock
 #guard !isSmtSafeSymbol "c'x"
+-- A `cpString` field has no SMT encoding, so only the screen on string types rejects the block.
+#guard blockAccepted AdtLawsWitnesses.cpStringBlock
+#guard blockIsSmtEligible AdtLawsWitnesses.cpStringBlock
+#guard !blockIsSmtSafe AdtLawsWitnesses.cpStringBlock
 -- `_` is a legal Core identifier and a *reserved word* of SMT-LIB.
 #guard !isSmtSafeSymbol "_"
 -- The other special characters that `genIdentName` draws are all correct.

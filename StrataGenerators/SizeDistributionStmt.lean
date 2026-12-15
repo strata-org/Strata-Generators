@@ -7,8 +7,8 @@ import StrataGenerators.StmtHasTypeAGen
 **Statements** (`genStmt`). `genStmt_nesting_threshold`: at size `0` the top level never holds a
 `block`, `ite` or `loop`, in every context; at size `n + 1` it holds each of them with positive
 probability, each a closed form in the body-length cap `k = maxStmtSeqLen` alone:
-`iteAtSize k = 1/(16 (k+1)²)`, `blockAtSize k = 1/(32 (k+1))`,
-`loopAtSize k = 1/(320 (k+1)²)`. Each witness is the empty form of the statement (empty
+`iteAtSize k = 1/(18 (k+1)²)`, `blockAtSize k = 1/(36 (k+1))`,
+`loopAtSize k = 1/(360 (k+1)²)`. Each witness is the empty form of the statement (empty
 branches, empty body, nondeterministic guard), so it needs no sub-draw to succeed. Each body length
 is uniform on `[0, k]`, and the witness takes it to be `0`, which gives each `1/(k+1)`. A `loop`'s
 invariant list has a length uniform on `[0, k]` as well, so none of the three bounds depends on the
@@ -74,7 +74,7 @@ theorem genCmdStmt_flat :
   simp [HasNesting, IsNesting]
 
 theorem genExitStmt_flat :
-    IsSoundFor (genExitStmt (G := SPMF) labels C ctx) (fun r => ¬ HasNesting r) := by
+    IsSoundFor (genExitStmt (G := SPMF) labels ctx) (fun r => ¬ HasNesting r) := by
   intro r hr
   cases labels with
   | nil => simp only [genExitStmt, mem_support_bot_iff] at hr
@@ -83,14 +83,19 @@ theorem genExitStmt_flat :
     obtain ⟨_, _, rfl⟩ := hr
     simp [HasNesting, IsNesting]
 
-theorem genTypeDeclStmt_flat :
-    IsSoundFor (genTypeDeclStmt (G := SPMF) C ctx d) (fun r => ¬ HasNesting r) := by
-  intro r hr
-  simp only [genTypeDeclStmt, mem_support_bind_iff] at hr
-  obtain ⟨_, _, hr⟩ := hr
-  split at hr
-  · simp only [mem_support_pure_iff] at hr; subst hr; simp [HasNesting, IsNesting]
-  · simp only [mem_support_bot_iff] at hr
+/-- A group that `genCallTail` emits has no nesting: it is a chain of `init` statements and a
+    call. -/
+theorem genCallTail_flat {C : LContext CoreLParams} {ctx : VarCtx} {d : Nat} {s : ProcSig}
+    {σ : List (TyIdentifier × LMonoTy)} {T : @LMonoTySignature Unit} {r : GenStmtResult}
+    (hr : r ∈ support (genCallTail (G := SPMF) octx tvars imm C ctx d pctx s σ T)) :
+    ¬ HasNesting r := by
+  obtain ⟨_, _, _, _, _, rfl⟩ := genCallTail_support hr
+  simp only [HasNesting, List.mem_append, List.mem_singleton, not_exists, not_and]
+  rintro s (hs | rfl)
+  · simp only [StrataGenerators.Stmt.initChain, List.mem_map] at hs
+    obtain ⟨_, _, rfl⟩ := hs
+    simp [IsNesting]
+  · simp [IsNesting]
 
 theorem genCallStmt_flat :
     IsSoundFor (genCallStmt (G := SPMF) octx tvars imm procs C ctx d pctx)
@@ -101,20 +106,15 @@ theorem genCallStmt_flat :
   | cons p₀ ps =>
     simp only [genCallStmt, mem_support_bind_iff] at hr
     obtain ⟨_, _, _, _, hr⟩ := hr
-    split at hr
-    · simp only [mem_support_bind_iff] at hr
-      obtain ⟨_, _, hr⟩ := hr
-      split at hr
-      · simp only [mem_support_bind_iff, mem_support_pure_iff] at hr
-        obtain ⟨_, _, rfl⟩ := hr
-        simp only [HasNesting, List.mem_append, List.mem_singleton, not_exists, not_and]
-        rintro s (hs | rfl)
-        · simp only [StrataGenerators.Stmt.initChain, List.mem_map] at hs
-          obtain ⟨_, _, rfl⟩ := hs
-          simp [IsNesting]
-        · simp [IsNesting]
-      · simp only [mem_support_bot_iff] at hr
-    · simp only [mem_support_bot_iff] at hr
+    exact genCallTail_flat (hr := hr)
+
+/-- A `genCallStmtMatch` group has no nesting statement. -/
+theorem genCallStmtMatch_flat :
+    IsSoundFor (genCallStmtMatch (G := SPMF) octx tvars imm procs C ctx d pctx)
+      (fun r => ¬ HasNesting r) := by
+  intro r hr
+  obtain ⟨_, _, _, _, _, _, _, _, _, _, hr⟩ := genCallStmtMatch_cases r hr
+  exact genCallTail_flat (hr := hr)
 
 end leaves
 
@@ -124,9 +124,9 @@ theorem genStmt_zero_flat (imm : List (Identifier Unit)) (procs : ProcSigCtx)
     IsSoundFor (genStmt (G := SPMF) octx tvars imm procs labels C ctx pctx 0 k)
       (fun r => ¬ HasNesting r) := by
   rw [IsSoundFor.iff_obs, genStmt]
-  walk [(genCmdStmt_flat octx tvars pctx _ _ _ _).obs, (genExitStmt_flat _ _ _).obs,
-    (genTypeDeclStmt_flat _ _ _).obs,
-    (genCallStmt_flat octx tvars pctx _ _ _ _ _).obs]
+  walk [(genCmdStmt_flat octx tvars pctx _ _ _ _).obs, (genExitStmt_flat _ _).obs,
+    (genCallStmt_flat octx tvars pctx _ _ _ _ _).obs,
+    (genCallStmtMatch_flat octx tvars pctx _ _ _ _ _).obs]
   all_goals assumption
 
 def IsIte : Statement → Prop
@@ -155,23 +155,23 @@ theorem genStmtChain_zero (imm : List (Identifier Unit)) (procs : ProcSigCtx)
     (labels : List String) (C : LContext CoreLParams) (ctx : VarCtx) (size : Nat)
     (maxStmtSeqLen : Nat) :
     genStmtChain (G := SPMF) octx tvars imm procs labels C ctx pctx size 0 maxStmtSeqLen
-      = Pure.pure ([], C, ctx) := by
+      = Pure.pure ([], ctx) := by
   rw [genStmtChain]
 
 /-- The lower bound on a top-level `ite` at every size `n + 1`, with body-length cap `k`:
-`1 / (16 (k+1)²)`. The `16` is the total branch weight of `genStmt`; each `(k+1)` is the chance that
-one of the two branch lengths, uniform on `[0, k]`, comes out `0`. -/
-noncomputable def iteAtSize (k : Nat) : ℝ≥0∞ := 1 / (16 * ((k : ℝ≥0∞) + 1) ^ 2)
+`1 / (18 (k+1)²)`. The `18` is the total branch weight of `genStmt`; each `(k+1)` is the chance
+that one of the two branch lengths, uniform on `[0, k]`, comes out `0`. -/
+noncomputable def iteAtSize (k : Nat) : ℝ≥0∞ := 1 / (18 * ((k : ℝ≥0∞) + 1) ^ 2)
 
 /-- The lower bound on a top-level `block` at every size `n + 1`, with body-length cap `k`:
-`1 / (32 (k+1))`. One body length, and the `1`-of-`16` branch weight against the `1/2` mass of the
+`1 / (36 (k+1))`. One body length, and the `1`-of-`18` branch weight against the `1/2` mass of the
 fresh label. -/
-noncomputable def blockAtSize (k : Nat) : ℝ≥0∞ := 1 / (32 * ((k : ℝ≥0∞) + 1))
+noncomputable def blockAtSize (k : Nat) : ℝ≥0∞ := 1 / (36 * ((k : ℝ≥0∞) + 1))
 
 /-- The lower bound on a top-level `loop` at every size `n + 1`, with cap `k`:
-`1 / (320 (k+1)²)`. The `20` is the guard (`1/5`) and the measure (`1/4`), next to the
-`1`-of-`16` weight; one `(k+1)` is the empty invariant list, the other the empty body. -/
-noncomputable def loopAtSize (k : Nat) : ℝ≥0∞ := 1 / (320 * ((k : ℝ≥0∞) + 1) ^ 2)
+`1 / (360 (k+1)²)`. The `20` is the guard (`1/5`) and the measure (`1/4`), next to the
+`1`-of-`18` weight; one `(k+1)` is the empty invariant list, the other the empty body. -/
+noncomputable def loopAtSize (k : Nat) : ℝ≥0∞ := 1 / (360 * ((k : ℝ≥0∞) + 1) ^ 2)
 
 theorem cast_add_one_ne_zero (k : Nat) : ((k : ℝ≥0∞) + 1) ≠ 0 := by
   intro h; rw [add_eq_zero] at h; simp at h
@@ -183,28 +183,29 @@ macro "fin_ne" : tactic => `(tactic| first | finiteness | positivity | norm_num)
 
 /-- The closed form, unfolded into the nested-product shape the branch-by-branch proof builds. -/
 theorem iteAtSize_eq (k : Nat) :
-    iteAtSize k = 1 / 16 * (1 / ((k : ℝ≥0∞) + 1) * (1 / ((k : ℝ≥0∞) + 1))) := by
+    iteAtSize k = 1 / 18 * (1 / ((k : ℝ≥0∞) + 1) * (1 / ((k : ℝ≥0∞) + 1))) := by
   rw [iteAtSize,
     div_mul_div 1 1 ((k : ℝ≥0∞) + 1) (cast_add_one_ne_zero k) (cast_add_one_ne_top k),
     div_mul_div 1 (1 * 1) (((k : ℝ≥0∞) + 1) * ((k : ℝ≥0∞) + 1)) (by fin_ne) (by fin_ne)]
   frac_eq
 
 theorem blockAtSize_eq (k : Nat) :
-    blockAtSize k = 1 / 16 * (1 / 2 * (1 / ((k : ℝ≥0∞) + 1))) := by
+    blockAtSize k = 1 / 18 * (1 / 2 * (1 / ((k : ℝ≥0∞) + 1))) := by
   rw [blockAtSize,
     div_mul_div 1 1 ((k : ℝ≥0∞) + 1) (b := 2) (by fin_ne) (by fin_ne),
-    div_mul_div 1 (1 * 1) ((2 : ℝ≥0∞) * ((k : ℝ≥0∞) + 1)) (b := 16) (by fin_ne) (by fin_ne)]
+    div_mul_div 1 (1 * 1) ((2 : ℝ≥0∞) * ((k : ℝ≥0∞) + 1)) (b := 18) (by fin_ne) (by fin_ne)]
   frac_eq
 
 theorem loopAtSize_eq (k : Nat) :
-    loopAtSize k = 1 / 16 * (1 / 5 * (1 / 4 * (1 / ((k : ℝ≥0∞) + 1) * (1 / ((k : ℝ≥0∞) + 1))))) := by
+    loopAtSize k =
+      1 / 18 * (1 / 5 * (1 / 4 * (1 / ((k : ℝ≥0∞) + 1) * (1 / ((k : ℝ≥0∞) + 1))))) := by
   rw [loopAtSize,
     div_mul_div 1 1 ((k : ℝ≥0∞) + 1) (cast_add_one_ne_zero k) (cast_add_one_ne_top k),
     div_mul_div 1 (1 * 1) (((k : ℝ≥0∞) + 1) * ((k : ℝ≥0∞) + 1)) (b := 4) (by fin_ne) (by fin_ne),
     div_mul_div 1 (1 * (1 * 1)) ((4 : ℝ≥0∞) * (((k : ℝ≥0∞) + 1) * ((k : ℝ≥0∞) + 1))) (b := 5)
       (by fin_ne) (by fin_ne),
     div_mul_div 1 (1 * (1 * (1 * 1)))
-      ((5 : ℝ≥0∞) * ((4 : ℝ≥0∞) * (((k : ℝ≥0∞) + 1) * ((k : ℝ≥0∞) + 1)))) (b := 16)
+      ((5 : ℝ≥0∞) * ((4 : ℝ≥0∞) * (((k : ℝ≥0∞) + 1) * ((k : ℝ≥0∞) + 1)))) (b := 18)
       (by fin_ne) (by fin_ne)]
   frac_eq
 
@@ -226,7 +227,7 @@ theorem prob_genStmt_ite_ge (imm : List (Identifier Unit)) (procs : ProcSigCtx)
       ≤ prob (genStmt (G := SPMF) octx tvars imm procs labels C ctx pctx (n + 1) k)
           (TopLevelEvent IsIte) := by
   rw [iteAtSize_eq, genStmt]
-  refine le_trans ?_ (prob_frequency_ge _ _ 6 (by simp) _)
+  refine le_trans ?_ (prob_frequency_ge _ _ 5 (by simp) _)
   simp only [List.getElem_cons_succ, List.getElem_cons_zero, List.map_cons, List.map_nil,
     List.sum_cons, List.sum_nil]
   refine mul_le_mul' (le_of_eq (by norm_num)) ?_
@@ -297,7 +298,7 @@ theorem prob_genStmt_block_ge (imm : List (Identifier Unit)) (procs : ProcSigCtx
       ≤ prob (genStmt (G := SPMF) octx tvars imm procs labels C ctx pctx (n + 1) k)
           (TopLevelEvent IsBlock) := by
   rw [blockAtSize_eq, genStmt]
-  refine le_trans ?_ (prob_frequency_ge _ _ 4 (by simp) _)
+  refine le_trans ?_ (prob_frequency_ge _ _ 3 (by simp) _)
   simp only [List.getElem_cons_succ, List.getElem_cons_zero, List.map_cons, List.map_nil,
     List.sum_cons, List.sum_nil]
   refine mul_le_mul' (le_of_eq (by norm_num)) ?_
@@ -320,7 +321,7 @@ theorem prob_genStmt_loop_ge (imm : List (Identifier Unit)) (procs : ProcSigCtx)
       ≤ prob (genStmt (G := SPMF) octx tvars imm procs labels C ctx pctx (n + 1) k)
           (TopLevelEvent IsLoop) := by
   rw [loopAtSize_eq, genStmt]
-  refine le_trans ?_ (prob_frequency_ge _ _ 7 (by simp) _)
+  refine le_trans ?_ (prob_frequency_ge _ _ 6 (by simp) _)
   simp only [List.getElem_cons_succ, List.getElem_cons_zero, List.map_cons, List.map_nil,
     List.sum_cons, List.sum_nil]
   refine mul_le_mul' (le_of_eq (by norm_num)) ?_

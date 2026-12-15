@@ -25,14 +25,14 @@ fail:
   write is a limit of the encoder, and not a datatype whose constructors are not injective.
 
 A refusal has no score, so a law property can in principle pass and check nothing. Two
-things prevent that. The `blockIsSmtSafe` screen removes the two *known* defects of the
-encoder, so a refusal is a new cause and worth a read. The guard against vacuity also
+things prevent that. The `blockIsSmtSafe` screen removes the three *known* causes of
+refusal, so a refusal is a new cause and worth a read. The guard against vacuity also
 makes a law family with zero checked obligations **fail**, and it says so.
 
 ## The third property: does the solver accept the query at all?
 
 `adtSolverAcceptsQuery` is the property with no screen. It draws blocks with no safety
-screen, and it asks only whether each emitted query reached a verdict. Two separate defects
+screen, and it asks only whether each emitted query reached a verdict. Three separate causes
 break it, and a legal Core datatype causes each one:
 
 1. **`bitvec 0`.** `pickBitvecWidth` draws a width with no bound, so a field of the type
@@ -43,10 +43,13 @@ break it, and a legal Core datatype causes each one:
    simple-symbol character of SMT-LIB. The encoder writes the name of a datatype, of a
    constructor and of a field without a change, and it does not quote the name as `|c'x|`.
    It already quotes a type variable elsewhere. cvc5 reports `Error finding token`.
+3. **A string type other than `string`.** A field can have the type `cpString`, `u16String`,
+   `u8String` or `u32String`. The encoder has no SMT encoding for those types, and it refuses
+   each query that mentions the datatype.
 
-Hand-built witnesses, `bv0Witness` and `quoteWitness`, pin both defects, and the generated
-draws also reach them. The causes therefore stay clear on a run whose random blocks miss
-them, and a fix has a fixed input to run against.
+Three hand-built witnesses, `bv0Witness`, `quoteWitness` and `cpStringWitness`, pin the three
+causes, and the generated draws also reach them. Each run therefore reports every cause, also when
+its random blocks miss them, and a fix has a fixed input to run against.
 -/
 
 open Lambda Core Imperative
@@ -210,11 +213,15 @@ def bv0Witness : MutualDatatype Unit := AdtLawsWitnesses.bv0Block
     reason as `bv0Witness`. -/
 def quoteWitness : MutualDatatype Unit := AdtLawsWitnesses.quoteBlock
 
+/-- The witness block from `AdtLaws` that has a `cpString` field. `AdtLaws` holds it for the
+    same reason as `bv0Witness`. -/
+def cpStringWitness : MutualDatatype Unit := AdtLawsWitnesses.cpStringBlock
+
 /-- Draws a block whose law program the pipeline can at least *attempt*. Three conditions must
     hold: `addMutualBlock` accepts the block; the block holds no arrow type, because the
     pipeline otherwise throws before an obligation exists; and the block gives at least one
-    obligation. There is no screen on a width or on a name, and those are what this property is
-    about. -/
+    obligation. There is no screen on a width, on a name or on a string type, and those are what
+    this property is about. -/
 partial def drawAttemptableBlock (sz : Nat) (tries : Nat := 25) :
     IO (Option (MutualDatatype Unit)) := do
   if tries == 0 then return none
@@ -224,10 +231,10 @@ partial def drawAttemptableBlock (sz : Nat) (tries : Nat := 25) :
   else drawAttemptableBlock sz (tries - 1)
 
 /-- **Each law query that the encoder emits reaches a verdict from the solver.** The
-    documentation of this module gives the two defects that break this property.
+    documentation of this module gives the causes that break this property.
 
-    The action runs the two hand-built witnesses first, so the report names the two causes on
-    each run and not only on a lucky draw. It then runs generated blocks.
+    The action runs the three hand-built witnesses first, so the report names the three causes
+    on each run and not only on a lucky draw. It then runs generated blocks.
 
     `attempted` counts the obligations, and `passed` counts the obligations that got a verdict
     of either kind. The note lists each different cause of a refusal, and this is what makes
@@ -252,7 +259,8 @@ def adtSolverAcceptsQueryAction (numTrials : Nat) (solver : String) :
         | .refused c => cs := cs ++ [c]
         | _ => v := v + 1
       return (label, n, v, cs)
-  for (label, block) in [("bitvec-0 witness", bv0Witness), ("quoted-name witness", quoteWitness)] do
+  for (label, block) in [("bitvec-0 witness", bv0Witness), ("quoted-name witness", quoteWitness),
+      ("cpString witness", cpStringWitness)] do
     let (_, n, v, cs) ← run label block
     total := total + n
     verdicts := verdicts + v

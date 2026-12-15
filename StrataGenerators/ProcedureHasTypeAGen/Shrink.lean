@@ -147,12 +147,14 @@ def shrinkProcCandidates (p : Procedure) : List Procedure :=
     { p with spec := { p.spec with postconditions := cs } }
   -- Only structured bodies are reduced; a CFG body could not typecheck anyway.
   let structured := p.body.isStructured
-  let dropBody := if structured && !body.isEmpty then [{ p with body := .structured [] }] else []
+  let opq := bodyOpaque p.body
+  let dropBody :=
+    if structured && !body.isEmpty then [{ p with body := .structured [] opq }] else []
   let dropPre := (fun cs => withPre (ListMap.ofList cs)) <$> dropEach pres
   let dropPost := (fun cs => withPost (ListMap.ofList cs)) <$> dropEach posts
   let shrinkBody :=
     if structured then
-      (fun ss => { p with body := Procedure.Body.structured ss }) <$> shrinkStmtsList body
+      (fun ss => { p with body := Procedure.Body.structured ss opq }) <$> shrinkStmtsList body
     else []
   let shrinkPre := pres.zipIdx.flatMap fun ((_, c), i) =>
     (fun e => withPre (setClause p.spec.preconditions i e)) <$> shrinkLExpr c.expr
@@ -238,9 +240,9 @@ private def emptyProc : Procedure :=
   { header := { name := ⟨"P0", ()⟩, typeArgs := [], inputs := [], outputs := [],
                 lemmas := [] }
     spec := { preconditions := [], postconditions := [] }
-    body := .structured [] }
+    body := .structured [] false }
 
-private def trueExpr : Expression.Expr := .const () (.boolConst true)
+private def trueExpr : Expression.Expr := .const genLoc (.boolConst true)
 
 /-- `emptyProc` with one trivial precondition and one trivial postcondition. -/
 private def specProc : Procedure :=
@@ -274,7 +276,7 @@ private def specProc : Procedure :=
 -- keeping pre/postconditions Boolean, not the candidate generator.
 #guard procTypeChecks
   { emptyProc with
-    spec := { preconditions := [("pre", { expr := .const () (.intConst 0) })],
+    spec := { preconditions := [("pre", { expr := .const genLoc (.intConst 0) })],
               postconditions := [] } } == false
 
 -- List level: dropping is offered, relabelling keeps names contiguous, and the

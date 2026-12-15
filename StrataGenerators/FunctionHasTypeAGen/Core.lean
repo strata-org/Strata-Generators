@@ -277,7 +277,7 @@ def genInputMentioningPrecond [Gen G] (octx : OpCtx)
     G LExpr' := do
   let (x, τ) ← elements inputs.toList hne
   let e ← genLExpr (inputsAsFVarCtx inputs ++ ambient) octx pctx tvars [] depth τ
-  pure (.eq () (.fvar () x (some τ)) e)
+  pure (.eq genLoc (.fvar genLoc x (some τ)) e)
 
 /-- Makes a precondition of the type `bool`, which is a `requires` clause, over the formal
     parameters and the variables of `ambient`.
@@ -290,7 +290,7 @@ def genInputMentioningPrecond [Gen G] (octx : OpCtx)
     operator, such as `Int.SafeDiv`, when the caller gives one. -/
 def genPrecondition [Gen G] (octx : OpCtx) (inputs : ListMap (Identifier Unit) LMonoTy)
     (tvars : List TyIdentifier) (depth : Nat) (pctx : PolyOpCtx := []) (ambient : FVarCtx := []) :
-    G (Strata.DL.Util.FuncPrecondition LExpr' Unit) := do
+    G (Strata.DL.Util.FuncPrecondition LExpr' ExprSourceLoc) := do
   let e ← (if hne : inputs.toList ≠ [] then
       frequency
         [ (3, fun () => genInputMentioningPrecond octx inputs tvars depth hne pctx ambient),
@@ -299,7 +299,7 @@ def genPrecondition [Gen G] (octx : OpCtx) (inputs : ListMap (Identifier Unit) L
         (by show 0 < 3 + 1; omega)
     else
       genLExpr (inputsAsFVarCtx inputs ++ ambient) octx pctx tvars [] depth .bool)
-  pure { expr := e, md := () }
+  pure { expr := e, md := genLoc }
 
 /-- The most preconditions, and the most axioms, that a generated function has. -/
 def maxFuncClauses : Nat := 2
@@ -308,7 +308,7 @@ def maxFuncClauses : Nat := 2
     `genPrecondition`. -/
 def genPreconditions [Gen G] (octx : OpCtx) (inputs : ListMap (Identifier Unit) LMonoTy)
     (tvars : List TyIdentifier) (depth : Nat) (pctx : PolyOpCtx := []) (ambient : FVarCtx := []) :
-    G (List (Strata.DL.Util.FuncPrecondition LExpr' Unit)) :=
+    G (List (Strata.DL.Util.FuncPrecondition LExpr' ExprSourceLoc)) :=
   listOfMaxLength maxFuncClauses (genPrecondition octx inputs tvars depth pctx ambient)
 
 -- ── The generators for the flags, the measure and the attributes ───────
@@ -348,7 +348,7 @@ def genMeasure [Gen G] (dts : List (String × Nat)) (fctx : FVarCtx) (octx : OpC
   if h : datatypeFormals dts inputs ≠ [] then
     frequency
       [ (3, fun () => genIntMeasure fctx octx tvars depth pctx inputs),
-        (1, fun () => (fun p => some (.fvar () p.1 (some p.2))) <$>
+        (1, fun () => (fun p => some (.fvar genLoc p.1 (some p.2))) <$>
           elements (datatypeFormals dts inputs) h) ]
       (by simp)
   else
@@ -359,11 +359,16 @@ def attrParamIdx : Strata.DL.Util.FuncAttr → Option Nat
   | .inlineIfConstr i | .evalIfConstr i | .evalIfValue i => some i
   | _ => none
 
-/-- Makes one function attribute whose parameter index, if any, is at most `depth`. -/
-def genFuncAttr [Gen G] (depth : Nat) : G Strata.DL.Util.FuncAttr := do
-  let i ← elements (List.range (depth + 1)) (by simp)
-  elements [.inline, .inlineIfConstr i, .evalIfConstr i, .evalIfValue i, .inlineIfAllValues,
-    .shortCircuit] (by simp)
+/-- Makes one function attribute whose parameter index, if any, is at most `depth`. One time in
+    seven it is a monomorphization copy of a generated base name. -/
+def genFuncAttr [Gen G] (depth : Nat) : G Strata.DL.Util.FuncAttr :=
+  frequency
+    [ (6, fun () => do
+        let i ← elements (List.range (depth + 1)) (by simp)
+        elements [.inline, .inlineIfConstr i, .evalIfConstr i, .evalIfValue i,
+          .inlineIfAllValues, .shortCircuit] (by simp)),
+      (1, fun () => .monoCopyOf <$> genIdentName) ]
+    (by simp)
 
 -- ── The filters that keep a generated function well typed ──────────────
 
@@ -403,9 +408,7 @@ def genFuncParts [Gen G] (genRecursive : G Bool) (fctx : FVarCtx) (octx : OpCtx)
     (pctx : PolyOpCtx) (dts : List (String × Nat)) (sig : Function) : G Function := do
   let exprFctx := funcFctx fctx sig.inputs sig.typeArgs
   let exprOctx := opsOver sig.typeArgs octx
-  let isConstr ← genRareFlag
-  let body ← (if isConstr then pure none
-    else genOptExpr exprFctx exprOctx sig.typeArgs depth sig.output pctx)
+  let body ← genOptExpr exprFctx exprOctx sig.typeArgs depth sig.output pctx
   let preconditions ← genPreconditions exprOctx sig.inputs sig.typeArgs depth pctx
     (ambientFctx fctx sig.inputs sig.typeArgs)
   let axioms ← listOfMaxLength maxFuncClauses
@@ -419,7 +422,7 @@ def genFuncParts [Gen G] (genRecursive : G Bool) (fctx : FVarCtx) (octx : OpCtx)
   pure {
     name := sig.name,
     typeArgs := sig.typeArgs,
-    isConstr := isConstr,
+    isConstr := false,
     isRecursive := isRecursive,
     inputs := sig.inputs,
     output := sig.output,
@@ -441,7 +444,6 @@ def genFuncParts [Gen G] (genRecursive : G Bool) (fctx : FVarCtx) (octx : OpCtx)
     - `inputs`: a signature whose keys hold no duplicate, whose types are over the type arguments
       and may be datatypes of `dts`, and whose names `avoid` does not flag;
     - `output`: a type over the type arguments;
-    - `isConstr`: a rare flag; a constructor has no body;
     - `body`: an optional expression of the type `output`;
     - `preconditions` and `axioms`: at most `maxFuncClauses` expressions of the type `bool` each;
     - `isRecursive`: a rare flag; a recursive function has an optional measure from `genMeasure`;

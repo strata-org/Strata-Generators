@@ -155,10 +155,7 @@ theorem genProcedure_sig_decomp {octx : OpCtx} {pctx : PolyOpCtx} {procs : ProcS
   simp only [genProcedure, genProcedureWith, mem_support_bind_iff, mem_support_pure_iff] at hp
   obtain ⟨name, _, typeArgs, _, M, _, rawInputOnly, _,
           rawOutputOnly, _, pre, _, post, _,
-          ⟨body, C', ctx'⟩, _, _, _, rfl⟩ := hp
-  generalize avoidFunctionNames C M = M at hnd
-  generalize avoidFunctionNames C rawInputOnly = rawInputOnly at hnd
-  generalize avoidFunctionNames C rawOutputOnly = rawOutputOnly at hnd
+          ⟨body, ctx'⟩, _, opq, _, _, _, rfl⟩ := hp
   refine ⟨M, disjointInputs rawInputOnly M,
           disjointInputs rawOutputOnly (M ++ disjointInputs rawInputOnly M), rfl, rfl, ?_, hnd⟩
   intro i hi
@@ -233,14 +230,14 @@ theorem decl_proc_names (p : Procedure) (md : MetaData Expression) :
 theorem procedure_find?_of_mem {decls : List Decl} {p : Procedure}
     {md : MetaData Expression}
     (hmem : Decl.proc p md ∈ decls)
-    (hnodup : (Program.mk (decls := decls)).getNames.Nodup) :
+    (hnodup : ({ decls := decls } : Program).getNames.Nodup) :
     Program.Procedure.find? { decls := decls } p.header.name = some p := by
   obtain ⟨pre, suf, rfl⟩ := List.append_of_mem hmem
   refine procedure_find?_of_split (md := md) ?_
   intro d' hd' ⟨hkind, hname⟩
   -- The name of each declaration is a member of its own list of the names. Therefore the shared name occurs two
   -- times in the list of the names of the program, and that list holds no duplicate.
-  have hgn : (Program.mk (decls := pre ++ Decl.proc p md :: suf)).getNames
+  have hgn : ({ decls := pre ++ Decl.proc p md :: suf } : Program).getNames
       = (pre.flatMap Decl.names) ++ (Decl.proc p md).names ++ (suf.flatMap Decl.names) := by
     simp only [Program.getNames, Program.getNames.go, List.flatMap_append,
       List.flatMap_cons, List.append_assoc]
@@ -270,7 +267,7 @@ theorem procedure_find?_of_mem {decls : List Decl} {p : Procedure}
     context. -/
 theorem procSigCorresponds_of_emitted {procs : ProcSigCtx} {decls : List Decl}
     (hem : ProcsEmitted procs decls)
-    (hnodup : (Program.mk (decls := decls)).getNames.Nodup) :
+    (hnodup : ({ decls := decls } : Program).getNames.Nodup) :
     ProcSigCorresponds procs { decls := decls } := by
   intro sig hsig
   obtain ⟨p, md, hmem, hname, htyArgs, hins, houts, hdisj, hnd⟩ := hem sig hsig
@@ -398,7 +395,6 @@ theorem genDeclStep_procs_step {s s' : GenState} {b : Bounds} {ds : List Decl}
   -- ProgramGen.Sound generates when both modules are imported.
   simp only [genAlias, mkAliasDecl, bind_assoc, pure_bind]
   walk [(true_law (genAbstractType (G := SPMF) s.reserved b.maxTyConArity)).obs,
-    (true_law (genDeclTypeName (G := SPMF) s.reserved)).obs,
     fun r k => (true_law (DatatypeGen.genFreshNames (G := SPMF) r k)).obs,
     fun tp => (true_law (genNonRecursiveArgTy (G := SPMF) s.baseTypes s.tyCons tp b.tySize)).obs,
     (true_law (genAxiom (G := SPMF) s.octx s.pctx s.reserved b.exprDepth)).obs,
@@ -408,7 +404,7 @@ theorem genDeclStep_procs_step {s s' : GenState} {b : Bounds} {ds : List Decl}
       b.maxExtraDatatypes b.maxTyParams b.maxExtraBaseConstrs b.maxRecConstrs
       b.maxArgs b.maxDatatypeSize s.reserved)).obs,
     (true_law (genFunction (G := SPMF) [] s.octx b.funcDepth s.derivedPctx
-      (fun x => (StrataGenerators.Stmt.functionNames s.C).contains x) s.dtCons)).obs,
+      (fun _ => false) s.dtCons)).obs,
     (true_law (genDeclName (G := SPMF) s.reserved)).obs,
     (isSoundFor_self_support (genProcedure (G := SPMF) s.octx s.procs s.C s.Γ b.procSize
       b.procLen s.derivedPctx b.maxStmtSeqLen)).obs,

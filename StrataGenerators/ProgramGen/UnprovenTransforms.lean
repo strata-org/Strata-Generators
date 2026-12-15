@@ -13,6 +13,7 @@ import Strata.Transform.FunctionInlining
 import Strata.Transform.ProcedureInlining
 import Strata.Transform.NondetElim
 import Strata.Transform.LoopInitHoist
+import Strata.Transform.IrrelevantAxiomsPhase
 -- `toCoreProofObligationProgram`, the executable symbolic evaluator, which is the
 -- differential oracle for the two inlining eval-agreement properties below.
 import Strata.Languages.Core.Verifier
@@ -244,7 +245,7 @@ def stmtAssertLabels (s : Statement) : List String :=
   | .block _ b _ => stmtsAssertLabels b
   | .ite _ t e _ => stmtsAssertLabels t ++ stmtsAssertLabels e
   | .loop _ _ _ b _ => stmtsAssertLabels b
-  | .exit _ _ | .typeDecl _ _ => []
+  | .exit _ _ => []
 
 /-- Each `assert` label of a statement list, at any depth. -/
 def stmtsAssertLabels (ss : List Statement) : List String :=
@@ -262,7 +263,7 @@ def stmtAssumeLabels (s : Statement) : List String :=
   | .block _ b _ => stmtsAssumeLabels b
   | .ite _ t e _ => stmtsAssumeLabels t ++ stmtsAssumeLabels e
   | .loop _ _ _ b _ => stmtsAssumeLabels b
-  | .exit _ _ | .typeDecl _ _ => []
+  | .exit _ _ => []
 
 /-- Each `assume` label of a statement list, at any depth. -/
 def stmtsAssumeLabels (ss : List Statement) : List String :=
@@ -281,7 +282,7 @@ def stmtLoopShapes (s : Statement) :
   | .loop g m inv b _ => (g, m, inv) :: stmtsLoopShapes b
   | .block _ b _ => stmtsLoopShapes b
   | .ite _ t e _ => stmtsLoopShapes t ++ stmtsLoopShapes e
-  | .cmd _ | .exit _ _ | .typeDecl _ _ => []
+  | .cmd _ | .exit _ _ => []
 
 /-- Each `loop` of a statement list, at any depth. -/
 def stmtsLoopShapes (ss : List Statement) :
@@ -321,7 +322,7 @@ def stmtBlockLabels (s : Statement) : List String :=
   | .block l b _ => l :: stmtsBlockLabels b
   | .ite _ t e _ => stmtsBlockLabels t ++ stmtsBlockLabels e
   | .loop _ _ _ b _ => stmtsBlockLabels b
-  | .cmd _ | .exit _ _ | .typeDecl _ _ => []
+  | .cmd _ | .exit _ _ => []
 
 /-- Only the `.block` labels of a statement list, at any depth. -/
 def stmtsBlockLabels (ss : List Statement) : List String :=
@@ -514,12 +515,12 @@ def bodyCfg (ss : List Statement) : Core.DetCFG :=
 def cfgLabels (c : Core.DetCFG) : List String := c.blocks.map (·.1)
 
 /-- The target of each transfer command of a CFG. A `.finish` block has no
-    target, and a `.condGoto` has two (which coincide for a `goto`, since Strata
-    models an unconditional jump as a diagonal `condGoto`). -/
+    target, and a `.goto` has two (which coincide for an unconditional jump,
+    since Strata models one as a diagonal `condGoto`). -/
 def cfgTargets (c : Core.DetCFG) : List String :=
   c.blocks.flatMap fun (_, b) =>
     match b.transfer with
-    | .condGoto _ lt lf _ => [lt, lf]
+    | .goto _ lt lf _ => [lt, lf]
     | .finish _ => []
 
 /-- The labels reachable from `entry` in at most `fuel` rounds of a
@@ -537,7 +538,7 @@ where
         match c.blocks.lookup l with
         | some b =>
           (match b.transfer with
-           | .condGoto _ lt lf _ => [lt, lf]
+           | .goto _ lt lf _ => [lt, lf]
            | .finish _ => [])
         | none => []).filter fun t => !seen.contains t
       if next.isEmpty then seen else go fuel (seen ++ next.uniq)
@@ -550,17 +551,14 @@ def cfgFinishCount (c : Core.DetCFG) : Nat :=
 def cfgCmdCount (c : Core.DetCFG) : Nat := (c.blocks.map fun (_, b) => b.cmds.length).sum
 
 mutual
-/-- The count of the commands of a statement that the pass can reach.
-
-    A `typeDecl` counts as nothing, for a reason the pass states: `stmtsToBlocks`
-    drops it ("Not yet supported, so just continue with `rest`"). -/
+/-- The count of the commands of a statement that the pass can reach. -/
 def stmtCmdCount (s : Statement) : Nat :=
   match s with
   | .cmd _ => 1
   | .block _ b _ => stmtsCmdCount b
   | .ite _ t e _ => stmtsCmdCount t + stmtsCmdCount e
   | .loop _ _ _ b _ => stmtsCmdCount b
-  | .exit _ _ | .typeDecl _ _ => 0
+  | .exit _ _ => 0
 
 /-- The count of the commands of a statement list that the pass can reach.
 
@@ -577,7 +575,7 @@ def stmtsCmdCount (ss : List Statement) : Nat :=
   | s :: rest => stmtCmdCount s + stmtsCmdCount rest
 end
 
-/-- **No dangling label.** Each `.goto` or `.condGoto` target of the emitted CFG
+/-- **No dangling label.** Each `.goto` target of the emitted CFG
     occurs as a block label. Given the manual threading of `k` and `exitConts`
     across eight cases, and the `.exit` fallback that silently continues on an
     invalid exit (`| .none => k`, with the comment "We assume a prior
@@ -639,9 +637,8 @@ def checkS2uAllReachable (p : Program) : Bool :=
     count means the pass dropped a command of the source program.
 
     The source count excludes exactly what the pass openly does not carry, so the
-    claim never blames it for a documented omission: a `typeDecl`
-    statement counts as zero, and a statement after an `.exit` in the same list
-    counts as zero, because an `.exit` is unconditional and the pass skips the
+    claim never blames it for a documented omission: a statement after an `.exit` in the same
+    list counts as zero, because an `.exit` is unconditional and the pass skips the
     remainder. Anything else the pass drops is a real loss and the property reports
     it. -/
 def checkS2uCmdCountGrows (p : Program) : Bool :=
@@ -663,8 +660,8 @@ def checkS2uCfgPrintable (p : Program) : Bool :=
         match d with
         | .proc q md =>
           match q.body with
-          | .structured ss => .proc { q with body := .cfg (bodyCfg ss) } md
-          | .cfg _ => .proc q md
+          | .structured ss o => .proc { q with body := .cfg (bodyCfg ss) o } md
+          | .cfg _ _ | .abstract => .proc q md
         | other => other }
   StrataGenerators.PrinterCoverage.printsWithoutError cfgProg
 
@@ -745,20 +742,27 @@ def checkLoopBareAfterPass (p : Program) : Bool :=
          (stmtsLoopShapes ss).all fun (_, m, inv) => inv.isEmpty && m.isNone
      | none => true)
 
-/-- **The pass is idempotent.** The pipeline runs it to a fixed point through
-    `runProgramUntil`, so a second run must change nothing. Since the first run
-    leaves each loop bare, the second run's `insertInvariantAsserts` returns `none`
-    for each statement, and the output must equal its input.
+/-- **The transformation is idempotent.** `insertLoopInvariantAsserts` reaches its
+    fixed point in one run: a second run on the first run's output changes
+    nothing. The pipeline phase runs it once, and the phase wrapper rejects input
+    that already holds the reserved marker labels, so this check runs the
+    transformation itself, without that rejection.
 
     The comparison is full structural equality on `Program`, which the derived
     `DecidableEq` supplies. -/
 def checkLoopVcIdempotent (p : Program) : Bool :=
-    (match runPhase loopInvPhase p with
-     | some (_, out) =>
-       (match runPhase loopInvPhase out with
-        | some (_, out2) => decide (out2 = out)
-        | none => false)
-     | none => true)
+  let phase := { loopInvPhase with
+    transform := Core.insertLoopInvariantAsserts
+    establishes := ProgramFactSet.empty
+    preserves := ProgramFactSet.empty
+    establishes_ok := by unproved_contract
+    preserves_ok := by unproved_contract }
+  match runPhase phase p with
+  | some (_, out) =>
+    match runPhase phase out with
+    | some (_, out2) => decide (out2 = out)
+    | none => false
+  | none => true
 
 /-- **The statistics counter is faithful.** The pass increments
     `InsertLoopInvariantAsserts.insertedAssertAssumes` by its own count of the
@@ -860,16 +864,14 @@ discarded**, not rejected. A loop with `decreases D` and no invariant translates
 happily, and Kleene has no measure, so the obligation to show that the loop
 terminates vanishes.
 
-The repository's existing property `stmt: DetToKleene defined iff supported` is
-stated over `hasKleeneUnsupported`, which counts `exit`, `typeDecl` and
-a procedure `call`. That last case is vacuous at the statement level and is *not*
-vacuous here: a generated program emits calls, and `kleeneStmts` returns `none` on
-one, so without it a draw whose body holds a call is scored as a failure of the
-claim below when the call is the only reason the transform was undefined. The property below is the whole-program image of the question the
-issue asks: **should a measure make the transform undefined too?** It is stated as
-the claim that the transform *is* defined on a measure-carrying loop, which is
-what the code does today, and its docstring records why that is the interesting
-signal.
+The repository's existing property `stmt: DetToKleene defined iff supported` is stated over
+`hasKleeneUnsupported`, which counts `exit` and a procedure `call`. That last case is vacuous at the
+statement level and is *not* vacuous here: a generated program emits calls, and `kleeneStmts`
+returns `none` on one, so without it a draw whose body holds a call is scored as a failure of the
+claim below when the call is the only reason the transform was undefined. The property below is the
+whole-program image of the question the issue asks: **should a measure make the transform undefined
+too?** It is stated as the claim that the transform *is* defined on a measure-carrying loop, which
+is what the code does today, and its docstring records why that is the interesting signal.
 
 Which of the pass and the predicate is wrong is the open question: it depends on
 whether the deterministic semantics signals `hasFailure` on a measure violation
@@ -887,8 +889,8 @@ def hasMeasureOnlyLoop (ss : List Statement) : Bool :=
     statement it returns records nothing about the measure. So an obligation the
     source program carried is gone, with no rejection and no diagnostic.
 
-    The property states the current behaviour: on such a body, and with no
-    construct the transform openly rejects (`exit`, `typeDecl`), the
+    The property states the current behavior: on such a body, and with no
+    construct the transform openly rejects (`exit`), the
     transform returns `some`. It is a characterization rather than a bug oracle: it
     pins the fact that a measure does not make the transform undefined, so a future
     change that starts rejecting a measure-carrying loop (which is one of the two
@@ -933,12 +935,10 @@ def bodyInitNames (ss : List Statement) : List String :=
   (stmtsInits ss).map fun (n, _) => CoreIdent.toPretty n
 
 /-- **A fresh CSE name does not collide.** No `$__cse.N` name may be declared two
-    times in an output body. The index comes from a counter that starts at 0 for
-    each program and never reads a program name
-    (`CommonSubexprElim.lean`), so a body that already declares `$__cse.0`
-    gets a second declaration of that name when the pass mints its first fresh
-    variable, and the reference the pass inserts then resolves to whichever
-    declaration is in scope rather than to the extracted subexpression.
+    times in an output body. A body that already declares `$__cse.0` would otherwise
+    get a second declaration of that name, and the reference the pass inserts would
+    resolve to whichever declaration is in scope rather than to the extracted
+    subexpression.
 
     Stated on the output rather than as "the minted name is not an input name",
     because those two differ on the input that matters: a body that declares
@@ -946,8 +946,8 @@ def bodyInitNames (ss : List Statement) : List String :=
 
     The generator cannot draw such a name: `genIdentName` excludes a reserved
     keyword and draws no `$`-prefixed name. So this is a regression gate on
-    generated input, and the deterministic guard at the end of this file pins the
-    collision on a hand-built body. -/
+    generated input, and the deterministic guard at the end of this file covers a
+    hand-built body that declares such a name. -/
 def checkCseFreshNamesFresh (p : Program) : Bool :=
   match runPhase Core.commonSubexprElimPhase p with
   | some (_, out) =>
@@ -1077,14 +1077,14 @@ def synthesizedCalls (p : Program) : List Expression.Expr :=
     else
       -- The annotation `callOfLFunc` matches against: `in₁ → ⋯ → inₙ → out`.
       let curried := LMonoTy.mkArrow' f.output (f.inputs.map Prod.snd)
-      let opExpr : Expression.Expr := .op () f.name (some curried)
+      let opExpr : Expression.Expr := .op genLoc f.name (some curried)
       -- One argument per formal, at the formal's own declared type. A free variable
       -- of that type is enough: the properties compare the transform's output
       -- against its input, and `substFvarsLifting` treats an fvar argument the same
       -- as any other term.
       let args := f.inputs.map fun (id, ty) =>
-        (.fvar () ⟨s!"$__arg_{id.name}", ()⟩ (some ty) : Expression.Expr)
-      some (args.foldl (fun acc a => .app () acc a) opExpr)
+        (.fvar genLoc ⟨s!"$__arg_{id.name}", ()⟩ (some ty) : Expression.Expr)
+      some (args.foldl (fun acc a => .app genLoc acc a) opExpr)
 
 /-- Every expression of a program that `inlineFuncDefs` could act on: each
     expression of each procedure body, plus each function body, each function
@@ -1270,7 +1270,9 @@ where
        evaluate the body. `inlineFuncDefs` *does* recurse under a binder. So on
        `fun q : bool => P` the evaluator leaves `P` in place while the transform
        rewrites it to `false`, and the two results differ for a legitimate reason.
-       `exprHasBinder` therefore excludes such an expression.
+       `exprHasBinder` therefore excludes an expression when either it or its inlined
+       output holds a binder: the binder can sit in the body that a bare call unfolds to,
+       and then only the output shows it.
     2. **`eval` unfolds only an `.inline`-attributed function.** Handled by
        `inlineEvalFactory`, above.
 
@@ -1289,9 +1291,10 @@ def checkInlineEvalAgreement (p : Program) : Bool :=
   let Finl := inlineEvalFactory p
   (programExprs p).all fun e =>
     let out := Strata.inlineFuncDefs Fplain (e := e)
-    -- Vacuous when the transform did nothing or when a binder puts the two
-    -- traversals on different footings; a genuine claim otherwise.
-    decide (out = e) || exprHasBinder e ||
+    -- Vacuous when the transform did nothing or when a binder, in `e` or in the
+    -- inlined output, puts the two traversals on different footings; a genuine
+    -- claim otherwise.
+    decide (out = e) || exprHasBinder e || exprHasBinder out ||
       decide (evalOver Finl e = evalOver Finl out)
 
 /-! ## `ProcedureInlining`: the renaming of the labels
@@ -1446,13 +1449,44 @@ What holds, and is worth pinning:
    `symbolicEval` phase chokes on would break the pipeline immediately after itself,
    since `ProcedureInlining` runs before that phase. -/
 
+/-- Strip one leading `(Origin_<proc>_Requires)` or `(Origin_<proc>_Ensures)` marker, which the symbolic
+    evaluator puts on the label of a callee condition, or one leading `$__inline<N>_` prefix, which
+    procedure inlining puts on each label it copies. Gives `none` when neither prefix is present. -/
+def stripObligationDecoration (l : String) : Option String :=
+  let originEnds := [s!"_{Core.Statement.CondType.Requires})", s!"_{Core.Statement.CondType.Ensures})"]
+  let inlinePfx := "$__inline"
+  if l.startsWith "(Origin_" then
+    let rest := (l.drop "(Origin_".length).toString
+    originEnds.findSome? fun e =>
+      match rest.splitOn e with
+      | _ :: tl@(_ :: _) => some (e.intercalate tl)
+      | _ => none
+  else if l.startsWith inlinePfx then
+    let rest := (l.drop inlinePfx.length).toString
+    let tail := (rest.dropWhile Char.isDigit).toString
+    if tail.length < rest.length && tail.startsWith "_" then some (tail.drop 1).toString else none
+  else none
+
+/-- The label of an obligation without the decorations the symbolic evaluator and procedure inlining
+    add. Both can stack when inlined code is inlined again, so the stripping repeats. -/
+def baseObligationLabel (l : String) : String :=
+  go l.length l
+where
+  go : Nat → String → String
+    | 0, l => l
+    | fuel + 1, l => match stripObligationDecoration l with
+      | some l' => go fuel l'
+      | none => l
+
 /-- **Inlining loses no proof obligation, and does not break symbolic evaluation.**
 
     Two claims in one predicate, both conditional on the input typechecking and on
     symbolic evaluation succeeding on it:
 
     * each `assert` label of the pre-inlining obligation program still occurs in the
-      post-inlining one;
+      post-inlining one, compared by `baseObligationLabel`: the evaluator marks a callee
+      precondition with its origin, and inlining prefixes each label it copies, so the same
+      obligation carries a different decoration on the two sides;
     * symbolic evaluation still succeeds after the pass.
 
     The count is deliberately *not* compared: inlining duplicates the callee's
@@ -1486,8 +1520,8 @@ def checkInlineProcSymbolicAgreement (p : Program) : Bool :=
           (match symbolicObligations out with
            | none => false   -- the pass broke symbolic evaluation: a real failure
            | some after =>
-             let la := (programBodies before).flatMap stmtsAssertLabels
-             let lb := (programBodies after).flatMap stmtsAssertLabels
+             let la := ((programBodies before).flatMap stmtsAssertLabels).map baseObligationLabel
+             let lb := ((programBodies after).flatMap stmtsAssertLabels).map baseObligationLabel
              la.all lb.contains)))
 
 /-! ## `NondetElim` and `LoopInitHoist`: the postconditions with no proof
@@ -1522,7 +1556,7 @@ def stmtHasNondetGuard (s : Stmt Expression (Cmd Expression)) : Bool :=
   | .ite g t e _ => guardIsNondet g || stmtsHaveNondetGuard t || stmtsHaveNondetGuard e
   | .loop g _ _ b _ => guardIsNondet g || stmtsHaveNondetGuard b
   | .block _ b _ => stmtsHaveNondetGuard b
-  | .cmd _ | .exit _ _ | .typeDecl _ _ => false
+  | .cmd _ | .exit _ _ => false
 
 /-- Whether a statement list holds a nondeterministic guard, at any depth. -/
 def stmtsHaveNondetGuard (ss : List (Stmt Expression (Cmd Expression))) : Bool :=
@@ -1542,7 +1576,7 @@ def cmdStmtInitNames (s : Stmt Expression (Cmd Expression)) : List String :=
   | .block _ b _ => cmdStmtsInitNames b
   | .ite _ t e _ => cmdStmtsInitNames t ++ cmdStmtsInitNames e
   | .loop _ _ _ b _ => cmdStmtsInitNames b
-  | .exit _ _ | .typeDecl _ _ => []
+  | .exit _ _ => []
 
 /-- Each `init` name of a `Cmd`-shaped statement list, at any depth. -/
 def cmdStmtsInitNames (ss : List (Stmt Expression (Cmd Expression))) : List String :=
@@ -1685,7 +1719,7 @@ def mapProgramBodies (f : List Statement → List Statement) (p : Program) : Pro
   { p with decls := p.decls.map fun
       | .proc q md =>
         .proc { q with body := match q.body with
-                  | .structured ss => .structured (f ss)
+                  | .structured ss o => .structured (f ss) o
                   | cfg => cfg } md
       | other => other }
 
@@ -1720,7 +1754,6 @@ def bareLoopsStmt (s : Statement) : Statement :=
   | .ite g t e md => .ite g (bareLoopsStmts t) (bareLoopsStmts e) md
   | .cmd c => .cmd c
   | .exit l md => .exit l md
-  | .typeDecl t md => .typeDecl t md
 /-- List analogue of `bareLoopsStmt`. -/
 def bareLoopsStmts (ss : List Statement) : List Statement :=
   match ss with
@@ -1878,21 +1911,21 @@ private def guardProc (name : String) (ss : List Statement) : Procedure :=
   { header := { name := ⟨name, ()⟩, typeArgs := [], inputs := [], outputs := [],
                 lemmas := [] }
     spec := { preconditions := [], postconditions := [] }
-    body := .structured ss }
+    body := .structured ss false }
 
 /-- A one-procedure program holding `ss`. -/
 private def guardProg (ss : List Statement) : Program :=
   { decls := [.proc (guardProc "P" ss) .empty] }
 
-private def trueLit : Expression.Expr := .const () (.boolConst true)
-private def intLit (i : Int) : Expression.Expr := .const () (.intConst i)
+private def trueLit : Expression.Expr := .const genLoc (.boolConst true)
+private def intLit (i : Int) : Expression.Expr := .const genLoc (.intConst i)
 
 /-- A trivial `assert` leaf. -/
 private def guardAssert (l : String) : Statement := Statement.assert l trueLit .empty
 
 -- ── The two known defects, and the `.cfg` body ────────────────────────────
 
--- `LoopElim` mints `loopElim_havoc_{n}` two times for one loop, so the output
+-- `LoopElim` mints `$__loopElim_havoc_{n}` two times for one loop, so the output
 -- holds two blocks under one label. Pinned on a bare loop, which is the shape
 -- `LoopElim` accepts.
 #guard !checkLoopBlockLabelsNodup (guardProg [.loop .nondet none [] [guardAssert "a"] .empty])
@@ -1905,7 +1938,7 @@ private def guardAssert (l : String) : Statement := Statement.assert l trueLit .
 #guard progTypeChecks (guardProg [guardAssert "a"])
 #guard progTypeChecks
   { decls := [.proc { guardProc "P" [] with
-                      body := .cfg (bodyCfg [guardAssert "a"]) } .empty] }
+                      body := .cfg (bodyCfg [guardAssert "a"]) false } .empty] }
 
 -- Every source `.block l` becomes an orphan in the emitted CFG: the pass gives the
 -- label a landing site for an `.exit l` and returns a different entry, so nothing
@@ -1951,13 +1984,13 @@ private def intBinOpTy : LMonoTy := .tcons "arrow" [.int, .tcons "arrow" [.int, 
 /-- `Int.Add(3, 4)` with the operator annotated, so `LExpr.typeOf` gives `int` and
     CSE records a monomorphic annotation for the extracted variable. -/
 private def cseDup : Expression.Expr :=
-  .app () (.app () (.op () ⟨"Int.Add", ()⟩ (some intBinOpTy)) (intLit 3)) (intLit 4)
+  .app genLoc (.app genLoc (.op genLoc ⟨"Int.Add", ()⟩ (some intBinOpTy)) (intLit 3)) (intLit 4)
 
 /-- The same subexpression with the operator **unannotated**. CSE extracts only a
     subexpression that `LExpr.typeCheck` types from its annotations, so it leaves
     this one in place. -/
 private def cseDupBare : Expression.Expr :=
-  .app () (.app () (.op () ⟨"Int.Add", ()⟩ none) (intLit 3)) (intLit 4)
+  .app genLoc (.app genLoc (.op genLoc ⟨"Int.Add", ()⟩ none) (intLit 3)) (intLit 4)
 
 /-- A body whose two `init`s share the subexpression `Int.Add(3, 4)`, so CSE
     fires and mints `$__cse.0`. -/
@@ -1965,10 +1998,9 @@ private def cseFiringBody : List Statement :=
   [ Statement.init ⟨"a", ()⟩ (.forAll [] .int) (.det cseDup) .empty,
     Statement.init ⟨"b", ()⟩ (.forAll [] .int) (.det cseDup) .empty ]
 
-/-- The same body, with `$__cse.0` already declared. The counter that mints the
-    index never reads a program name (`CommonSubexprElim.lean`), so this is
-    where the collision lands. `genIdentName` draws no `$`-prefixed name, so only
-    a hand-built program reaches it. -/
+/-- The same body, with `$__cse.0` already declared, so the pass must mint a name that
+    differs from it. `genIdentName` draws no `$`-prefixed name, so only a hand-built
+    program reaches this. -/
 private def cseCollisionBody : List Statement :=
   Statement.init ⟨s!"{Core.CSE.cseVarPrefix}0", ()⟩ (.forAll [] .int) (.det (intLit 9)) .empty
     :: cseFiringBody
@@ -1986,8 +2018,8 @@ private def cseCollisionBody : List Statement :=
 /-- `Int.Add(G, 4)`: the same shape as `cseDup`, except that it mentions a variable
     the body **declares**, rather than being closed. -/
 private def cseDupLocal : Expression.Expr :=
-  .app () (.app () (.op () ⟨"Int.Add", ()⟩ (some intBinOpTy))
-    (.fvar () ⟨"G", ()⟩ (some .int))) (intLit 4)
+  .app genLoc (.app genLoc (.op genLoc ⟨"Int.Add", ()⟩ (some intBinOpTy))
+    (.fvar genLoc ⟨"G", ()⟩ (some .int))) (intLit 4)
 
 /-- A body whose duplicated subexpression mentions the local `G`. CSE hoists the
     extracted `var $__cse.0 := int.add(G, 4)` to the front of the body, *above*
@@ -2028,7 +2060,7 @@ private def cseBareBody : List Statement :=
 /-- `Int.Add(7, 8)`, a second annotated subexpression to duplicate, so CSE mints
     two names and the order claim has something to order. -/
 private def cseDup2 : Expression.Expr :=
-  .app () (.app () (.op () ⟨"Int.Add", ()⟩ (some intBinOpTy)) (intLit 7)) (intLit 8)
+  .app genLoc (.app genLoc (.op genLoc ⟨"Int.Add", ()⟩ (some intBinOpTy)) (intLit 7)) (intLit 8)
 
 /-- A body with two distinct duplicated subexpressions, so CSE mints `$__cse.0`
     and `$__cse.1`. With one minted name the order claim is trivially true, so this
@@ -2049,16 +2081,12 @@ private def cseTwoExtractionsBody : List Statement :=
 #guard checkCseFreshDeclOrder (guardProg cseTwoExtractionsBody)
 #guard checkCseFreshNamesFresh (guardProg cseTwoExtractionsBody)
 
--- **A real collision.** On a body that already declares `$__cse.0`, the pass
--- declares it a second time: the output holds `var $__cse.0 : int := 3 + 4;`
--- immediately followed by the body's own `var $__cse.0 : int := 9;`. The two
--- references the pass inserted then resolve to the second declaration, which holds
--- `9` rather than the extracted `3 + 4`, so the rewrite changes the meaning of the
--- program. `Program.typeCheck` accepts the input and rejects the output, which is
--- the sharpest available statement of the defect.
-#guard !checkCseFreshNamesFresh (guardProg cseCollisionBody)
+-- **A name collision is avoided.** On a body that already declares `$__cse.0`, the
+-- pass skips that name and mints `$__cse.1`, so no name is declared twice and the
+-- output type-checks.
+#guard checkCseFreshNamesFresh (guardProg cseCollisionBody)
 #guard progTypeChecks (guardProg cseCollisionBody)
-#guard !checkCseOutputTypechecks (guardProg cseCollisionBody)
+#guard checkCseOutputTypechecks (guardProg cseCollisionBody)
 
 /-- Two procedures, the second calling the first two times, with the callee
     holding a local variable. This is the shape the `ProcedureInlining` label
@@ -2075,8 +2103,8 @@ private def twoCallSitesProgram : Program :=
           [ Statement.init ⟨"v", ()⟩ (.forAll [] .int) (.det (intLit 1)) .empty,
             guardAssert "inner" ]) .empty,
         .proc (guardProc "Caller"
-          [ .cmd (.call "Callee" [] .empty),
-            .cmd (.call "Callee" [] .empty) ]) .empty ] }
+          [ .cmd (.call "Callee" (some []) [] .empty),
+            .cmd (.call "Callee" (some []) [] .empty) ]) .empty ] }
 
 /-- The same two call sites, but with a callee that declares no variable, so
     `var_map` is empty and only labels are renamed. -/
@@ -2084,8 +2112,8 @@ private def twoCallSitesNoVarProgram : Program :=
   { decls :=
       [ .proc (guardProc "Callee" [guardAssert "inner"]) .empty,
         .proc (guardProc "Caller"
-          [ .cmd (.call "Callee" [] .empty),
-            .cmd (.call "Callee" [] .empty) ]) .empty ] }
+          [ .cmd (.call "Callee" (some []) [] .empty),
+            .cmd (.call "Callee" (some []) [] .empty) ]) .empty ] }
 
 -- Both inputs have distinct labels, so the property's guard does not fire and each
 -- failure below is about the pass.
@@ -2115,7 +2143,9 @@ private def twoCallSitesNoVarProgram : Program :=
 
 /-- `x >= 0`, as an obligation on the caller of `Callee`. -/
 private def geZeroX : Expression.Expr :=
-  .app () (.app () (.op () ⟨"Int.Ge", ()⟩ none) (.fvar () ⟨"x", ()⟩ (some .int))) (intLit 0)
+  .app genLoc
+    (.app genLoc (.op genLoc ⟨"Int.Ge", ()⟩ none) (.fvar genLoc ⟨"x", ()⟩ (some .int)))
+    (intLit 0)
 
 /-- A caller that binds `y := arg` and calls `Callee(y)`. Shared by the two witnesses
     below, which differ only in the callee's body. -/
@@ -2125,7 +2155,8 @@ private def callerPassing (arg : Expression.Expr) : Decl :=
           spec := { preconditions := [], postconditions := [] }
           body := .structured
             [ Statement.init ⟨"y", ()⟩ (.forAll [] .int) (.det arg) .empty,
-              .cmd (.call "Callee" [.inArg (.fvar () ⟨"y", ()⟩ (some .int))] .empty) ]
+              .cmd (.call "Callee" (some []) [.inArg (.fvar genLoc ⟨"y", ()⟩ (some .int))] .empty) ]
+            false
         } .empty
 
 /-- **The minimal witness for the dropped-`requires` defect.** A callee with
@@ -2151,7 +2182,7 @@ private def preconditionEmptyBodyProgram : Program :=
                             lemmas := [] }
                 spec := { preconditions := [("pre", { expr := geZeroX })],
                           postconditions := [] }
-                body := .structured [] } .empty,
+                body := .structured [] false } .empty,
         callerPassing (intLit (-1)) ] }
 
 /-- The same, with a **non-empty** callee body. Kept alongside the minimal witness
@@ -2165,7 +2196,7 @@ private def preconditionCallProgram : Program :=
                             lemmas := [] }
                 spec := { preconditions := [("pre", { expr := geZeroX })],
                           postconditions := [] }
-                body := .structured [guardAssert "inner"] } .empty,
+                body := .structured [guardAssert "inner"] false } .empty,
         callerPassing (intLit (-1)) ] }
 
 /-- The minimal witness's callee, called with a value that **satisfies** the
@@ -2178,7 +2209,7 @@ private def preconditionSatisfiedProgram : Program :=
                             lemmas := [] }
                 spec := { preconditions := [("pre", { expr := geZeroX })],
                           postconditions := [] }
-                body := .structured [] } .empty,
+                body := .structured [] false } .empty,
         callerPassing (intLit 5) ] }
 
 -- **The pass drops the obligation of the precondition, on the smallest witness.** The input type
@@ -2223,16 +2254,16 @@ private def preconditionSatisfiedProgram : Program :=
       of the precondition only. After the pass, the list of the obligations is empty, so the one proof
       obligation of the program is gone, and not one of several.
     * Nothing in it is contrived. The generator drew a beta redex for the precondition, five parameters
-      of assorted types, two type parameters, and a procedure whose name is `$`. A reader can reply to a
-      witness that a person wrote that no real program has that shape. This witness is what the generator
-      gave. -/
+      of assorted types, three type parameters, and a procedure whose name is `$`. A reader can
+      reply to a witness that a person wrote that no real program has that shape. This witness is
+      what the generator gave. -/
 private def generatedRequiresWitness : Program :=
   let preExpr : Expression.Expr :=
-    .app ()
-      (.abs () "__q0" (some (.bitvec 64)) (.const () (.boolConst true)))
-      (.const () (.bitvecConst 64 5065526758814335903))
+    .app genLoc
+      (.abs genLoc "__q0" (some (.bitvec 64)) (.const genLoc (.boolConst true)))
+      (.const genLoc (.bitvecConst 64 5065526758814335903))
   { decls :=
-      [ .proc { header := { name := ⟨"Mj", ()⟩, typeArgs := ["P", "jvB"],
+      [ .proc { header := { name := ⟨"Mj", ()⟩, typeArgs := [],
                             inputs := [(⟨"xB", ()⟩, .string), (⟨"sRw", ()⟩, .real),
                                        (⟨"w", ()⟩, .real)],
                             outputs := [(⟨"xB", ()⟩, .string), (⟨"sRw", ()⟩, .real),
@@ -2241,7 +2272,7 @@ private def generatedRequiresWitness : Program :=
                             lemmas := [] }
                 spec := { preconditions := [("y_", { expr := preExpr })],
                           postconditions := [] }
-                body := .structured [] } .empty,
+                body := .structured [] false } .empty,
         .proc { header := { name := ⟨"HcX", ()⟩, typeArgs := ["E", "n", "$"],
                             inputs := [(⟨"o", ()⟩, .tcons "Sequence" [.real]),
                                        (⟨"p", ()⟩, .regex), (⟨"DN", ()⟩, .bool)],
@@ -2255,9 +2286,10 @@ private def generatedRequiresWitness : Program :=
                     Statement.init ⟨"w", ()⟩ (.forAll [] .real) .nondet .empty,
                     Statement.init ⟨"xxxxxx", ()⟩ (.forAll [] .int) .nondet .empty,
                     Statement.init ⟨"xxxxxxx", ()⟩ (.forAll [] .real) .nondet .empty,
-                    .cmd (.call "Mj"
+                    .cmd (.call "Mj" (some [])
                       [ .inoutArg ⟨"xB", ()⟩, .inoutArg ⟨"sRw", ()⟩, .inoutArg ⟨"w", ()⟩,
                         .outArg ⟨"xxxxxx", ()⟩, .outArg ⟨"xxxxxxx", ()⟩ ] .empty) ]
+                    false
               } .empty ] }
 
 -- The generated witness typechecks and the pass fires on it.
@@ -2308,7 +2340,7 @@ private def generatedRequiresWitness : Program :=
 /-- `old T`, the pre-state value of an inout parameter `T`. Inside a procedure body
     this is a free variable whose name is literally `"old T"`, which the checker
     admits because the enclosing procedure declares `T` as an inout parameter. -/
-private def oldT : Expression.Expr := .fvar () ⟨"old T", ()⟩ (some .bool)
+private def oldT : Expression.Expr := .fvar genLoc ⟨"old T", ()⟩ (some .bool)
 
 /-- A callee with one inout parameter `T` whose body asserts `old T`, called once
     by a caller that declares `T`, so inlining must rename both `T` and `old T`. -/
@@ -2318,13 +2350,14 @@ private def oldExprProgram : Program :=
                             inputs := [(⟨"T", ()⟩, .bool)],
                             outputs := [(⟨"T", ()⟩, .bool)], lemmas := [] }
                 spec := { preconditions := [], postconditions := [] }
-                body := .structured [Statement.assert "inner" oldT .empty] } .empty,
+                body := .structured [Statement.assert "inner" oldT .empty] false } .empty,
         .proc { header := { name := ⟨"Caller", ()⟩, typeArgs := [], inputs := [],
                             outputs := [], lemmas := [] }
                 spec := { preconditions := [], postconditions := [] }
                 body := .structured
                   [ Statement.init ⟨"T", ()⟩ (.forAll [] .bool) (.det trueLit) .empty,
-                    .cmd (.call "Callee" [.inoutArg ⟨"T", ()⟩] .empty) ] } .empty ] }
+                    .cmd (.call "Callee" (some []) [.inoutArg ⟨"T", ()⟩] .empty) ]
+                    false } .empty ] }
 
 -- Inlining binds `old T` to a fresh `$__inline1$old_T`, so input and output both typecheck.
 #guard progTypeChecks oldExprProgram
@@ -2336,12 +2369,12 @@ private def oldExprProgram : Program :=
 private def inlinableProgram : Program :=
   let f : Function :=
     { name := ⟨"guardF", ()⟩, typeArgs := [], inputs := [(⟨"x", ()⟩, .int)],
-      output := .int, body := some (.fvar () ⟨"x", ()⟩ (some .int)) }
+      output := .int, body := some (.fvar genLoc ⟨"x", ()⟩ (some .int)) }
   { decls :=
       [ .func f .empty,
         .proc (guardProc "P"
           [ Statement.init ⟨"y", ()⟩ (.forAll [] .int)
-              (.det (.app () (.op () ⟨"guardF", ()⟩
+              (.det (.app genLoc (.op genLoc ⟨"guardF", ()⟩
                 (some (.tcons "arrow" [.int, .int]))) (intLit 7))) .empty ]) .empty ] }
 
 -- The factory seeded from the program does hold the body, so the pass really
@@ -2362,17 +2395,17 @@ private def inlinableProgram : Program :=
 private def nestedInlinableProgram : Program :=
   let inner : Function :=
     { name := ⟨"guardInner", ()⟩, typeArgs := [], inputs := [(⟨"x", ()⟩, .int)],
-      output := .int, body := some (.fvar () ⟨"x", ()⟩ (some .int)) }
+      output := .int, body := some (.fvar genLoc ⟨"x", ()⟩ (some .int)) }
   let outer : Function :=
     { name := ⟨"guardOuter", ()⟩, typeArgs := [], inputs := [(⟨"y", ()⟩, .int)],
       output := .int,
-      body := some (.app () (.op () ⟨"guardInner", ()⟩
-        (some (.tcons "arrow" [.int, .int]))) (.fvar () ⟨"y", ()⟩ (some .int))) }
+      body := some (.app genLoc (.op genLoc ⟨"guardInner", ()⟩
+        (some (.tcons "arrow" [.int, .int]))) (.fvar genLoc ⟨"y", ()⟩ (some .int))) }
   { decls :=
       [ .func inner .empty, .func outer .empty,
         .proc (guardProc "P"
           [ Statement.init ⟨"z", ()⟩ (.forAll [] .int)
-              (.det (.app () (.op () ⟨"guardOuter", ()⟩
+              (.det (.app genLoc (.op genLoc ⟨"guardOuter", ()⟩
                 (some (.tcons "arrow" [.int, .int]))) (intLit 7))) .empty ]) .empty ] }
 
 -- The chain really inlines through both levels: the fully inlined result is the
@@ -2425,32 +2458,53 @@ private def nestedInlinableProgram : Program :=
 private def nullaryFuncProgram (body : Expression.Expr) : Program :=
   { decls :=
       [ .func { name := ⟨"NF", ()⟩, typeArgs := [], inputs := [], output := .bool,
-                body := some (.const () (.boolConst false)) } .empty,
+                body := some (.const genLoc (.boolConst false)) } .empty,
         .proc (guardProc "P" [Statement.assert "a" body .empty]) .empty ] }
 
 /-- The call `NF`, at `bool`. -/
-private def nfCall : Expression.Expr := .op () ⟨"NF", ()⟩ (some .bool)
+private def nfCall : Expression.Expr := .op genLoc ⟨"NF", ()⟩ (some .bool)
 
 -- **The binder boundary, pinned in both directions.** Outside a binder the evaluator
 -- and the transform agree, so the property is a live claim there.
 #guard !exprHasBinder nfCall
 #guard checkInlineEvalAgreement (nullaryFuncProgram nfCall)
 #guard checkInlineEvalAgreement
-  (nullaryFuncProgram (.ite () nfCall trueLit (.const () (.boolConst false))))
+  (nullaryFuncProgram (.ite genLoc nfCall trueLit (.const genLoc (.boolConst false))))
 
 -- Under a binder they legitimately diverge: `eval` substitutes and stops
 -- (`LExprEval.lean`) while `inlineFuncDefs` recurses, so `fun q => NF` evaluates
 -- to itself on the left and to `fun q => false` on the right. `exprHasBinder`
 -- excludes such an expression, and the property therefore holds on such a program. This guard records
 -- that the exclusion does real work.
-#guard exprHasBinder (.abs () "q" (some .bool) nfCall)
-#guard checkInlineEvalAgreement (nullaryFuncProgram (.abs () "q" (some .bool) nfCall))
-#guard (let p := nullaryFuncProgram (.abs () "q" (some .bool) nfCall)
-        let e : Expression.Expr := .abs () "q" (some .bool) nfCall
+#guard exprHasBinder (.abs genLoc "q" (some .bool) nfCall)
+#guard checkInlineEvalAgreement (nullaryFuncProgram (.abs genLoc "q" (some .bool) nfCall))
+#guard (let p := nullaryFuncProgram (.abs genLoc "q" (some .bool) nfCall)
+        let e : Expression.Expr := .abs genLoc "q" (some .bool) nfCall
         let out := Strata.inlineFuncDefs (programFactory p) (e := e)
         -- Without the exclusion this pair would be reported as a disagreement.
         decide (out = e) == false &&
           decide (evalOver (inlineEvalFactory p) e = evalOver (inlineEvalFactory p) out) == false)
+
+/-- A program whose function `s` unfolds to a body holding a binder, while the bare call `s`
+    holds none. `g` is `1`, and `s` is `fun q : int => g`. -/
+private def binderInBodyProgram : Program :=
+  { decls :=
+      [ .func { name := ⟨"g", ()⟩, typeArgs := [], inputs := [], output := .int,
+                body := some (intLit 1) } .empty,
+        .func { name := ⟨"s", ()⟩, typeArgs := [], inputs := [],
+                output := .tcons "arrow" [.int, .int],
+                body := some (.abs genLoc "q" (some .int)
+                  (.op genLoc ⟨"g", ()⟩ (some .int))) } .empty ] }
+
+-- The binder is only in the body that the call `s` unfolds to. Inlining gives `fun q => 1`, and
+-- evaluation of `s` gives `fun q => g`, because the evaluator stops at the binder. The exclusion
+-- therefore looks at the inlined output too.
+#guard (programExprs binderInBodyProgram).any fun e =>
+  let out := Strata.inlineFuncDefs (programFactory binderInBodyProgram) (e := e)
+  !exprHasBinder e && exprHasBinder out &&
+    decide (evalOver (inlineEvalFactory binderInBodyProgram) e =
+      evalOver (inlineEvalFactory binderInBodyProgram) out) == false
+#guard checkInlineEvalAgreement binderInBodyProgram
 
 -- ── The measure that `DetToKleene` drops ──────────────────────────────────
 
@@ -2475,6 +2529,10 @@ private def twoInvariantLoop : Statement :=
 #guard checkLoopVcAssertCount (guardProg [twoInvariantLoop])
 #guard checkLoopBareAfterPass (guardProg [twoInvariantLoop])
 #guard checkLoopVcIdempotent (guardProg [twoInvariantLoop])
+-- The phase rejects its own output: the prefix `$__insertLoopInvAssume_` is reserved for its
+-- markers.
+#guard ((runPhase loopInvPhase (guardProg [twoInvariantLoop])).bind
+  fun (_, out) => runPhase loopInvPhase out).isNone
 #guard checkLoopVcStatFaithful (guardProg [twoInvariantLoop])
 #guard checkLoopVcSurvivesElim (guardProg [twoInvariantLoop])
 #guard checkLoopElimStatFaithful (guardProg [twoInvariantLoop])
@@ -2495,12 +2553,12 @@ private def twoInvariantLoop : Statement :=
 private def axiomRelevanceProgram : Program :=
   let f : Function :=
     { name := ⟨"relF", ()⟩, typeArgs := [], inputs := [(⟨"x", ()⟩, .int)],
-      output := .int, body := some (.fvar () ⟨"x", ()⟩ (some .int)) }
+      output := .int, body := some (.fvar genLoc ⟨"x", ()⟩ (some .int)) }
   { decls :=
       [ .func f .empty,
         -- Mentions `relF`, so it is relevant to the seed set `["relF"]`.
         .ax { name := "relevantAx",
-              e := .eq () (.app () (.op () ⟨"relF", ()⟩
+              e := .eq genLoc (.app genLoc (.op genLoc ⟨"relF", ()⟩
                 (some (.tcons "arrow" [.int, .int]))) (intLit 1)) (intLit 1) } .empty,
         -- Mentions no declared function, so it is irrelevant.
         .ax { name := "irrelevantAx", e := trueLit } .empty ] }
@@ -2665,8 +2723,8 @@ private def ensuresFalseProg (ss : List Statement) : Program :=
       { header := { name := ⟨"P", ()⟩, typeArgs := [], inputs := [],
                     outputs := [(⟨"r", ()⟩, .int)], lemmas := [] }
         spec := { preconditions := [],
-                  postconditions := [("post", { expr := .const () (.boolConst false) })] }
-        body := .structured ss } .empty] }
+                  postconditions := [("post", { expr := .const genLoc (.boolConst false) })] }
+        body := .structured ss false } .empty] }
 
 /-- An empty nondeterministic `if *`, which contributes nothing but the name. -/
 private def emptyNdIte : Statement := .ite .nondet [] [] .empty

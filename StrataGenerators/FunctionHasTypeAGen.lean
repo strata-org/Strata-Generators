@@ -3,7 +3,7 @@ import StrataGenerators.HasTypeAGen.AnnotFacts
 import StrataGenerators.FunctionHasTypeAGen.Core
 import StrataGenerators.FunctionHasTypeAGen.Dedup
 import StrataGenerators.FunctionHasTypeAGen.IdentName
-import Strata.Languages.Core.FunctionTypeSpec
+import Strata.Languages.Core.Typing.Spec.FunctionTypeSpec
 import Strata.Util.ListMapProps
 
 open Lambda LExpr RandomChoice Core Imperative TypeSpec ArbString
@@ -254,7 +254,7 @@ theorem genPreconditions_sound {C : LContext CoreLParams} {ts : TypeScopes} {oct
     {pctx : PolyOpCtx} {ambient : FVarCtx}
     (hctx : ExprCtxOk C ts (inputsAsFVarCtx inputs ++ ambient) octx pctx)
     (hsc : ExprScopedCtx tvars (inputsAsFVarCtx inputs ++ ambient) octx pctx)
-    {ps : List (Strata.DL.Util.FuncPrecondition LExpr' Unit)}
+    {ps : List (Strata.DL.Util.FuncPrecondition LExpr' ExprSourceLoc)}
     (hps : ps ∈ SPMF.support
       (genPreconditions (G := SPMF) octx inputs tvars depth pctx ambient)) :
     ∀ p ∈ ps, ExprWellTyped C ts p.expr .bool ∧ ∀ v ∈ annotTyVars p.expr, v ∈ tvars := by
@@ -375,7 +375,7 @@ theorem genMeasure_mem {dts : List (String × Nat)} {fctx : FVarCtx} {octx : OpC
       (genMeasure (G := SPMF) dts fctx octx tvars depth pctx inputs)) :
     (measureOnFormal inputs m = true ∧
       m ∈ SPMF.support (genLExpr (G := SPMF) fctx octx pctx tvars [] depth .int)) ∨
-      ∃ p ∈ datatypeFormals dts inputs, m = .fvar () p.1 (some p.2) := by
+      ∃ p ∈ datatypeFormals dts inputs, m = .fvar genLoc p.1 (some p.2) := by
   unfold genMeasure at h
   split at h
   · rw [mem_support_frequency_iff] at h
@@ -443,7 +443,7 @@ theorem genFuncParts_shape {genRecursive : SPMF Bool} {fctx : FVarCtx} {octx : O
     func.name = sig.name ∧ func.typeArgs = sig.typeArgs ∧ func.inputs = sig.inputs ∧
       func.output = sig.output ∧ func.isRecursive ∈ SPMF.support genRecursive := by
   simp only [genFuncParts, mem_support_bind_iff, mem_support_pure_iff] at hfunc
-  obtain ⟨_, _, _, _, _, _, _, _, isRecursive, hrec, _, _, _, _, _, _, rfl⟩ := hfunc
+  obtain ⟨_, _, _, _, _, _, isRecursive, hrec, _, _, _, _, _, _, rfl⟩ := hfunc
   exact ⟨rfl, rfl, rfl, rfl, hrec⟩
 
 /-- Every type `genInputTy` draws mentions only type variables of `tvars`, and it is well kinded in
@@ -541,7 +541,7 @@ theorem genFuncParts_sound (genRecursive : SPMF Bool) (fctx : FVarCtx) (octx : O
       (genFuncParts (G := SPMF) genRecursive fctx octx depth pctx dts sig)) :
     FuncWellTyped C ts func := by
   simp only [genFuncParts, mem_support_bind_iff, mem_support_pure_iff] at hfunc
-  obtain ⟨isConstr, _, body, hbody, preconditions, hpre, axioms, haxioms, isRecursive, _,
+  obtain ⟨body, hbody, preconditions, hpre, axioms, haxioms, isRecursive, _,
           measure, hmeasure, attr, _, lemmas, _, hfeq⟩ := hfunc
   have hIn : func.inputs = sig.inputs := by rw [hfeq]
   have hOut : func.output = sig.output := by rw [hfeq]
@@ -551,7 +551,6 @@ theorem genFuncParts_sound (genRecursive : SPMF Bool) (fctx : FVarCtx) (octx : O
   have hAx : func.axioms = axioms := by rw [hfeq]
   have hRec : func.isRecursive = isRecursive := by rw [hfeq]
   have hMeas : func.measure = measure := by rw [hfeq]
-  have hConstr : func.isConstr = isConstr := by rw [hfeq]
   have hsigF : FuncSigOk C func := by
     rw [hfeq]
     exact ⟨hsig.1, hsig.2, hsig.3, hsig.4, hsig.5⟩
@@ -620,10 +619,7 @@ theorem genFuncParts_sound (genRecursive : SPMF Bool) (fctx : FVarCtx) (octx : O
     intro b hb
     rw [hBody] at hb
     rw [hb] at hbody
-    split at hbody
-    · rw [mem_support_pure_iff] at hbody
-      exact absurd hbody (by simp)
-    · exact genOptExpr_mem hbody
+    exact genOptExpr_mem hbody
   have haxMem : ∀ ax ∈ func.axioms, ax ∈ SPMF.support (genLExpr (G := SPMF)
       (funcFctx fctx func.inputs func.typeArgs) (opsOver func.typeArgs octx) pctx func.typeArgs []
       depth .bool) := by
@@ -633,7 +629,7 @@ theorem genFuncParts_sound (genRecursive : SPMF Bool) (fctx : FVarCtx) (octx : O
   have hmeasMem : ∀ m, func.measure = some m →
       (measureOnFormal func.inputs m = true ∧ m ∈ SPMF.support (genLExpr (G := SPMF)
         (funcFctx fctx func.inputs func.typeArgs) (opsOver func.typeArgs octx) pctx func.typeArgs []
-        depth .int)) ∨ ∃ p ∈ datatypeFormals dts func.inputs, m = .fvar () p.1 (some p.2) := by
+        depth .int)) ∨ ∃ p ∈ datatypeFormals dts func.inputs, m = .fvar genLoc p.1 (some p.2) := by
     intro m hm
     rw [hMeas] at hm
     rw [hm] at hmeasure
@@ -643,7 +639,7 @@ theorem genFuncParts_sound (genRecursive : SPMF Bool) (fctx : FVarCtx) (octx : O
       exact absurd hmeasure (by simp)
   refine ⟨?inputsNodup, ?typeArgsNodup, ?noUndeclaredVars, ?typeArgsInSignature,
     ?signatureWellKinded, ?bodyTyped, ?measureOnlyRecursive, ?measureTyped, ?preconditionsTyped,
-    ?axiomsTyped, ?annotsScoped, ?constrNoBody⟩
+    ?axiomsTyped, ?annotsScoped, ?notConstr⟩
   case inputsNodup => exact hkeysNodup
   case typeArgsNodup => exact hsigF.typeArgsNodup
   case noUndeclaredVars =>
@@ -675,7 +671,7 @@ theorem genFuncParts_sound (genRecursive : SPMF Bool) (fctx : FVarCtx) (octx : O
     · obtain ⟨hpIn, n, args, hty, kc, hkc, hkcn⟩ := mem_datatypeFormals hp
       have hget : (C.datatypes.getType n).isSome := hkcn ▸ hdts kc hkc
       have htyped :
-          ExprWellTyped C (funcScopes ts func) (.fvar () p.1 (some p.2)) (.tcons n args) := by
+          ExprWellTyped C (funcScopes ts func) (.fvar genLoc p.1 (some p.2)) (.tcons n args) := by
         rw [← hty]
         exact ⟨LExpr.HasTypeA.fvar, (closureHyps_annotsOk func.typeArgs hctxE).fvar _ (hfx p hpIn)⟩
       dsimp only
@@ -699,12 +695,7 @@ theorem genFuncParts_sound (genRecursive : SPMF Bool) (fctx : FVarCtx) (octx : O
     · rcases hmeasMem e hm with ⟨_, hmem⟩ | ⟨p, hp, rfl⟩
       · exact (hdraw .int e (knownInstance_int hctx.arities) hintVars hmem).2 v hv
       · exact (closureHyps_annotTyVars hscE).fvar _ (hfx p (mem_datatypeFormals hp).1) v hv
-  case constrNoBody =>
-    intro hc
-    rw [hConstr] at hc
-    rw [hBody]
-    rw [ite_eq_left hc, mem_support_pure_iff] at hbody
-    exact hbody
+  case notConstr => rw [hfeq]
 
 /-- **Soundness of `genFunction`.** Every function the generator makes is well-typed in
     context `C` and variable scopes `ts`, when its contexts agree with them: the ambient variables,
@@ -828,27 +819,35 @@ theorem genOptExpr_complete (fctx : FVarCtx) (octx : OpCtx) (tvars : List TyIden
 
 /-- Completeness of `genPreconditions`: the generator reaches every list of at most
     `maxFuncClauses` clauses whose expressions `genLExpr` reaches at `.bool` over the formals and
-    `ambient`. -/
+    `ambient`, and whose metadata is the location `genLoc` of generated nodes. -/
 theorem genPreconditions_complete (octx : OpCtx)
     (inputs : ListMap (Identifier Unit) LMonoTy) (tvars : List TyIdentifier)
-    (depth : Nat) (ambient : FVarCtx) (ps : List (Strata.DL.Util.FuncPrecondition LExpr' Unit))
+    (depth : Nat) (ambient : FVarCtx)
+    (ps : List (Strata.DL.Util.FuncPrecondition LExpr' ExprSourceLoc))
     {pctx : PolyOpCtx} (hlen : ps.length ≤ maxFuncClauses)
     (hreach : ∀ p ∈ ps, p.expr ∈ SPMF.support (genLExpr (G := SPMF)
-      (inputsAsFVarCtx inputs ++ ambient) octx pctx tvars [] depth .bool)) :
+      (inputsAsFVarCtx inputs ++ ambient) octx pctx tvars [] depth .bool))
+    (hmd : ∀ p ∈ ps, p.md = genLoc) :
     ps ∈ SPMF.support
       (genPreconditions (G := SPMF) octx inputs tvars depth pctx ambient) := by
   rw [genPreconditions, mem_support_listOfMaxLength_iff]
   refine ⟨hlen, fun p hp => ?_⟩
+  have hpeq : ({ expr := p.expr, md := genLoc } :
+      Strata.DL.Util.FuncPrecondition LExpr' ExprSourceLoc) = p := by
+    have hmdp := hmd p hp
+    cases p
+    simp only at hmdp ⊢
+    rw [hmdp]
   rw [SPMF.mem_support_iff_may, genPrecondition]; walk
   split
-  · exact .inr ⟨_, hreach p hp, rfl⟩
-  · exact ⟨_, hreach p hp, rfl⟩
+  · exact .inr ⟨_, hreach p hp, hpeq⟩
+  · exact ⟨_, hreach p hp, hpeq⟩
 
 /-- The **exact** support of `genPrecondition`: a clause whose expression is a plain `.bool` draw
     over the formals and `ambient`, or `x == e'` for a formal `x : τ` and a draw `e'` at `τ`. -/
 theorem mem_support_genPrecondition_iff (octx : OpCtx)
     (inputs : ListMap (Identifier Unit) LMonoTy) (tvars : List TyIdentifier)
-    (depth : Nat) (ambient : FVarCtx) (p : Strata.DL.Util.FuncPrecondition LExpr' Unit) :
+    (depth : Nat) (ambient : FVarCtx) (p : Strata.DL.Util.FuncPrecondition LExpr' ExprSourceLoc) :
     p ∈ SPMF.support (genPrecondition (G := SPMF) octx inputs tvars depth [] ambient)
       ↔ ∃ e,
           (e ∈ SPMF.support (genLExpr (G := SPMF)
@@ -857,8 +856,8 @@ theorem mem_support_genPrecondition_iff (octx : OpCtx)
              (x, τ) ∈ inputs.toList ∧
              e' ∈ SPMF.support (genLExpr (G := SPMF)
                (inputsAsFVarCtx inputs ++ ambient) octx [] tvars [] depth τ) ∧
-             e = .eq () (.fvar () x (some τ)) e'))
-          ∧ p = { expr := e, md := () } := by
+             e = .eq genLoc (.fvar genLoc x (some τ)) e'))
+          ∧ p = { expr := e, md := genLoc } := by
   constructor
   · revert p; show IsSoundFor _ _
     rw [IsSoundFor.iff_obs, genPrecondition]; unfold genInputMentioningPrecond
@@ -919,7 +918,7 @@ theorem genFunction_names_not_keyword (fctx : FVarCtx) (octx : OpCtx) (depth : N
   simp only [genFunction, genFuncSig, genFuncParts, mem_support_bind_iff,
     mem_support_pure_iff] at hfunc
   obtain ⟨name, hname, _, ⟨typeArgs, htypeArgs, inputs, hinputs, output, _, rfl⟩, _, _, _, _, _,
-          _, _, _, _, _, _, _, _, _, _, _, rfl⟩ := hfunc
+          _, _, _, _, _, _, _, _, _, rfl⟩ := hfunc
   refine ⟨genIdentName_not_keyword name hname, ?_, ?_⟩
   · -- The type arguments are a filter of the drawn names.
     intro s hs
