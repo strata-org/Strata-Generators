@@ -29,8 +29,7 @@ The generator meets the obligations of `ProcHasType'` as follows:
   each input type and each output type over those type arguments, so the field about an undeclared variable
   holds.
 - Three signature blocks whose keys are disjoint in pairs. `genInputs` gives each of them with
-  distinct keys, `avoidFunctionNames` drops each parameter named after a function of `C`
-  (`formalsNotFunctions`), and the filter `disjointInputs` makes them disjoint:
+  distinct keys, and the filter `disjointInputs` makes them disjoint:
   * The in-out block holds each parameter that has *both* roles.
   * The input-only block holds each parameter with the input role only, and the filter makes its keys disjoint
     from the keys of the in-out block.
@@ -94,12 +93,6 @@ def disjointInputs (inputs : ListMap (Identifier Unit) LMonoTy)
 def oldVars (M : ListMap (Identifier Unit) LMonoTy) : ListMap (Identifier Unit) LMonoTy :=
   M.map (fun (id, ty) => (CoreIdent.mkOld id.name, ty))
 
-/-- The signature `sig` without the parameters named after a function of `C`. The procedure rule
-    bans a formal parameter with the name of a function in scope. -/
-def avoidFunctionNames (C : LContext CoreLParams) (sig : ListMap (Identifier Unit) LMonoTy) :
-    ListMap (Identifier Unit) LMonoTy :=
-  sig.filter (fun p => !(functionNames C).contains p.1.name)
-
 /-- Project a parameter signature to the expression-layer `FVarCtx` a contract
     clause reads its free variables from. Each entry of the signature becomes an entry of that context.
 
@@ -134,12 +127,11 @@ def genProcedureWith [Gen G]
   -- Three mutually-disjoint signature blocks. `M` is the in-out block (parameters
   -- that appear in *both* `inputs` and `outputs`); `I` is input-only; `O` is
   -- output-only. Disjointness is forced by filtering each later block by the
-  -- keys already committed (`disjointInputs`), so all three share no key. No formal parameter
-  -- is named after a function of `C` (`avoidFunctionNames`).
-  let inout := avoidFunctionNames C (← genInputs (genLMonoTy typeArgs size) size)
-  let rawInputOnly := avoidFunctionNames C (← genInputs (genLMonoTy typeArgs size) size)
+  -- keys already committed (`disjointInputs`), so all three share no key.
+  let inout ← genInputs (genLMonoTy typeArgs size) size
+  let rawInputOnly ← genInputs (genLMonoTy typeArgs size) size
   let inputOnly := disjointInputs rawInputOnly inout
-  let rawOutputOnly := avoidFunctionNames C (← genInputs (genLMonoTy typeArgs size) size)
+  let rawOutputOnly ← genInputs (genLMonoTy typeArgs size) size
   let outputOnly := disjointInputs rawOutputOnly (inout ++ inputOnly)
   -- The shared in-out block `M` leads both signatures (`inputs = M ++ I`,
   -- `outputs = M ++ O`), so the shared parameters occupy the same leading
@@ -150,9 +142,10 @@ def genProcedureWith [Gen G]
   -- free-variable context the declarative spec types it in (`ProcedureTypeSpec`):
   --   * preconditions see the **inputs** only (`procInputContext`);
   --   * postconditions see **inputs ++ outputs ++ old(inout)** (`procBodyScopes`).
-  let preconditions ← genChecks (sigFctx inputs) octx typeArgs size pctx
+  let preconditions ← genChecks (sigFctx inputs) (opsOver typeArgs octx) typeArgs size pctx
   let postconditions ←
-    genChecks (sigFctx (inputs ++ outputs ++ oldVars inout)) octx typeArgs size pctx
+    genChecks (sigFctx (inputs ++ outputs ++ oldVars inout)) (opsOver typeArgs octx) typeArgs size
+      pctx
   -- The scope of the body starts with the inputs, the outputs, and the old binding of each entry
   -- of the in-out block. That scope follows the declarative `procBodyScopes`. The inputs *and*
   -- each old binding are immutable, so the writable keys are the output-only names, which are
@@ -191,7 +184,9 @@ def genProcedureWith [Gen G]
     - The inputs are a signature with distinct keys, whose types are over the type arguments, from
       `genInputs (genLMonoTy typeArgs size) size`. The filter `disjointInputs` makes its keys
       disjoint from the keys of the outputs, so this call gives no in-out parameter.
-    - No parameter is named after a function of `C`; `avoidFunctionNames` drops those.
+    - The expressions of the contract and of the body draw only operators of `octx` whose types
+      mention type variables of the type arguments (`opsOver`), so that each annotation type
+      variable is a type parameter.
     - The preconditions and the postconditions are labeled expressions of the type `bool` over
       the type arguments, from `genChecks`.
     - The body is a `structured` list of statements with an opacity flag drawn from `false` and
@@ -227,7 +222,8 @@ def genProcedure [Gen G] (octx : OpCtx) (procs : ProcSigCtx)
       -- The body length is uniform on `[0, len]`, so that one bound covers bodies of every length
       -- up to it (all procedures of a program share `len`).
       let ⟨⟨l, _⟩⟩ ← RandomChoice.choose 0 len (Nat.zero_le _)
-      genStmtChain octx tvars immutableVars procs [] C' ctx pctx size l maxStmtSeqLen)
+      genStmtChain (opsOver tvars octx) tvars immutableVars procs [] C' ctx pctx size l
+        maxStmtSeqLen)
     octx C size pctx
 
 /-- Read the `ProcSig` of a procedure header off its signature, under a

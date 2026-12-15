@@ -532,12 +532,15 @@ def refersToPolyFunc (p : Program) (F : Lambda.Factory CoreLParams := Core.Facto
 /-- **The pass gives a program with no polymorphic function back unchanged**, and it reports that program as
     unchanged.
 
-    This property is the guard against a rewrite that the pass should not make: whatever else the pass does,
-    it must change no program that has nothing to specialize. Read what the `changed` flag comes from: a
-    comparison of the two lists of the declarations, which reads no factory. Therefore this property says
-    nothing about a draw whose polymorphic functions are entries of the factory only. -/
+    This property is the guard against a rewrite that the pass should not make: whatever else the
+    pass does, it must change no program that has nothing to specialize. Read what the `changed`
+    flag comes from: a comparison of the two lists of the declarations, which reads no factory.
+    Therefore this property says nothing about a draw whose polymorphic functions are entries of
+    the factory only. The comparison reads the declarations, because a pass may extend the recorded
+    identifier prefixes of a program without changing it. -/
 abbrev checkMonoNoPolyProgramUnchanged (p : Program) : Prop :=
-  refersToPolyFunc p = false → monoChangedOut p = (false, p)
+  refersToPolyFunc p = false →
+    (monoChangedOut p).1 = false ∧ (monoChangedOut p).2.decls = p.decls
 
 /-- The names of the declarations the pass neither adds nor drops, in order. -/
 def nonFuncDeclNames (p : Program) : List String :=

@@ -176,7 +176,7 @@ theorem genDeclAxiom_complete {s : GenState} {b : Bounds} {nm : String} {e : PEx
 theorem genDeclFunction_complete {s : GenState} {b : Bounds} {nm : String} {func : Function}
     {s' : GenState}
     (hfunc : func ∈ SPMF.support (genFunction (G := SPMF) [] s.octx b.funcDepth s.derivedPctx
-      (fun x => (StrataGenerators.Stmt.functionNames s.C).contains x) s.dtCons))
+      (fun _ => false) s.dtCons))
     (hname : func.name = ⟨nm, ()⟩) (hnonrec : func.isRecursive = false)
     (hmeasure : func.measure = none)
     (hnm : nm ∈ SPMF.support (DatatypeGen.genFreshName (G := SPMF) s.reserved))
@@ -243,7 +243,7 @@ theorem genDeclRecFuncBlock_complete {s : GenState} {b : Bounds} {names : List S
     (hfnames : funcs.map (fun f => f.name.name) = names)
     (hsigs : ∀ f ∈ funcs, funcStub f ∈ SPMF.support (genFuncSig (G := SPMF)
       f.name.name b.funcDepth
-      (fun x => (StrataGenerators.Stmt.functionNames s.C).contains x || names.contains x)
+      (fun _ => false)
       s.dtCons))
     (hstub : s.registerFuncs (funcs.map funcStub) = some sStub)
     (hparts : ∀ f ∈ funcs, f ∈ SPMF.support (genFuncParts (G := SPMF) (pure true) []
@@ -257,7 +257,7 @@ theorem genDeclRecFuncBlock_complete {s : GenState} {b : Bounds} {names : List S
     rw [List.map_congr_left (fun f hf => dropInline_of_noInline (hnoInline f hf)), List.map_id']
   have hsigs₂ : List.Forall₂ (fun st nm => st ∈ SPMF.support
       (genFuncSig (G := SPMF) nm b.funcDepth
-        (fun x => (StrataGenerators.Stmt.functionNames s.C).contains x || names.contains x)
+        (fun _ => false)
         s.dtCons)) (funcs.map funcStub) names := by
     subst hfnames
     exact List.forall₂_map_left_iff.mpr
@@ -562,7 +562,7 @@ names do not clash, so this is no true restriction. -/
 
 /-- **Reachability of the `distinct` step, on the branch that emits.** The caller
     supplies a fresh name, a reachable monotype `τ` whose constructor names use no reserved
-    prefix, a reachable list of at least two constant names whose length is not more than
+    prefix, a reachable list of constant names whose length is not more than
     `max 2 b.maxDistinctVars`, none of which uses a reserved prefix, and the `some` result
     of `registerFuncs` over the constants. Then the step emits the constant declarations followed
     by the `distinct` declaration over those names, each element annotated at `τ`.
@@ -577,7 +577,6 @@ theorem genDeclDistinct_complete {s : GenState} {b : Bounds} {nm : String}
     (hτ : τ ∈ SPMF.support
       (genNonRecursiveArgTy (G := SPMF) s.baseTypes s.tyCons [] b.tySize))
     (hτAllowed : mtyAllTyConsNames isAllowedName τ = true)
-    (hlen2 : 2 ≤ constNames.length)
     (hlen : constNames.length ≤ max 2 b.maxDistinctVars)
     (hconsts : constNames ∈ SPMF.support
       (DatatypeGen.genFreshNames (G := SPMF) (nm :: s.reserved) constNames.length))
@@ -588,11 +587,8 @@ theorem genDeclDistinct_complete {s : GenState} {b : Bounds} {nm : String}
       SPMF.support (genDeclDistinct (G := SPMF) s b) := by
   rw [SPMF.mem_support_iff_may]; unfold genDeclDistinct genDistinctAssertion
   walk [(mem_law (genDeclName_complete hnm hnmAllowed)).obs, (mem_law hτ).obs]
-  have hgate : (decide (2 ≤ (constNames.filter isAllowedName).length) &&
-      mtyAllTyConsNames isAllowedName τ) = true := by
-    simp [List.filter_eq_self.mpr hconstsAllowed, hlen2, hτAllowed]
-  exact ⟨_, rfl, _, rfl, _, ⟨hlen2, hlen⟩, _, hconsts, by
-    rw [ite_eq_left hgate, List.filter_eq_self.mpr hconstsAllowed, hreg]⟩
+  exact ⟨_, rfl, _, rfl, _, ⟨Nat.zero_le _, hlen⟩, _, hconsts, by
+    rw [ite_eq_left hτAllowed, List.filter_eq_self.mpr hconstsAllowed, hreg]⟩
 
 /-! ## Extending the state with a datatype block
 

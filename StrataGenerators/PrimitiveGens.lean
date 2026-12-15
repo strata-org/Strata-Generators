@@ -1,6 +1,7 @@
 import Basalt.Gen
 import Basalt.IO
 import Basalt.Combinators
+import Strata.DL.Util.SmtStr
 
 open RandomChoice
 
@@ -94,10 +95,9 @@ partial_fixpoint
        codepoints, is not equal to `utf8ByteSize`. This is the case that
        discriminates for each `Str.*` property about length or index.
     6. **Astral plane, 4 UTF-8 bytes**: `𝕊` and an emoji.
-    7. **Above the SMT-LIB alphabet**: SMT-LIB strings range over the codepoints
-       `0x0` to `0x2FFFF`. U+30000 and U+10FFFF are outside that range, so SMT-LIB
-       cannot represent them at all. The pool includes them on purpose: this is an
-       open question that needs a decision, not a repair.
+
+    The pool stays within the SMT-LIB string alphabet, the codepoints `0x0` to `0x2FFFF`,
+    because a string constant is an `SmtStr` and holds no codepoint above it.
 
     The pool does *not* include the surrogates `0xD800` to `0xDFFF`. They are not
     valid Lean `Char`s, and `Char.ofNat` folds them silently to a replacement
@@ -120,10 +120,7 @@ def interestingCodepoints : List Nat :=
   , 0x4E2D    -- 中  CJK
   , 0xFFFD    -- �   REPLACEMENT CHARACTER
   , 0x1D54A   --  MATHEMATICAL DOUBLE-STRUCK CAPITAL S
-  , 0x1F600   --  EMOJI
-  -- 7. Above the SMT-LIB string alphabet (0x0–0x2FFFF)
-  , 0x30000
-  , 0x10FFFF ]
+  , 0x1F600 ]  --  EMOJI
 
 theorem interestingCodepoints_ne_nil : interestingCodepoints ≠ [] := by
   unfold interestingCodepoints; simp
@@ -221,6 +218,12 @@ def genInterestingString [Gen G] : G String :=
         String.ofList <$> vectorOf k genInterestingChar)
     , (1, fun () => String.ofList <$> listOf genInterestingChar) ]
     (by simp)
+
+/-- An SMT-LIB string drawn from `genInterestingString`. Every pool codepoint is in the SMT-LIB
+    alphabet, so the conversion keeps each character. -/
+def genInterestingSmtStr [Gen G] : G Strata.SmtStr := do
+  let s ← genInterestingString
+  pure (Strata.SmtStr.ofString! s)
 
 /-- A string that contains **one or more** non-ASCII characters.
 

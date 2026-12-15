@@ -294,7 +294,7 @@ theorem genCallTail_mutableVars
     (∀ k ∈ Map.keys (r.outCtx.writable immutableVars),
       k ∈ Map.keys (ctx.writable immutableVars) ++
         Block.definedVars (P := Expression) r.stmts false) := by
-  obtain ⟨⟨hMusable, _, _⟩, exprs, mask, _, _, rfl⟩ := genCallTail_support hr
+  obtain ⟨⟨hMusable, _⟩, exprs, mask, _, _, rfl⟩ := genCallTail_support hr
   generalize hMσ : StrataGenerators.Stmt.substSig σ s.M = Mσ at hMusable ⊢
   simp only [callGroup_modifiedVars, callGroup_definedVars, filter_needsInit_append]
   refine ⟨?_, ?_⟩

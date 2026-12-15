@@ -67,6 +67,7 @@ private def exprKind : LExpr' → String
   | .const _ (.bitvecConst _ _) => "bitvecConst"
   | .const _ (.mapConst ..) => "mapConst"
   | .const _ (.sequenceConst ..) => "sequenceConst"
+  | .const _ (.dataConst ..) => "dataConst"
   | .quant _ _ _ _ _ _ => "quant"
 
 /-- The name of the constructor at the top of a type. -/
@@ -312,8 +313,7 @@ instance : TunableGen GenProcs where
     and `cmdCheckHeavy` address this instance. -/
 instance : TunableGen GenCmdsWithCtx where
   genWith θ := retryGen 1000 <| do
-    let (cmds, ctx') ← genCmdsT (G := Plausible.Gen) θ coreMonoOps [] [] [] 2 4
-      (StrataGenerators.Stmt.functionNames cmdSeqCheckContext)
+    let (cmds, ctx') ← genCmdsT (G := Plausible.Gen) θ coreMonoOps [] [] [] 2 4 []
     pure ⟨cmds, [], ctx'⟩
   sites := genCmd.sites
 
@@ -323,7 +323,7 @@ instance : TunableGen GenCmdsWithCtx where
     an empty context reaches the other site. -/
 instance : TunableGen GenCmdWithCtx where
   genWith θ := retryGen 1000 <| do
-    let avoid := StrataGenerators.Stmt.functionNames cmdSeqCheckContext
+    let avoid : List String := []
     let (_, baseCtx) ← genCmdsT (G := Plausible.Gen) θ coreMonoOps [] [] [] 2 3 avoid
     let ⟨cmd, ctx'⟩ ← genCmd.tuned (G := Plausible.Gen) θ coreMonoOps [] [] baseCtx 2 [] avoid
       Core.KnownTypes

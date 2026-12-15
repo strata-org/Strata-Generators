@@ -201,7 +201,7 @@ def procsGen (θ : Tuning) (s : Nat) : Gen (List Procedure) := do
     with the pass. -/
 def precondFires (prog : Program) : Bool :=
   match runPhase Core.precondElimPipelinePhase prog with
-  | some (_, out) => decide (out ≠ prog)
+  | some (_, out) => decide (out.decls ≠ prog.decls)
   | none => false
 
 /-- Did PrecondElim emit a well-formedness procedure? That is the shape that
@@ -230,7 +230,7 @@ def filterDrops (ps : List Procedure) : Bool :=
 def anfChanges (ps : List Procedure) : Bool :=
   let prog := mkProgram ps
   match runPhase Core.commonSubexprElimPhase prog with
-  | some (_, out) => decide (out ≠ prog)
+  | some (_, out) => decide (out.decls ≠ prog.decls)
   | none => false
 
 structure ProcStats where

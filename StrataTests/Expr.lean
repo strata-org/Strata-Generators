@@ -84,8 +84,6 @@ def exprResolveAfterErase : TestDecl :=
     characters that are not ASCII. -/
 @[strata_property]
 def exprSmtStringEscaping : TestDecl :=
-  knownFailure "the SMT escape function drops non-ASCII, so a string literal goes out as raw \
-    UTF-8; cvc5 rejects it, and z3 measures it in bytes and not in codepoints" <|
   (TestDecl.action "expr: SMT string literals are printable ASCII"
     (fun cfg => ActionResult.ofTuple <$>
       StrataGenerators.SmtStringEscaping.escapingAction cfg.numTrials)).withPanel

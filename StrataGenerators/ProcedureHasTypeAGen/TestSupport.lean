@@ -277,11 +277,12 @@ def checkAnalysisPreserving (ph : Core.PipelinePhase) (prog : Program) : Bool :=
   | none => true
 
 /-- **`changedFlagValid`** for one phase and one input program: `changed = true ↔
-    progOut ≠ progIn`, on full structural equality of `Program` (see the module
-    doc on why that is both available and metadata-safe). -/
+    progOut ≠ progIn`, on structural equality of the declarations. The recorded identifier
+    prefixes of a `Program` are bookkeeping that a phase may extend without changing the program,
+    so they are not compared. -/
 def checkChangedFlagValid (ph : Core.PipelinePhase) (prog : Program) : Bool :=
   match runPhase ph prog with
-  | some (changed, out) => changed == decide (out ≠ prog)
+  | some (changed, out) => changed == decide (out.decls ≠ prog.decls)
   | none => true
 
 -- ── Control-flow-skeleton equivalence ─────────
@@ -491,7 +492,7 @@ def cmdObligations : Command → Nat
 
 mutual
 /-- The number of asserts PrecondElim should insert for a statement, mirroring
-    `transformStmt` branch for branch. A `loop`'s guard and measure are each
+    `transformStmt` branch for branch. A `loop`'s guard, measure and each invariant are
     asserted **twice** (once before the loop, once at the end of the body). -/
 def stmtObligations (s : Statement) : Nat :=
   match s with
@@ -503,7 +504,7 @@ def stmtObligations (s : Statement) : Nat :=
   | .loop guard measure invariant b _ =>
     2 * (match guard with | .det g => obligationCount g | .nondet => 0) +
     2 * (match measure with | some m => obligationCount m | none => 0) +
-    (invariant.map (fun (_, inv) => obligationCount inv)).sum +
+    2 * (invariant.map (fun (_, inv) => obligationCount inv)).sum +
     stmtsObligations b
   | .exit _ _ => 0
   | .typeDecl _ _ => 0

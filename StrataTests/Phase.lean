@@ -4,10 +4,10 @@ import StrataGenerators.TycheViz
 /-!
 # Properties of the `changed` flag of a pipeline phase
 
-Five phases set `changed := true` without a test: `RemoveIrrelevantAxioms`, `typeCheck`,
-`symbolicEval`, `nondetElim` and `betaReduce`. The `proc:` suite checks `FilterProcedures` and
-`PrecondElim` one at a time. The properties here state the contract
-*uniformly over a list of phases*, so they also cover a phase that someone adds later.
+Several phases set `changed := true` without a test; `knownDefectivePhases` lists them. The
+`proc:` suite checks `FilterProcedures` and `PrecondElim` one at a time. The properties here
+state the contract *uniformly over a list of phases*, so they also cover a phase that someone
+adds later.
 -/
 
 open Lambda Core Imperative
@@ -53,3 +53,10 @@ def phaseHonestChangedFlag : TestDecl :=
   (TestDecl.property name
     (fun (gp : GenProcs) => checkHonestPhasesChangedFlag gp.procs)).withPanel
     (genPhaseSweepProp name (checkHonestPhasesChangedFlag ·) honestPhases)
+
+/-- The one-sided claim for the phases that set `changed := true` without a test: when such a
+    phase reports no change, it changed nothing. -/
+@[strata_property]
+def phaseDefectiveNeverDeniesChange : TestDecl :=
+  TestDecl.property "phase: a phase with a known defective flag never denies a change"
+    (fun (gp : GenProcs) => checkDefectivePhasesNoFalseDenial gp.procs)
