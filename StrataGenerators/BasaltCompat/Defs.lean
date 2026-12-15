@@ -10,7 +10,7 @@ open Lean.Order RandomChoice
 # The option combinators the Basalt library does not hold
 
 `biasedOptionGen` and `optionGen` live in `BasaltTest/OptionGen.lean` rather than the Basalt library,
-as fixtures that pin the walk's behaviour on a combinator with no law. The generators in this package
+as fixtures that pin the walk's behavior on a combinator with no law. The generators in this package
 draw from them, so the definitions live here.
 
 This module imports `Basalt.Combinators` only, and therefore no `Basalt.SPMF` and no Mathlib. That is

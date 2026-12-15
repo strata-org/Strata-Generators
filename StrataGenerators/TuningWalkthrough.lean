@@ -237,7 +237,7 @@ looks more aggressive on paper can generate strictly less. -/
 Two facts come free.
 
 First, the defaults *are* the generator as written. `tuned_defaults` is `Eq.refl` and the kernel checks
-it, so tuning cannot change the behaviour you already had. -/
+it, so tuning cannot change the behavior you already had. -/
 
 example (depth : Nat) :
     (genTree.tuned genTree.defaults depth : SPMF Tree) = genTree depth :=

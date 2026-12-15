@@ -1,16 +1,19 @@
 import StrataGenerators.Test
 
 /-!
-# The Core transform passes that have no correctness proof
+# Properties of the Core transform passes
 
-`Strata/Transform/` holds 23 files, and only four passes have a companion file for
-correctness. These properties cover the passes that have no such file and no theorem in
-their own file: `StructuredToUnstructured`, `LoopElim`, `InsertLoopInvariantAsserts`,
-`CommonSubexprElim`, `FunctionInlining`, `ProcedureInlining` and `IrrelevantAxioms`. They
-also cover the two passes whose main postcondition a module document states but no theorem
-proves: `NondetElim` and `LoopInitHoist`. `TerminationCheck` has no property here, because
-its properties need a recursive function to be non-vacuous, and the generator cannot build
-one.
+These properties cover `StructuredToUnstructured`, `LoopElim`, `InsertLoopInvariantAsserts`,
+`CommonSubexprElim`, `FunctionInlining`, `ProcedureInlining`, `IrrelevantAxioms`,
+`NondetElim` and `LoopInitHoist`. Strata proves a trace or failure correspondence, under
+conditions on the input such as call-free or loop-free bodies, for each of them except
+`IrrelevantAxioms`, `FunctionInlining` and `ProcedureInlining`. For `IrrelevantAxioms` it
+proves that the pass keeps every procedure, in order, and keeps only declarations of its
+input. It proves no semantic result for the two inlining passes. Most properties here check
+facts that those theorems do not state, such as the shape of the output, the reported
+statistics and whether the output typechecks. `TerminationCheck` has no property here,
+because its properties need a recursive function to be non-vacuous, and the generator cannot
+build one.
 
 Each property receives a whole generated `Program`. Therefore the passes that read a
 declaration other than a procedure get real input, and not a list of statements that cannot
@@ -42,7 +45,7 @@ open Lambda Core Imperative
 open StrataGenerators.Test
 open StrataGenerators.Program.UnprovenTransforms
 
-/-- The forty-five properties for the passes that have no correctness proof. -/
+/-- The forty-five properties for the Core transform passes. -/
 @[strata_properties]
 def unprovenTransforms : List TestDecl :=
   family GenProgram
@@ -150,7 +153,7 @@ def unprovenTransforms : List TestDecl :=
       -- to each call site by design.
       ("procInline: symbolic evaluation loses no obligation",
        fun gp => checkInlineProcSymbolicAgreement gp.prog),
-      -- NondetElim and LoopInitHoist: the postconditions that neither file proves
+      -- NondetElim and LoopInitHoist: postconditions and fresh names
       ("nondetElim: no nondet guard is left",
        fun gp => checkNondetElimNoNondetGuard gp.prog),
       ("nondetElim: the fresh guard names are distinct",

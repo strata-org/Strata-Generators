@@ -423,7 +423,7 @@ abbrev genAlphanumList [Gen G] : G (List Char) := listOf Char.arbitrary
     The generator draws from `genBiasedBitVec` (`StrataGenerators.PrimitiveGens`).
     `genBiasedBitVec` has a weight of 7 to 1 for a boundary value over a plain
     `Nat.arbitrary` draw. The boundary values are `INT_MIN`, `INT_MAX`, `0`, `1`,
-    `allOnes` or `-1`, and the powers of two with their neighbours. The bias is
+    `allOnes` or `-1`, and the powers of two with their neighbors. The bias is
     important because the signed overflow predicates are true only at a boundary.
     `BitVec.negOverflow` and `BitVec.sdivOverflow` are true *only* at `INT_MIN`. A
     geometric generator, whose values group near zero, reaches that value with

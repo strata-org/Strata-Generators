@@ -569,7 +569,7 @@ for an expression before the pass and after it.
 the pass, so a call becomes a call to a specialized name, and the two terms are then different terms. This
 module therefore normalizes both sides through `demangledBaseNameAnyPrefix` before the comparison,
 and the printer for concrete syntax performs exactly that normalization for its display. What
-survives that normalization is a difference in the *behaviour* of the evaluator, and that difference
+survives that normalization is a difference in the *behavior* of the evaluator, and that difference
 is the one worth a report.
 
 **Where the risk is.** `LExpr.eval` unfolds a function with the `.inline` attribute only, so neither side

@@ -247,7 +247,7 @@ example : (#[mdKey] : Imperative.MetaData Expression) ≠ default := by decide
     hold is a legal identifier, so the Core parser cannot produce a statement that
     breaks the clause. The earlier source of labels was `String.arbitrary`, whose
     support holds the alphanumeric strings only. Under it a plain parsed program was
-    a counterexample, because the parser mints `assert_0` for an unlabelled `assert`
+    a counterexample, because the parser mints `assert_0` for an unlabeled `assert`
     and an underscore is not alphanumeric.
 
     `""` is a witness that lives in the abstract syntax tree alone. See

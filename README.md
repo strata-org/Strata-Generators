@@ -94,8 +94,8 @@ Flags (all optional; the Tyche visualization pass is off by default):
 
 - `--quick` runs a small no. of tests with a small size, prioritizing fast results. 
   This flag runs 100 trials for each property, with `size = 2` passed to the generators.
-- `--seed=N`: use the seed `N` for each property. The same seed, number of trials and size
-  give the same inputs on each run.
+- `--seed=N`: use the seed `N` for each property without its own seed. The same seed, number of
+  trials and max size give the same inputs on each run.
 - `--tyche`: after the tests, run a second pass that writes the data for the Tyche visualizations.
   This pass is off by default. It makes the run about two times longer.
 - `--tyche-out=PATH`: the path of the JSONL file that Tyche reads (default `tyche_output.jsonl`).
@@ -303,9 +303,10 @@ def stmtTransforms' : List TestDecl :=
   ]
 ```
 
+## Fixing the seed
 
-To ensure that a fixed set of random inputs are used for a particular property, 
-specify the `seed`, `numTrials` and `size` for it, like so:
+To ensure that a fixed set of random inputs is used for a particular property,
+specify the `seed`, `numTrials` and `maxSize` for it, like so:
 
 ```lean
 @[strata_property (seed := 8021, numTrials := 1000, maxSize := 5)]

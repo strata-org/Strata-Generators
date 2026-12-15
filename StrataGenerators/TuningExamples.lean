@@ -206,7 +206,7 @@ theorem genOptNat_tuned_support_eq (θ : Tuning) :
 /-! ## 7. Every recursion form, not just `partial_fixpoint`
 
 The attribute rewrites the elaborated body, so the equation compiler never runs a second time. The
-tuned generator therefore scrutinises through the *same* matcher constants as the original, and
+tuned generator therefore scrutinizes through the *same* matcher constants as the original, and
 `tuned_defaults` is `Eq.refl` under structural recursion and under well-founded recursion as well. -/
 
 @[tunable]

@@ -24,7 +24,7 @@ def main (args : List String) : IO UInt32 := do
   let samples := (positional[0]? >>= String.toNat?).getD 200
   let maxSize := (positional[1]? >>= String.toNat?).getD 100
   let all := ["stmt", "proc", "cmd", "expr", "prog"]
-  -- An unrecognised flag is an error rather than a no-op. If the driver ignores one, the output reads
+  -- An unrecognized flag is an error rather than a no-op. If the driver ignores one, the output reads
   -- as though that family was measured when nothing was. A `--props` flag stayed documented but
   -- unbuilt for exactly that reason.
   let unknown := flags.filter (fun f => !all.any (fun n => f == s!"--{n}"))

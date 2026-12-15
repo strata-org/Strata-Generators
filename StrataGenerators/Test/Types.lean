@@ -33,9 +33,9 @@ def defaultNumTrials : Nat := 1000
 
 /-- The maximum size of a generator that a run uses by default.
 
-    A generator reads this number as its own bound, which is the depth of a term, a level of the nesting or a
-    number of the declarations. Therefore the number is small. Each generator of `TestScaffold` receives it
-    unchanged. -/
+    A generator reads this number as its own bound, which is the depth of a term, a level of the
+    nesting or a number of the declarations. Therefore the number is small. Each generator of
+    `TestScaffold` receives it unchanged. -/
 def defaultMaxSize : Nat := 5
 
 /-- The settings for a run. The driver reads them from the command line one time, and it
@@ -436,7 +436,7 @@ where
     unique name. -/
 def TestDecl.rename (name : String) (d : TestDecl) : TestDecl := { d with name }
 
-/-- **One claim, several distributions.** Registers the same property once per labelled weighting.
+/-- **One claim, several distributions.** Registers the same property once per labeled weighting.
     Each row is named `"⟨name⟩ [⟨label⟩]"`, so each has its own verdict, its own reported line and its
     own Tyche panel.
 
@@ -497,10 +497,10 @@ def TestDecl.action (name : String) (run : RunConfig → IO ActionResult)
 
     ```lean
     @[strata_property]
-    def liftOutputTypechecks : TestDecl :=
-      knownFailure "a minted snapshot name escapes its scope" <|
-        TestDecl.property "lift: the output typechecks"
-          fun (gp : GenProgram) => checkLiftOutputTypechecks gp.prog
+    def cseOutputTypechecks : TestDecl :=
+      knownFailure "<the defect, and a link to the upstream issue>" <|
+        TestDecl.property "cse: the output typechecks"
+          fun (gp : GenProgram) => checkCseOutputTypechecks gp.prog
     ```
 
     The reason travels with the mark, and it does not sit in a central list that someone must
@@ -524,8 +524,7 @@ def knownFailure (reason : String) (d : TestDecl) : TestDecl :=
     Use this function for a `family` member, or for a property built in a term.
 
     Use a seed for a defect that only some inputs show. A seed that gives such an input
-    makes the property fail on each run, and `knownFailure` can then watch it. Before,
-    such a property could not have a mark at all.
+    makes the property fail on each run, and `knownFailure` can then watch it.
 
     The cost: the property gets the same inputs forever, so it stops the search for new
     defects. Give a seed to 1 property, not to a group, and remove it together with the
@@ -746,7 +745,7 @@ def Outcome.reconcile (o : Outcome) : Expectation → Outcome
     This function is separate from `run` for two reasons. The suppression is then one visible
     step, and it is not part of each of the four bodies. A consumer that wants the verdict
     without the reconciliation also has one. The Tyche pass scores each sample through the
-    `dec` field of the body, so a mark does not change a panel. This is the correct behaviour,
+    `dec` field of the body, so a mark does not change a panel. This is the correct behavior,
     because a panel is where a reader sees the distribution of a known failure. -/
 def TestDecl.runRaw (d : TestDecl) (cfg : RunConfig) : IO Outcome := do
   if !d.enabled cfg then

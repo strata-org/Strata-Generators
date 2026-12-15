@@ -128,7 +128,7 @@ hand-written panel closes over its own untuned sampler. `TestDecl.withTuning` sa
 -/
 
 /-- The optional weighting on a registration attribute: `(tuning := θ)` for one, or
-    `(tunings := [(label, θ), …])` for a labelled matrix.
+    `(tunings := [(label, θ), …])` for a labeled matrix.
 
     The opening `(` and the keyword are `atomic`, because a `seedArg` also starts with `(`.
     Without `atomic`, the parser reads `@[strata_property (seed := 7)]` as this spec after the
@@ -162,7 +162,7 @@ syntax (name := strataPropertiesAttr) "strata_properties" (tuningSpec)? (seedArg
 private inductive TuningArg where
   /-- `(tuning := θ)`: one weighting. -/
   | one (stx : Term)
-  /-- `(tunings := [(label, θ), …])`: a labelled matrix. -/
+  /-- `(tunings := [(label, θ), …])`: a labeled matrix. -/
   | many (stx : Term)
 
 /-- Read the optional `tuningSpec` of an attribute. This function reads the spec by its
@@ -194,7 +194,7 @@ private def seedOf? (stx : Syntax) : AttrM (Option SeedPin) := do
       Give at least 1 trial."
   return some { seed := ← num arg[3], numTrials, maxSize := ← part 5 defaultMaxSize }
 
-/-- The input type of a `TestDecl.property` application, when the value is recognisably one. It
+/-- The input type of a `TestDecl.property` application, when the value is recognizably one. It
     reads through a `withPanel`, through a `List.map`, and through the elements of a list literal,
     which is what `family` expands to. An empty result means "not a shape this can read", and not
     "not tunable".

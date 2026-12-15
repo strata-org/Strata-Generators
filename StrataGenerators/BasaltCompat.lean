@@ -10,7 +10,7 @@ open Lean.Order RandomChoice
 /-!
 # The support lemmas the Basalt library does not state
 
-Basalt's `SPMF` support API is organised around the **observation walk**: a judgment about a generator
+Basalt's `SPMF` support API is organized around the **observation walk**: a judgment about a generator
 is proved by `walk`, which recurses on the generator's syntax and applies one `@[gen_rule]` lemma per
 combinator. Two consequences for a caller:
 
@@ -20,7 +20,7 @@ combinator. Two consequences for a caller:
   has no **membership** form for a choice combinator, and nothing at all for a two-branch `oneOf`,
   `elements`, `chooseNat`, `chooseInt` or `RandomChoice.coin`.
 * `biasedOptionGen` and `optionGen` live in `BasaltTest/OptionGen.lean` rather than the library, as
-  fixtures that pin the walk's behaviour on a combinator with no law.
+  fixtures that pin the walk's behavior on a combinator with no law.
 
 This file holds exactly what this package draws on of the two, and nothing else.
 

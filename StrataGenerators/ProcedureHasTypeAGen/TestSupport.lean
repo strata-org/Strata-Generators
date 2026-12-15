@@ -104,7 +104,7 @@ available, because `Program`, `Decl` and `Procedure.Header` each derive `Decidab
 `Strata.DL.Imperative.Stmt` gives a `DecidableEq (Stmt P C)` instance that the derived `Decl` instance
 uses.
 
-The comparison includes the metadata, which is the correct behaviour and is not a source of a false
+The comparison includes the metadata, which is the correct behavior and is not a source of a false
 difference. `transformStmt` emits each unchanged statement again with its original metadata, and only a
 fresh assert carries the metadata without the summary of the property.
 

@@ -94,9 +94,10 @@ def calledDerivedNames (P : Program) : List String :=
 
 /-! ## Checks -/
 
-/-- **Each declared name of the program is distinct.** `ProgramHasType'` needs that fact, in one flat namespace
-    over each kind of declaration. The generator establishes it by construction, because it threads one set of
-    the reserved names across the whole fold. This predicate is the executable form of that fact. -/
+/-- **Each declared name of the program is distinct.** `ProgramHasType` needs that fact, in one
+    flat namespace over each kind of declaration. The generator establishes it by construction,
+    because it threads one set of the reserved names across the whole fold. This predicate is the
+    executable form of that fact. -/
 def checkNamesNodup (P : Program) : Bool :=
   (P.getNames.map (·.name)).eraseDups.length == P.getNames.length
 
@@ -144,7 +145,7 @@ def checkCalledDerivedAreDeclared (P : Program) : Bool :=
     establishes. For each declaration, every derived name it calls must come from
     a datatype block appearing strictly earlier in the program.
 
-    This property describes the behaviour exactly: a procedure and a function reference an algebraic datatype
+    This property describes the behavior exactly: a procedure and a function reference an algebraic datatype
     that a declaration *earlier* in the program gives. If the vocabulary held a name before the matching block
     was emitted, this would fail. -/
 def checkDerivedCallsFollowDeclaration (P : Program) : Bool :=
@@ -170,7 +171,7 @@ where
 
 Not a pass/fail property: the generator is free to draw a program whose bodies
 happen to call nothing. Reported as a *rate* so a regression to the old
-structurally-zero behaviour is visible. -/
+structurally-zero behavior is visible. -/
 
 /-- Whether the program both declares a datatype and calls at least one of its
     derived functions. -/

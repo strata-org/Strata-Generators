@@ -289,7 +289,7 @@ def introduceAlias (p : Program) : Option (String × LMonoTy × Program) :=
     comparison of the obligations, so that a difference cannot be a difference of spelling.
 
     The expansion is a substitution, and it does not call `LMonoTy.resolveAliases`. This
-    keeps the claim a claim about the behaviour of *Strata*. If the eager path used the
+    keeps the claim a claim about the behavior of *Strata*. If the eager path used the
     resolver of the checker, a defect in that resolver would appear on both sides and the
     two would cancel. `A` is nullary and `τ` is ground, so the substitution gives exactly
     the result that `tconsAliasSimple` in the resolver computes. -/

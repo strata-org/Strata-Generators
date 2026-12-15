@@ -204,7 +204,7 @@ instance : TycheFeatures GenFunction := ⟨fun gf => functionFeatures gf.func⟩
     without an ambient context. -/
 instance : TycheFeatures ClosedGenFunction := ⟨fun gf => functionFeatures gf.func⟩
 
-/-- The axes for a well-typed list of statements, which the relation `StatementsHasTypeA`
+/-- The axes for a well-typed list of statements, which the relation `StatementsWellTyped`
     describes. The generator is sound *and* complete against the declarative specification, so
     its output is an input with a certificate for an oracle. -/
 instance : TycheFeatures GenStmts := ⟨fun gs => stmtsFeatures gs.stmts⟩

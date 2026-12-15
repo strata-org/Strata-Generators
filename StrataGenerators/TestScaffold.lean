@@ -168,7 +168,7 @@ attribute [local instance] unitToFormat
 --
 -- These properties test `LExpr.eval` of `Strata.DL.Lambda.LExprEval`. The first two, which are about the
 -- typechecker and about preservation, follow the standard theorems about the safety of a type system.
--- Each other property is about the operational behaviour of the evaluator, which has a bound on its fuel.
+-- Each other property is about the operational behavior of the evaluator, which has a bound on its fuel.
 -- The theorems of `Strata.DL.Lambda.Semantics` are the model for them.
 --
 -- Two of those theorems have no property here:
@@ -369,12 +369,9 @@ instance : Generable ClosedGenFunction where
 
 -- ── The soundness of `Function.typeCheck` ────────────────────────────
 --
--- This property covers a theorem of Strata that has no proof: when `Function.typeCheck` accepts a
--- function, its output satisfies `FuncHasTypeA` at each typing context.
---
--- The decision procedure is `checkTypeCheckAnnotatedSound`. It reflects `FuncHasTypeA` through
--- `checkFuncHasTypeA`, with the context `funcCheckContext`, and it is in
--- `StrataGenerators.FunctionHasTypeAGen.TestSupport`. Both harnesses use it.
+-- When `Function.typeCheck` accepts a function, its output passes the typing check
+-- `checkFuncHasTypeA`. Both harnesses decide this with `checkTypeCheckAnnotatedSound` and the
+-- context `funcCheckContext`, in `StrataGenerators.FunctionHasTypeAGen.TestSupport`.
 
 -- ── The round trip from the printer to the parser ────────────────────
 --
@@ -410,7 +407,7 @@ def checkPrintParseRoundtrip (func : Function) : IO Bool := do
 -- round trip.
 --
 -- `genQuotedName` draws each identifier. Each such name is a legal Core identifier, so a failure is a true
--- defect and not an artefact of the generator. Each name holds a special character, which is a character
+-- defect and not an artifact of the generator. Each name holds a special character, which is a character
 -- that is not alphanumeric, at an interior position. Those characters are `. ' | \ ? ! @`. This probe
 -- therefore reaches the paths for a special character and for an escape with a pipe, and `genIdentName`,
 -- which `genFunction` uses, reaches neither of them.
@@ -433,10 +430,10 @@ def probeIdentRoundtrip (pos : IdentPosition) (name : String) :
 -- ── The generation of a statement list ───────────────────────────────
 --
 -- `genProgramStmts` gives a well-typed Strata Core statement list, which satisfies
--- `StatementsHasTypeA`. That generator has a proof of soundness and a proof of completeness against the
--- declarative typing specification. The suite therefore uses it as a certified well-typed input for the
--- typechecker of a statement and for each transform of Strata Core at the level of a statement. Each check
--- predicate is in `StrataGenerators.StmtHasTypeAGen.TestSupport`.
+-- `StatementsWellTyped`. That generator has a proof of soundness and a proof of completeness
+-- against the declarative typing specification. The suite therefore uses it as a certified
+-- well-typed input for the typechecker of a statement and for each transform of Strata Core at the
+-- level of a statement. Each check predicate is in `StrataGenerators.StmtHasTypeAGen.TestSupport`.
 
 open StrataGenerators.Stmt.TestSupport
 
@@ -597,16 +594,16 @@ instance : Generable GenProcs where
 
 -- ── The generation of a whole program ────────────────────────────────
 --
--- `genProgram` gives a whole well-typed Strata Core `Program`. It emits each kind of declaration, and it
--- threads the context across the fold over the declarations. It has a proof of soundness against the
--- declarative specification `ProgramHasTypeA`, in `ProgramGen.SoundProgram`. `GenProcs` assembles a program
--- from procedures only, and this generator also emits an abstract type, an alias, an axiom, a `distinct`
--- declaration, a block of datatypes and a function.
+-- `genProgram` gives a whole well-typed Strata Core `Program`. It emits each kind of declaration,
+-- and it threads the context across the fold over the declarations. It has a proof of soundness
+-- against the declarative specification `ProgramWellTyped`, in `ProgramGen.SoundProgram`.
+-- `GenProcs` assembles a program from procedures only, and this generator also emits an abstract
+-- type, an alias, an axiom, a `distinct` declaration, a block of datatypes and a function.
 --
--- Most of the suite quantifies over this type. That includes the whole-program checks and the checks about a
--- call to a derived function in `StrataTests/Program.lean`, the properties about a transform with no proof in
--- `StrataTests/Transforms.lean`, the
--- properties about an alias in `StrataTests/Alias.lean`, and the property about the coverage of the printer in
+-- Most of the suite quantifies over this type. That includes the whole-program checks and the
+-- checks about a call to a derived function in `StrataTests/Program.lean`, the properties about the
+-- Core transform passes in `StrataTests/Transforms.lean`, the properties about an alias in
+-- `StrataTests/Alias.lean`, and the property about the coverage of the printer in
 -- `StrataTests/Printer.lean`. That last property needs a whole `Program`, because the constructs that the
 -- printer cannot write are spread across a type declaration, which can hold a bitvector width in a signature,
 -- and an expression, which can hold an operator between a bitvector and an integer. `genProgram` reaches

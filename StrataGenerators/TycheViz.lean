@@ -147,7 +147,7 @@ instance : Tyche.TycheSample EvalResult where
 -- ── The wrappers around a generator ──────────────────────────────────
 --
 -- Each wrapper draws the depth parameter uniformly from 1 up to 5, so that a visualization in Tyche
--- covers the whole range of the behaviour of the generator, and not one fixed depth.
+-- covers the whole range of the behavior of the generator, and not one fixed depth.
 --
 -- Each panel for an expression below instantiates the generator at `G := IO`, so it leaves the
 -- `retryCont` of `genLExpr` at its default value `id`, which retries nothing. The retry continuation
@@ -446,17 +446,17 @@ def genAndCheckFunctionFvarsAnnotated (depth : Nat := 0) : IO FunctionFvarsAnnot
 
 -- ── The soundness of `Function.typeCheck` ────────────────────────────
 --
--- This panel covers a theorem of Strata that has no proof: when `Function.typeCheck` accepts a generated
--- function that satisfies the specification, its output satisfies the declarative specification
--- `FuncHasTypeA`. The context of the free variables is *empty*, so each body is closed and depends on no
--- context. `funcCheckContext` and `checkFuncHasTypeA` come from `FunctionHasTypeAGen.TestSupport`, so this
--- panel scores the property in the same way as the other harness.
+-- When `Function.typeCheck` accepts a generated function that satisfies the specification, its
+-- output passes the typing check `checkFuncHasTypeA`. The context of the free variables is
+-- *empty*, so each body is closed and depends on no context. `funcCheckContext` and
+-- `checkFuncHasTypeA` come from `FunctionHasTypeAGen.TestSupport`, so this panel scores the
+-- property in the same way as the other harness.
 
 structure FunctionTypeCheckSoundResult where
   func : Function
   /-- Whether `Function.typeCheck` accepted the function. -/
   accepted : Bool
-  /-- Whether the output satisfies `FuncHasTypeA`, when the typechecker accepted the function. -/
+  /-- Whether the output passes `checkFuncHasTypeA`, when the typechecker accepted the function. -/
   specHolds : Bool
   generatorSize : Nat
 
@@ -482,7 +482,7 @@ instance : Tyche.TycheSample FunctionTypeCheckSoundResult where
       ] }
 
 /-- Generate a closed function, with an empty context of free variables, run `Function.typeCheck`, and
-    record whether the typechecker accepted it and whether the output satisfies `FuncHasTypeA`. -/
+    record whether the typechecker accepted it and whether the output passes `checkFuncHasTypeA`. -/
 def genAndCheckFunctionTypeCheckSound (depth : Nat := 0) : IO FunctionTypeCheckSoundResult := do
   let d ← if depth == 0 then randomDepth else pure depth
   let func ← genFunctionIO [] coreMonoOps d
@@ -654,7 +654,7 @@ def genAndCheckFunctionBodyPreservation (depth : Nat := 0) : IO FunctionBodyPres
 -- function that is trivial in each other part. That position is the name of the function, a type
 -- argument or a binder. Therefore a failure is a smallest reproducer. Each generated name is a legal
 -- Core identifier by construction, so a failure is a true defect of the printer or of the parser, and
--- not an artefact of the generator. `IdentPosition` and `minimalFuncWithName` come from
+-- not an artifact of the generator. `IdentPosition` and `minimalFuncWithName` come from
 -- `FunctionHasTypeAGen.TestSupport`.
 
 /-- The class of the character of the identifier that most probably caused a failure. The panel groups the
@@ -715,11 +715,11 @@ def genAndCheckIdentProbe : IO IdentProbeResult := do
 
 -- ── The panels for a statement ───────────────────────────────────────
 --
--- These panels visualize the six properties about a statement transform and about the typechecker. Each
--- one runs on a well-typed statement list from `genProgramStmts`, which has a proof of soundness and of
--- completeness against `StatementsHasTypeA`. The `check*` predicates and the measurements come from
--- `StrataGenerators.StmtHasTypeAGen.TestSupport`, and the property that scores each claim uses the same
--- definitions.
+-- These panels visualize the six properties about a statement transform and about the typechecker.
+-- Each one runs on a well-typed statement list from `genProgramStmts`, which has a proof of
+-- soundness and of completeness against `StatementsWellTyped`. The `check*` predicates and the
+-- measurements come from `StrataGenerators.StmtHasTypeAGen.TestSupport`, and the property that
+-- scores each claim uses the same definitions.
 
 open StrataGenerators.Stmt.TestSupport
 
@@ -1351,7 +1351,7 @@ def genEscapingSample : IO EscapingResult := do
 -- These are two properties about the representation of a real number in the dialect of SMT. Each sample is
 -- a pair of two `Decimal` spellings of **one** rational value, from `genSameValuePair`. Therefore each
 -- sample is a case that must satisfy the property, and each counterexample is a true defect and not an
--- artefact of the draw.
+-- artifact of the draw.
 
 /-- One sample for a property about the `Rat`/`Decimal` boundary. -/
 structure DecimalPairResult where

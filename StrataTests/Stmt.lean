@@ -5,10 +5,10 @@ import StrataGenerators.TycheViz
 # Properties of the statement generator
 
 `genProgramStmts` makes a well-typed list of Core statements, which the relation
-`StatementsHasTypeA` describes. The generator is sound *and* complete against the declarative
+`StatementsWellTyped` describes. The generator is sound *and* complete against the declarative
 typing specification. Its output is therefore an input with a certificate of good typing,
-both for the statement type checker and for the transformations on statements. Upstream
-proves none of the claims here.
+both for the statement type checker and for the transformations on statements. Strata
+proves one of the claims here in full: `mapExprs id` is the identity.
 
 Two of the properties below name their *distribution* as well as their check. Soundness and
 completeness say that every sample is well-typed and that every well-typed program is

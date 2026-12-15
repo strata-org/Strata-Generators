@@ -35,7 +35,7 @@ the algorithm.
 Checking the *whole program* rather than tracking per-declaration contexts is what
 licenses the wholesale delegation, and it decides several obligations for free:
 
-- **Global name distinctness.** `ProgramHasType'` requires `P.getNames.Nodup`, and
+- **Global name distinctness.** `ProgramHasType` requires `P.getNames.Nodup`, and
   the checker enforces it incrementally (`C.idents.addListWithError decl.names`).
   This is a case where the filter does real work rather than confirming an
   invariant: `shrinkFunc` renames a function to the canonical `"f"` (see "What is
@@ -397,12 +397,13 @@ smaller candidates are available and the minimizer reports a minimal witness.
 `checkProgramTypeCheckIdempotent` is the sharpest of the four: it bears on roughly 1
 in 500 single-function draws, and its docstring records the cause. -/
 
-/-- **`getNames` distinctness.** `ProgramHasType'`'s first conjunct is
+/-- **`getNames` distinctness.** `ProgramHasType`'s first conjunct is
     `P.getNames.Nodup`, which the checker enforces incrementally via
     `C.idents.addListWithError decl.names`. So a program the checker accepts must
     have distinct names. This property states that fact against `getNames` directly, which is
     the flat namespace the spec quantifies over rather than the checker's
-    incremental fold. -/
+    incremental fold. Strata proves this for every input: it follows from
+    `Core.Program.typeCheck_sound`. -/
 def checkProgramNamesNodup (p : Program) : Bool :=
   !progTypeChecks p || p.getNames.eraseDups.length == p.getNames.length
 

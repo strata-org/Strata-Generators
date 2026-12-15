@@ -51,9 +51,9 @@ about the modified variables does not change either, and each name from `P0` up 
 stays the same.
 
 The contract and the body do *not* stay the same. The shrinker can drop a clause or reduce it, and it can reduce
-the body to the empty list, which gives an abstract procedure. That behaviour is deliberate, and the requirement
+the body to the empty list, which gives an abstract procedure. That behavior is deliberate, and the requirement
 permits it. A shrunk procedure needs the same signature and the invariant about well-typedness, and it needs
-neither the same *behaviour* nor the same contract.
+neither the same *behavior* nor the same contract.
 
 CFG bodies are left alone entirely: `Procedure.typeCheck` rejects them outright
 ("CFG procedures not supported yet"), so no CFG-bodied candidate could pass the
@@ -91,7 +91,7 @@ def procTypeChecks (p : Procedure) (prog : Program := Program.init) : Bool :=
     list this shrinker returns is well-typed regardless of what it was handed.
 
     The cost is that a counterexample which depends on a gap in completeness cannot shrink. No smaller candidate
-    passes the filter, so the harness reports the input at its full size. That behaviour is deliberate, and
+    passes the filter, so the harness reports the input at its full size. That behavior is deliberate, and
     `shrinkStmts` makes the same trade for the same reason. Read its comment in
     `StmtHasTypeAGen.TestSupport`. An input at its full size
     counterexample is a worse report, never a wrong one. -/
@@ -189,7 +189,7 @@ def relabelProcs (ps : List Procedure) : List Procedure :=
 
     Per-procedure candidates are proposed against the program assembled from the
     *original* list, which is the program shape the procedure properties run the
-    passes on, and then re-checked as a list after relabelling. -/
+    passes on, and then re-checked as a list after relabeling. -/
 def shrinkProcsList (ps : List Procedure) : List (List Procedure) :=
   let prog := mkProgram ps
   let candidates :=
@@ -279,7 +279,7 @@ private def specProc : Procedure :=
     spec := { preconditions := [("pre", { expr := .const genLoc (.intConst 0) })],
               postconditions := [] } } == false
 
--- List level: dropping is offered, relabelling keeps names contiguous, and the
+-- List level: dropping is offered, relabeling keeps names contiguous, and the
 -- minimizer reaches the empty list for a property that fails on every list.
 #guard (shrinkProcsList [emptyProc, specProc]).length > 0
 #guard (relabelProcs [specProc, specProc]).map (fun p => p.header.name.name) == ["P0", "P1"]

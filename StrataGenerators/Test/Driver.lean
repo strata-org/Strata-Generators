@@ -94,8 +94,9 @@ def setup (cli : Cli) (registry : List TestDecl) : IO (Option UInt32) := do
     IO.eprintln "Each `TestDecl.name` must be unique; rename one of them."
     return some 1
 
-  -- A pin on a property that draws no inputs does nothing, but `--list` and the header would
-  -- still show it as a pin. The author would then think that the property is repeatable.
+  -- A seed on a property that draws no inputs does nothing, but the run header would still count
+  -- it as a seed, and the author would think that the property is repeatable. `--list` returns
+  -- before this check, so it shows such a seed without an error.
   let idlePins := selected.filter fun d => d.seed.isSome && !d.drawsInputs
   unless idlePins.isEmpty do
     IO.eprintln s!"error: {idlePins.length} property(ies) set a seed but draw no inputs, so \
