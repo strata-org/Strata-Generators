@@ -182,7 +182,8 @@ theorem mem_genCmd_assert_inv (immutableVars : List (Identifier Unit)) (ctx ctx'
   walk_genCmd
   all_goals (rename_i heq; (try split_ifs at heq) <;> simp only [GenCmdResult.mk.injEq,
     Cmd.assert.injEq, reduceCtorEq, false_and] at heq)
-  all_goals (obtain ⟨⟨rfl, -, rfl⟩, -⟩ := heq; first | rfl | assumption)
+  all_goals obtain ⟨⟨rfl, -, rfl⟩, -⟩ := heq
+  all_goals first | rfl | assumption
 
 -- ── Well-typedness of an `assert` ────────────────────────────────────────
 
