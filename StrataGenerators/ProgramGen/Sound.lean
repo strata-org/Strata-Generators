@@ -152,38 +152,6 @@ theorem genDeclNames_spec {reserved : List String} {k : Nat} {names : List Strin
       · exact hnmFresh
       · exact fun hr => hfresh n hn (List.mem_cons_of_mem _ hr)
 
-/-- The fallback name, a run of `x` characters, is not a local type name. -/
-theorem fallbackName_not_local (reserved : List String) :
-    StrataGenerators.Stmt.isLocalTypeName (DatatypeGen.fallbackName reserved) = false := by
-  rw [Bool.eq_false_iff]
-  intro hlocal
-  simp only [StrataGenerators.Stmt.isLocalTypeName, DatatypeGen.fallbackName, indexedFreshName,
-    String.startsWith_string_iff, String.toList_ofList] at hlocal
-  have hl : 'l' ∈ StrataGenerators.Stmt.localTypePrefix.toList := by decide +kernel
-  exact absurd (List.mem_replicate.mp (hlocal.subset hl)).2 (by decide)
-
-/-- A name `genDeclTypeName reserved` draws is absent from `reserved` and uses no reserved
-    prefix. -/
-theorem genDeclTypeName_fresh {reserved : List String} {nm : String}
-    (h : nm ∈ SPMF.support (genDeclTypeName (G := SPMF) reserved)) :
-    nm ∉ reserved ∧ isAllowedName nm = true := by
-  simp only [genDeclTypeName, mem_support_bind_iff, mem_support_pure_iff] at h
-  obtain ⟨d, hd, rfl⟩ := h
-  split
-  · exact ⟨DatatypeGen.fallbackName_not_mem reserved, fallbackName_allowed reserved⟩
-  · exact genDeclName_fresh hd
-
-/-- A name `genDeclTypeName reserved` draws is not a local type name. -/
-theorem genDeclTypeName_not_local {reserved : List String} {nm : String}
-    (h : nm ∈ SPMF.support (genDeclTypeName (G := SPMF) reserved)) :
-    StrataGenerators.Stmt.isLocalTypeName nm = false := by
-  simp only [genDeclTypeName, mem_support_bind_iff, mem_support_pure_iff] at h
-  obtain ⟨d, _, rfl⟩ := h
-  split
-  · exact fallbackName_not_local reserved
-  · rename_i hlocal
-    exact Bool.eq_false_iff.mpr hlocal
-
 /-! ## Chaining declaration-list typings -/
 
 /-- Declaration-list well-typedness composes over list append, threading the context through the
@@ -765,7 +733,7 @@ theorem simpleTyArities_of_inv {s : GenState} (hinv : Inv s) : SimpleTyArities s
   refine ⟨?_, ?_, ?_, ?_, ?_, hinv.ctxOk.arrow_arity, ?_, ?_⟩
   · exact hbase "bool" (coreKnownTypes_getElem? _ _ (by decide))
   · exact hbase "int" (coreKnownTypes_getElem? _ _ (by decide))
-  · exact hbase "string" (coreKnownTypes_getElem? _ _ (by decide))
+  · exact fun c => hbase _ (coreKnownTypes_strTyName c)
   · exact hbase "real" (coreKnownTypes_getElem? _ _ (by decide))
   · exact hbase "regex" (coreKnownTypes_getElem? _ _ (by decide))
   · exact htc ("Map", 2) (DatatypeGen.mem_defaultTyCons_iff.mpr
@@ -840,19 +808,25 @@ theorem wellKindedTy_of_genNonRecursiveArgTy {C : LContext CoreLParams}
 
 /-! ## The elements of a generated `distinct` -/
 
-/-- Each element of a generated `distinct` is an operator annotated at `τ`. In a context where each
-    of the named constants is declared at `τ`, the element is well-typed at `τ` with no variable
-    in scope. -/
+/-- Each element of a generated `distinct` is an operator annotated at `τ`. In a context that
+    registers `τ` and declares each of the named constants at `τ`, the element is well-typed at
+    `τ` with no variable in scope. -/
 theorem distinctElems_typed {τ : LMonoTy} {names : List String} {C : LContext CoreLParams}
+    (hτ : LMonoTy.knownInstance τ C.knownTypes = true)
     (hlook : ∀ c ∈ names, C.functions[c]? = some (constantFunc c τ).toLFunc) :
     ∀ e ∈ distinctElems τ names, ExprWellTyped C [] e τ := by
   intro e he
   simp only [distinctElems, List.mem_map] at he
   obtain ⟨c, hc, rfl⟩ := he
   have hfind := hlook c hc
-  refine ⟨LExpr.HasTypeA.op, ?_, ?_, ?_, ?_⟩
+  refine ⟨LExpr.HasTypeA.op, ⟨?_, ?_⟩, ⟨?_, ?_, ?_, LExpr.ctorsIn_op⟩⟩
   · intro t ht
     simp [LExpr.binderAnnotations] at ht
+  · intro o t ht
+    simp only [LExpr.opAnnots, Option.toList_some, List.map_cons, List.map_nil,
+      List.mem_singleton, Prod.mk.injEq] at ht
+    obtain ⟨-, rfl⟩ := ht
+    exact hτ
   · intro x ann hx
     simp [LExpr.freeVars] at hx
   · intro o ty ho
@@ -1035,7 +1009,7 @@ theorem genDeclAlias_sound (P : Program) {s : GenState} {b : Bounds}
     exact ⟨DeclsWellTyped.nil _ _, hinv⟩
   simp only [mem_support_pure_iff, Prod.mk.injEq] at hmatch
   obtain ⟨hds, hs'⟩ := hmatch
-  have hnm_fresh : nm ∉ s.reserved := (genDeclTypeName_fresh hnm).1
+  have hnm_fresh : nm ∉ s.reserved := (genDeclName_fresh hnm).1
   let syn : TypeSynonym :=
     { name := nm, typeArgs := (LMonoTy.freeVars body).uniq, type := body }
   have hmk : mkAliasDecl nm body = .type (.syn syn) .empty := rfl
@@ -1183,7 +1157,7 @@ theorem constantFunc_wellTyped {C : LContext CoreLParams} {ts : TypeScopes}
       preconditionsTyped := by intro p hp; simp [constantFunc] at hp
       axiomsTyped := by intro ax hax; simp [constantFunc] at hax
       annotsScoped := by intro e he; simp [constantFunc, Strata.DL.Util.Func.exprs] at he
-      constrNoBody := by intro h; simp [constantFunc] at h }
+      notConstr := rfl }
   · intro v hv
     simp only [constantFunc, ListMap.values, LMonoTy.mkArrow'_nil, hτ] at hv
     exact absurd hv (by simp)
@@ -1215,7 +1189,7 @@ theorem genDeclAbstract_sound (P : Program) {s : GenState} {b : Bounds}
     DeclsWellTyped P s.C [] ds s'.C ∧ Inv s' := by
   refine IsSoundFor.of_mem_pair h ?_
   rw [IsSoundFor.iff_obs]; unfold genDeclAbstract genAbstractType
-  walk [(isSoundFor_self_support (genDeclTypeName (G := SPMF) s.reserved)).obs]
+  walk [(isSoundFor_self_support (genDeclName (G := SPMF) s.reserved)).obs]
   next nm _ ar _ C' hadd =>
     -- `mkAbstractTypeDecl nm ar` declares `{ name := nm, params := replicate ar "_" }`, whose
     -- number of arguments is `ar`.
@@ -1227,7 +1201,7 @@ theorem genDeclAbstract_sound (P : Program) {s : GenState} {b : Bounds}
     rw [harw] at hcon
     exact hcon hadd
   next nm hnm ar _ C' hadd =>
-    have hnm_fresh : nm ∉ s.reserved := (genDeclTypeName_fresh hnm).1
+    have hnm_fresh : nm ∉ s.reserved := (genDeclName_fresh hnm).1
     -- `Inv` preserved via `contextOk_addKnownType`, growing the pool.
     obtain ⟨hkt, hdt⟩ := addKnownType_fields hadd
     have hmono : ∀ (n : String) (v : Nat), s.C.knownTypes[n]? = some v →
@@ -1480,12 +1454,12 @@ theorem genDeclAlias_names {s : GenState} {b : Bounds} {ds : List Decl} {s' : Ge
     NamesStep s ds s' := by
   refine IsSoundFor.of_mem_pair h ?_
   rw [IsSoundFor.iff_obs]; unfold genDeclAlias genAlias mkAliasDecl; dsimp only
-  walk [(isSoundFor_self_support (genDeclTypeName (G := SPMF) s.reserved)).obs,
+  walk [(isSoundFor_self_support (genDeclName (G := SPMF) s.reserved)).obs,
     fun r k => (true_law (DatatypeGen.genFreshNames (G := SPMF) r k)).obs,
     fun tp => (true_law (genNonRecursiveArgTy (G := SPMF) s.baseTypes s.tyCons tp b.tySize)).obs]
   all_goals first
     | exact namesStep_nil
-    | (refine namesStep_single ?_ rfl (genDeclTypeName_fresh ‹_›).1
+    | (refine namesStep_single ?_ rfl (genDeclName_fresh ‹_›).1
        simp [declNames, Decl.names, TypeDecl.names])
 
 /-- Abstract-type step: emits `[.type (.con ..)]` (adds `nm`) or nothing. -/
@@ -1494,10 +1468,10 @@ theorem genDeclAbstract_names {s : GenState} {b : Bounds} {ds : List Decl} {s' :
     NamesStep s ds s' := by
   refine IsSoundFor.of_mem_pair h ?_
   rw [IsSoundFor.iff_obs]; unfold genDeclAbstract genAbstractType
-  walk [(isSoundFor_self_support (genDeclTypeName (G := SPMF) s.reserved)).obs]
+  walk [(isSoundFor_self_support (genDeclName (G := SPMF) s.reserved)).obs]
   all_goals first
     | exact namesStep_nil
-    | (refine namesStep_single ?_ rfl (genDeclTypeName_fresh ‹_›).1
+    | (refine namesStep_single ?_ rfl (genDeclName_fresh ‹_›).1
        simp [declNames, mkAbstractTypeDecl, Decl.names, TypeDecl.names])
 
 /-- Function step: emits `[.func func]` (adds fresh `nm`) or nothing. -/
@@ -1642,152 +1616,6 @@ theorem genDeclsFold_names (n : Nat) {s : GenState} {b : Bounds} {ds : List Decl
       -- disjoint: an emitted-by-step-1 name is reserved in `s₁`, so `rest` avoids it.
       intro x hx1 y hy2 hxy; subst hxy
       exact hn₂.fresh x hy2 (hn₁.emitted_reserved x hx1)
-
-/-! ## Program-level type names are not local type names -/
-
-/-- No type name that the declarations `ds` declare is a local type name. -/
-def TypeNamesNotLocal (ds : List Decl) : Prop :=
-  ∀ x ∈ programNamesOfKind { decls := ds } .type, ¬ StrataGenerators.Stmt.isLocalTypeName x.name
-
-/-- Declarations none of which is a type declaration declare no type name. -/
-theorem typeNamesNotLocal_of_kind {ds : List Decl} (h : ∀ d ∈ ds, declNameKind d ≠ .type) :
-    TypeNamesNotLocal ds := by
-  intro x hx
-  simp only [programNamesOfKind, List.mem_flatMap, List.mem_filter, beq_iff_eq] at hx
-  obtain ⟨d, ⟨hd, hkind⟩, _⟩ := hx
-  exact absurd hkind (h d hd)
-
-/-- `TypeNamesNotLocal` holds of an append when it holds of both parts. -/
-theorem typeNamesNotLocal_append {ds₁ ds₂ : List Decl}
-    (h₁ : TypeNamesNotLocal ds₁) (h₂ : TypeNamesNotLocal ds₂) :
-    TypeNamesNotLocal (ds₁ ++ ds₂) := by
-  intro x hx
-  simp only [programNamesOfKind, List.filter_append, List.flatMap_append, List.mem_append] at hx
-  rcases hx with hx | hx
-  · exact h₁ x hx
-  · exact h₂ x hx
-
-/-- A type declaration none of whose names is a local type name declares no local type name. -/
-theorem typeNamesNotLocal_type {t : TypeDecl} {md : MetaData Expression}
-    (h : ∀ x ∈ t.names, StrataGenerators.Stmt.isLocalTypeName x.name = false) :
-    TypeNamesNotLocal [.type t md] := by
-  intro x hx
-  simp only [programNamesOfKind, declNameKind, Decl.kind, List.filter_cons, List.filter_nil,
-    beq_self_eq_true, ite_true, List.flatMap_cons, List.flatMap_nil, List.append_nil,
-    Decl.names] at hx
-  exact Bool.eq_false_iff.mp (h x hx)
-
-/-- No constant declaration is a type declaration. -/
-theorem constants_kind (τ : LMonoTy) (names : List String) :
-    ∀ d ∈ names.map (mkConstantDecl · τ), declNameKind d ≠ .type := by
-  intro d hd
-  obtain ⟨c, _, rfl⟩ := List.mem_map.mp hd
-  simp [declNameKind, mkConstantDecl, Decl.kind]
-
-/-- No type name that a declaration step emits is a local type name. -/
-theorem genDeclStep_typeNames {s : GenState} {b : Bounds} {ds : List Decl} {s' : GenState}
-    (h : (ds, s') ∈ SPMF.support (genDeclStep (G := SPMF) s b)) :
-    TypeNamesNotLocal ds := by
-  simp only [genDeclStep, mem_support_frequency_iff, List.mem_cons, List.not_mem_nil,
-    or_false, Prod.mk.injEq] at h
-  obtain ⟨w, g, hg, _, hmem⟩ := h
-  rcases hg with ⟨_, rfl⟩ | ⟨_, rfl⟩ | ⟨_, rfl⟩ | ⟨_, rfl⟩ | ⟨_, rfl⟩ | ⟨_, rfl⟩ | ⟨_, rfl⟩ |
-    ⟨_, rfl⟩
-  · -- abstract type
-    simp only [genDeclAbstract, genAbstractType, mem_support_bind_iff, mem_support_pure_iff] at hmem
-    obtain ⟨pr, ⟨nm, hnm, ar, _, rfl⟩, hmatch⟩ := hmem
-    simp only at hmatch
-    split at hmatch <;> simp only [mem_support_pure_iff, Prod.mk.injEq] at hmatch <;>
-      obtain ⟨rfl, _⟩ := hmatch
-    · refine typeNamesNotLocal_type ?_
-      simpa [mkAbstractTypeDecl, TypeDecl.names] using genDeclTypeName_not_local hnm
-    · exact typeNamesNotLocal_of_kind (by simp)
-  · -- alias
-    simp only [genDeclAlias, genAlias, mem_support_bind_iff, mem_support_pure_iff] at hmem
-    obtain ⟨pr, ⟨nm, hnm, k, _, tps, _, body, _, rfl⟩, hmatch⟩ := hmem
-    simp only [mkAliasDecl] at hmatch
-    split at hmatch <;> simp only [mem_support_pure_iff, Prod.mk.injEq] at hmatch <;>
-      obtain ⟨rfl, _⟩ := hmatch
-    · refine typeNamesNotLocal_type ?_
-      simpa [TypeDecl.names] using genDeclTypeName_not_local hnm
-    · exact typeNamesNotLocal_of_kind (by simp)
-  · -- axiom
-    simp only [genDeclAxiom, genAxiom, mem_support_bind_iff, mem_support_pure_iff,
-      Prod.mk.injEq] at hmem
-    obtain ⟨pr, ⟨nm, _, e, _, rfl⟩, rfl, _⟩ := hmem
-    exact typeNamesNotLocal_of_kind (by simp [declNameKind, mkAxiomDecl, Decl.kind])
-  · -- distinct
-    simp only [genDeclDistinct, mem_support_bind_iff] at hmem
-    obtain ⟨⟨nm, τ, cs⟩, _, hmatch⟩ := hmem
-    split at hmatch
-    · split at hmatch
-      · simp only [mem_support_pure_iff, Prod.mk.injEq] at hmatch
-        obtain ⟨rfl, _⟩ := hmatch
-        refine typeNamesNotLocal_append
-          (typeNamesNotLocal_of_kind (constants_kind τ cs)) ?_
-        exact typeNamesNotLocal_of_kind (by simp [declNameKind, mkDistinctDecl, Decl.kind])
-      · simp only [mem_support_pure_iff, Prod.mk.injEq] at hmatch
-        obtain ⟨rfl, _⟩ := hmatch
-        exact typeNamesNotLocal_of_kind (by simp)
-    · simp only [mem_support_pure_iff, Prod.mk.injEq] at hmatch
-      obtain ⟨rfl, _⟩ := hmatch
-      exact typeNamesNotLocal_of_kind (by simp)
-  · -- datatype block
-    simp only [genDeclDatatype, mem_support_bind_iff] at hmem
-    obtain ⟨block, _, hmatch⟩ := hmem
-    split at hmatch
-    · rename_i hgate
-      cases hadd : @LContext.addMutualBlock CoreLParams _ instInhabitedPUnit _
-          _ s.C block with
-      | error e =>
-        rw [hadd] at hmatch
-        simp only [mem_support_pure_iff, Prod.mk.injEq] at hmatch
-        obtain ⟨rfl, _⟩ := hmatch
-        exact typeNamesNotLocal_of_kind (by simp)
-      | ok C' =>
-        rw [hadd] at hmatch
-        simp only [mem_support_pure_iff, Prod.mk.injEq] at hmatch
-        obtain ⟨rfl, _⟩ := hmatch
-        refine typeNamesNotLocal_type ?_
-        intro x hx
-        simp only [TypeDecl.names, List.mem_map] at hx
-        obtain ⟨d, hd, rfl⟩ := hx
-        simp only [List.all_eq_true, Bool.and_eq_true, Bool.not_eq_true'] at hgate
-        exact (hgate d hd).2
-    · simp only [mem_support_pure_iff, Prod.mk.injEq] at hmatch
-      obtain ⟨rfl, _⟩ := hmatch
-      exact typeNamesNotLocal_of_kind (by simp)
-  · -- function
-    simp only [genDeclFunction, mem_support_bind_iff] at hmem
-    obtain ⟨func₀, _, nm, _, hmatch⟩ := hmem
-    split at hmatch <;> simp only [mem_support_pure_iff, Prod.mk.injEq] at hmatch <;>
-      obtain ⟨rfl, _⟩ := hmatch
-    · exact typeNamesNotLocal_of_kind (by simp [declNameKind, Decl.kind])
-    · exact typeNamesNotLocal_of_kind (by simp)
-  · -- procedure
-    simp only [genDeclProcedure, mem_support_bind_iff, mem_support_pure_iff,
-      Prod.mk.injEq] at hmem
-    obtain ⟨proc₀, _, nm, _, rfl, _⟩ := hmem
-    exact typeNamesNotLocal_of_kind (by simp [declNameKind, Decl.kind])
-  · -- recursive function block
-    rcases genDeclRecFuncBlock_support hmem with ⟨rfl, _⟩ | ⟨_, _, _, _, _, _, _, _, _, _, _, _,
-      rfl, _⟩
-    · exact typeNamesNotLocal_of_kind (by simp)
-    · exact typeNamesNotLocal_of_kind (by simp [declNameKind])
-
-/-- No type name that the declaration fold emits is a local type name. -/
-theorem genDeclsFold_typeNames (n : Nat) {s : GenState} {b : Bounds} {ds : List Decl}
-    {s' : GenState} (h : (ds, s') ∈ SPMF.support (genDeclsFold (G := SPMF) s b n)) :
-    TypeNamesNotLocal ds := by
-  induction n generalizing s ds s' with
-  | zero =>
-    simp only [genDeclsFold, mem_support_pure_iff, Prod.mk.injEq] at h
-    obtain ⟨rfl, _⟩ := h
-    exact typeNamesNotLocal_of_kind (by simp)
-  | succ n ih =>
-    simp only [genDeclsFold, mem_support_bind_iff, mem_support_pure_iff, Prod.mk.injEq] at h
-    obtain ⟨⟨ds₁, s₁⟩, hstep, ⟨rest, s₂⟩, hrest, rfl, _⟩ := h
-    exact typeNamesNotLocal_append (genDeclStep_typeNames hstep) (ih hrest)
 
 /-- `getNames.Nodup` from the fold's `declNames`-Nodup: an `Identifier Unit` list
     is `Nodup` iff its `.name` projection is (the metadata is `Unit`, always
@@ -2115,7 +1943,7 @@ theorem wellKindedTy_of_mkArrow'_out {C : LContext CoreLParams} {out : LMonoTy} 
 /-- `programContext` registers the built-in types at their arities. -/
 theorem simpleTyArities_programContext : SimpleTyArities programContext :=
   ⟨coreKnownTypes_getElem? _ _ (by decide), coreKnownTypes_getElem? _ _ (by decide),
-    coreKnownTypes_getElem? _ _ (by decide), coreKnownTypes_getElem? _ _ (by decide),
+    coreKnownTypes_strTyName, coreKnownTypes_getElem? _ _ (by decide),
     coreKnownTypes_getElem? _ _ (by decide), coreKnownTypes_getElem? _ _ (by decide),
     coreKnownTypes_getElem? _ _ (by decide), coreKnownTypes_getElem? _ _ (by decide)⟩
 

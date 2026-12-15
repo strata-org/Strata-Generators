@@ -172,18 +172,14 @@ theorem genFuncParts_complete (genRecursive : SPMF Bool) (fctx : FVarCtx) (octx 
     · rfl
   simp only [genFuncParts, mem_support_bind_iff, mem_support_pure_iff]
   -- The witnesses are the parts of the function itself.
-  refine ⟨func.isConstr, mem_support_genRareFlag _,
-          func.body, ?_,
+  refine ⟨func.body, ?_,
           func.preconditions, ?_,
           func.axioms, ?_,
           func.isRecursive, hRec,
           func.measure, ?_,
           func.attr.toList, ?_,
-          func.lemmas, mem_support_genNameList_iff depth _ |>.mpr ⟨hLemmasLen, hLemmasReach⟩, rfl⟩
-  · cases hc : func.isConstr
-    · rw [ite_eq_right (by simp)]
-      exact genOptExpr_complete _ _ func.typeArgs depth func.output func.body hBodyReach
-    · rw [ite_eq_left rfl, hwt.constrNoBody hc, mem_support_pure_iff]
+          func.lemmas, mem_support_genNameList_iff depth _ |>.mpr ⟨hLemmasLen, hLemmasReach⟩, ?_⟩
+  · exact genOptExpr_complete _ _ func.typeArgs depth func.output func.body hBodyReach
   · exact genPreconditions_complete _ func.inputs func.typeArgs depth _
       func.preconditions hPreLen hPreReach hPreMd
   · rw [mem_support_listOfMaxLength_iff]
@@ -199,6 +195,12 @@ theorem genFuncParts_complete (genRecursive : SPMF Bool) (fctx : FVarCtx) (octx 
   · rw [mem_support_listOfMaxLength_iff]
     refine ⟨by rw [Array.length_toList]; exact hAttrLen, fun a ha => ?_⟩
     exact genFuncAttr_complete depth a (hAttrIdx a ha) (hAttrBase a ha)
+  · -- The generator marks no function as a constructor; `FuncWellTyped` rules one out.
+    have hconstr := hwt.notConstr
+    revert hconstr
+    cases func
+    rintro rfl
+    rfl
 
 /-- **Completeness of `genFunction`.** The support of `genFunction` holds each well-typed
     function whose formals `avoid` does not flag and whose parts the smaller generators reach.

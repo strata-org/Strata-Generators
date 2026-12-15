@@ -91,16 +91,10 @@ def functionFvarsAnnotatedBy (tyMap : Map (Identifier Unit) LMonoTy) (func : Fun
 
 -- ── The known types and the context for `Function.typeCheck` ──────────────
 
-/-- The known types. The list covers each base type and each type constructor that the generator can
-    make. `Function.typeCheck` needs it to resolve the alias of an arrow, of a `Map` and of a
-    `Sequence`. -/
-def funcCheckKnownTypes : Lambda.KnownTypes :=
-  open Lambda.LTy.Syntax in
-  Lambda.makeKnownTypes ([t[∀a b. %a → %b],
-    t[bool], t[int], t[string], t[real], t[regex],
-    t[∀n. bitvec n],
-    t[∀a b. Map %a %b],
-    t[∀a. Sequence %a]].map (fun k => k.toKnownType!))
+/-- The known types: `resolveKnownTypes`, which covers each base type and each type constructor
+    that the generator can make. `Function.typeCheck` needs it to resolve the alias of an arrow, of
+    a `Map` and of a `Sequence`. -/
+def funcCheckKnownTypes : Lambda.KnownTypes := resolveKnownTypes
 
 /-- An `LContext` that holds `coreFactory` and each known type that the generator needs. It is the
     same context as the `resolveLContext` that the tests for an expression use. -/

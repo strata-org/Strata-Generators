@@ -192,8 +192,8 @@ are therefore in sorted order, because the distribution of the generator must no
 the order of the iteration over a hash map. -/
 
 /-- The nullary type constructors that Strata Core knows. These are the base types that the
-    generator can refer to: `TriggerGroup`, `Triggers`, `bool`, `int`, `real`, `regex` and
-    `string`.
+    generator can refer to: `TriggerGroup`, `Triggers`, `bool`, `int`, `real`, `regex`, `string`
+    and the four other string carriers `cpString`, `u16String`, `u32String` and `u8String`.
 
     The list holds each entry of the register at arity 0. `coreNullary_arity` needs the list to
     be *exactly* that register, because that is the direction which turns `argsWellKinded` back
@@ -230,9 +230,12 @@ def defaultTyCons : List KnownTyCon :=
 -- upstream registers a new primitive, then the guard that fails says which list grew. No other
 -- part of the build depends on these two values.
 #guard defaultBaseTypes ==
-  ["TriggerGroup", "Triggers", "bool", "int", "real", "regex", "string"]
+  ["TriggerGroup", "Triggers", "bool", "cpString", "int", "real", "regex", "string",
+   "u16String", "u32String", "u8String"]
 #guard coreAppliedTyCons == [("Map", 2), ("Sequence", 1), ("Set", 1), ("bitvec", 1)]
 #guard defaultTyCons == [("Map", 2), ("Sequence", 1), ("Set", 1)]
+-- The default pool holds every base type name that the type generator draws.
+#guard nullaryBaseTypeNames.all defaultBaseTypes.contains
 
 /-! ## How the generator makes a name
 
@@ -349,8 +352,8 @@ abbrev BlockRef := String × LMonoTys
 
     `pickBaseType` has no parameter for the pool of base types. `genBaseTy` takes the pool
     `baseTypes` from the caller, because the proof of soundness quantifies over that pool.
-    Therefore `genBaseTy` cannot call `pickBaseType`. The two functions agree on the default
-    pool, because `defaultBaseTypes` equals `nullaryBaseTypeNames`. -/
+    Therefore `genBaseTy` cannot call `pickBaseType`. The default pool `defaultBaseTypes` holds
+    every name of `nullaryBaseTypeNames`, and also `Triggers` and `TriggerGroup`. -/
 def genBaseTy [Gen G] (baseTypes : List String) : G LMonoTy :=
   oneOf ((fun () => pickBitvecWidth) ::
          baseTypes.map (fun b => (fun () => pure (.tcons b [])))) (by simp)

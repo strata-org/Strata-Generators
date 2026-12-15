@@ -168,13 +168,6 @@ theorem StmtsTyVarsWithin.exit {l : String} {md : MetaData Expression} :
   simp only [stmtsCollect_cons, stmtCollect, stmtOwnCollect, stmtsCollect_nil, List.append_nil,
     List.not_mem_nil] at hv
 
-/-- A type declaration mentions nothing. -/
-theorem StmtsTyVarsWithin.typeDecl {tc : TypeConstructor} {md : MetaData Expression} :
-    StmtsTyVarsWithin tvars [Stmt.typeDecl tc md] := by
-  intro v hv
-  simp only [stmtsCollect_cons, stmtCollect, stmtOwnCollect, stmtsCollect_nil, List.append_nil,
-    List.not_mem_nil] at hv
-
 /-- A command of the core language, other than a call, mentions only type variables of `tvars`
     when its declared types and its expressions do. -/
 theorem cmdCollect_cmd_within (c : Cmd Expression)
@@ -469,21 +462,12 @@ theorem genCmdStmt_tyVars (hsc : OpsScoped tvars octx pctx) (C : LContext CoreLP
   exact genCmd_tyVars hsc d ctx hctx _ ‹_›
 
 /-- A generated `exit` declares nothing and keeps the scope. -/
-theorem genExitStmt_tyVars (labels : List String) (C : LContext CoreLParams) (ctx : VarCtx)
+theorem genExitStmt_tyVars (labels : List String) (ctx : VarCtx)
     (hctx : ∀ ty ∈ ctx.values, tyVarsWithin tvars ty = true) (r : GenStmtResult)
-    (hr : r ∈ SPMF.support (genExitStmt (G := SPMF) labels C ctx)) :
+    (hr : r ∈ SPMF.support (genExitStmt (G := SPMF) labels ctx)) :
     DeclsWithin tvars r.stmts r.outCtx := by
   revert r; show IsSoundFor _ _; rw [IsSoundFor.iff_obs]; unfold genExitStmt; walk
   exact And.intro StmtsTyVarsWithin.exit hctx
-
-/-- A generated type declaration declares no local variable and keeps the scope. -/
-theorem genTypeDeclStmt_tyVars (C : LContext CoreLParams) (ctx : VarCtx) (d : Nat)
-    (hctx : ∀ ty ∈ ctx.values, tyVarsWithin tvars ty = true) (r : GenStmtResult)
-    (hr : r ∈ SPMF.support (genTypeDeclStmt (G := SPMF) C ctx d)) :
-    DeclsWithin tvars r.stmts r.outCtx := by
-  revert r; show IsSoundFor _ _; rw [IsSoundFor.iff_obs, genTypeDeclStmt]
-  walk [(isSoundFor_self_support (genTypeConstructor _)).obs]
-  exact And.intro StmtsTyVarsWithin.typeDecl hctx
 
 -- ── The statement-level invariant (mutual over genStmt / genStmtChain) ────────
 
@@ -503,8 +487,7 @@ theorem genStmt_tyVars (hsc : OpsScoped tvars octx pctx) (procs : ProcSigCtx)
   revert r; show IsSoundFor _ _; rw [IsSoundFor.iff_obs]
   cases n <;> rw [genStmt] <;>
     walk [(isSoundFor_self_support (genCmdStmt _ _ _ _ _ _ _)).obs,
-      (isSoundFor_self_support (genExitStmt _ _ _)).obs,
-      (isSoundFor_self_support (genTypeDeclStmt _ _ _)).obs,
+      (isSoundFor_self_support (genExitStmt _ _)).obs,
       (isSoundFor_self_support (genCallStmt _ _ _ _ _ _ _ _)).obs,
       (isSoundFor_self_support (genCallStmtMatch _ _ _ _ _ _ _ _)).obs,
       (isSoundFor_self_support (genFreshLabel _)).obs,
@@ -515,8 +498,7 @@ theorem genStmt_tyVars (hsc : OpsScoped tvars octx pctx) (procs : ProcSigCtx)
       (isSoundFor_self_support (genInvariants _ _ _ _ _ _)).obs]
   all_goals first
     | exact genCmdStmt_tyVars hsc C ctx _ hctx _ ‹_›
-    | exact genExitStmt_tyVars labels C ctx hctx _ ‹_›
-    | exact genTypeDeclStmt_tyVars C ctx _ hctx _ ‹_›
+    | exact genExitStmt_tyVars labels ctx hctx _ ‹_›
     | exact genCallStmt_tyVars hsc procs C ctx _ hctx hsigs _ ‹_›
     | exact genCallStmtMatch_tyVars hsc procs C ctx _ hctx hsigs _ ‹_›
     | exact And.intro (StmtsTyVarsWithin.block
@@ -550,18 +532,18 @@ theorem genStmtChain_tyVars (hsc : OpsScoped tvars octx pctx) (procs : ProcSigCt
     (ctx : VarCtx) (size len : Nat) (hctx : ∀ ty ∈ ctx.values, tyVarsWithin tvars ty = true)
     (hsigs : ∀ s ∈ procs, ∀ ty ∈ (s.M ++ s.I ++ s.O).values, ∀ v ∈ ty.freeVars,
       v ∈ s.typeArgs)
-    (result : List Statement × LContext CoreLParams × VarCtx)
+    (result : List Statement × VarCtx)
     (hr : result ∈ SPMF.support
       (genStmtChain (G := SPMF) octx tvars immutableVars procs labels C ctx pctx size len
         maxStmtSeqLen)) :
-    DeclsWithin tvars result.1 result.2.2 := by
+    DeclsWithin tvars result.1 result.2 := by
   revert result; show IsSoundFor _ _; rw [IsSoundFor.iff_obs]
   cases len <;> rw [genStmtChain] <;>
     walk [(isSoundFor_self_support (genStmt _ _ _ _ _ _ _ _ _ _)).obs,
       (isSoundFor_self_support (genStmtChain _ _ _ _ _ _ _ _ _ _ _)).obs]
   · exact And.intro StmtsTyVarsWithin.nil hctx
   · have hhead := genStmt_tyVars hsc procs labels C ctx size hctx hsigs _ ‹_›
-    have htail := genStmtChain_tyVars hsc procs labels _ _ size _ hhead.2 hsigs _ ‹_›
+    have htail := genStmtChain_tyVars hsc procs labels C _ size _ hhead.2 hsigs _ ‹_›
     exact And.intro (StmtsTyVarsWithin.append hhead.1 htail.1) htail.2
 termination_by (size, 1, len)
 

@@ -44,8 +44,8 @@ def fnBodyPreservation : TestDecl :=
     genAndCheckFunctionBodyPreservation
 
 /-- Completeness of the type checker for a function: `Function.typeCheck` accepts each
-    generated function, except one with a reserved name or a parameter named like a function
-    (`checkerRejectionExpected`). Any other rejection is a failure. -/
+    generated function, except one with a reserved name, a parameter named like a function or a
+    constructor mark (`checkerRejectionExpected`). Any other rejection is a failure. -/
 @[strata_property]
 def fnTypeCheckComplete : TestDecl :=
   (TestDecl.property "function: typeCheck accepts generated functions (completeness)"

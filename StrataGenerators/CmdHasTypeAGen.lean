@@ -292,37 +292,45 @@ theorem scopesCtxOk_of_corresponds {C : LContext CoreLParams} {ts : TypeScopes} 
   obtain ⟨q, hq, rfl⟩ := List.mem_map.mp hp
   exact hCorr.1 q.1 q.2 (Map.find?_of_mem_of_functional ctx q.1 q.2 hFun hq)
 
-/-- `binderAnnotsKnownIn C.knownTypes` decides `BinderAnnotsKnown C`. -/
-theorem binderAnnotsKnownIn_iff {C : LContext CoreLParams} {e : LExpr'} :
-    binderAnnotsKnownIn C.knownTypes e = true ↔ BinderAnnotsKnown C e := by
-  simp only [binderAnnotsKnownIn, List.all_eq_true, BinderAnnotsKnown]
+/-- `annotsKnownIn C.knownTypes` decides `AnnotsKnown C`: every binder and operator annotation
+    is a known instance of the types of `C`. -/
+theorem annotsKnownIn_iff {C : LContext CoreLParams} {e : LExpr'} :
+    annotsKnownIn C.knownTypes e = true ↔ AnnotsKnown C e := by
+  simp only [annotsKnownIn, Bool.and_eq_true, List.all_eq_true]
+  constructor
+  · rintro ⟨hb, ho⟩
+    exact ⟨hb, fun o t ht => ho (o, t) ht⟩
+  · rintro ⟨hb, ho⟩
+    exact ⟨hb, fun p hp => ho p.1 p.2 hp⟩
 
-/-- An expression that `genLExpr` draws from the scope `ctx` and whose binder annotations are
-    known instances in `C` is well-typed at its type in the variable scopes of a context `Γ` that
-    agrees with `ctx`, when the operators and schemes agree with `C` and the scope is functional. -/
+/-- An expression that `genLExpr` draws from the scope `ctx` and whose binder and operator
+    annotations are known instances in `C` is well-typed at its type in the variable scopes of a
+    context `Γ` that agrees with `ctx`, when the operators and schemes agree with `C` and the
+    scope is functional. -/
 theorem genLExpr_exprWellTyped_of_known {C : LContext CoreLParams} {ts : TypeScopes}
     {octx : OpCtx} {pctx : PolyOpCtx} (hops : ExprCtxOk C ts [] octx pctx) {ctx : VarCtx}
     {Γ : TContext Unit} (hCorr : VarCtxCorresponds ctx Γ) (hFun : Map.Functional ctx)
     {tvars : List TyIdentifier} {depth : Nat} {τ : LMonoTy} {e : LExpr'}
     (he : e ∈ SPMF.support
       (genLExpr (G := SPMF) ctx.toFVarCtx octx pctx tvars [] depth τ))
-    (hknown : binderAnnotsKnownIn C.knownTypes e = true) : ExprWellTyped C Γ.types e τ :=
+    (hknown : annotsKnownIn C.knownTypes e = true) : ExprWellTyped C Γ.types e τ :=
   ⟨genLExpr_sound ctx.toFVarCtx octx pctx tvars [] depth τ _ e he,
-    binderAnnotsKnownIn_iff.mp hknown,
+    annotsKnownIn_iff.mp hknown,
     genLExpr_scopesAnnotAgree (scopesCtxOk_of_corresponds hops hCorr hFun) he⟩
 
 /-- The expression that `knownOrTrue kt` keeps from a `bool` expression that is well-typed when
-    its binder annotations are known instances of `kt` is well-typed at `bool`: it is that
-    expression or the constant `true`. -/
+    its binder and operator annotations are known instances of `kt` is well-typed at `bool`: it is
+    that expression or the constant `true`. -/
 theorem knownOrTrue_exprWellTyped {C : LContext CoreLParams} {ts : TypeScopes}
     {kt : Lambda.KnownTypes} {e : LExpr'}
-    (he : binderAnnotsKnownIn kt e = true → ExprWellTyped C ts e .bool) :
+    (he : annotsKnownIn kt e = true → ExprWellTyped C ts e .bool) :
     ExprWellTyped C ts (knownOrTrue kt e) .bool := by
   unfold knownOrTrue
   split
   · rename_i hknown
     exact he hknown
-  · exact ⟨LExpr.HasTypeA.const rfl, annotsOk_of_empty rfl rfl rfl rfl⟩
+  · exact ⟨LExpr.HasTypeA.const rfl, annotsOk_of_empty rfl rfl rfl rfl
+      (LExpr.ctorsIn_const.mpr rfl)⟩
 
 /-- A well-typed command stays well-typed when its output scopes are replaced by equivalent
     ones: scopes with the same lookup for every name. -/
@@ -675,9 +683,9 @@ def GenLExprComplete (fctx : FVarCtx) (octx : OpCtx) (tvars : List TyIdentifier)
   ∀ τ e, LExpr.HasTypeA (T := LExprParams') [] e τ →
     e ∈ SPMF.support (genLExpr (G := SPMF) fctx octx [] tvars [] depth τ)
 
-/-- `knownOrTrue` keeps an expression whose binder annotations are known. -/
+/-- `knownOrTrue` keeps an expression whose binder and operator annotations are known. -/
 theorem knownOrTrue_of_known {kt : Lambda.KnownTypes} {e : LExpr'}
-    (hknown : binderAnnotsKnownIn kt e = true) : knownOrTrue kt e = e := by
+    (hknown : annotsKnownIn kt e = true) : knownOrTrue kt e = e := by
   simp only [knownOrTrue, hknown, ite_true]
 
 -- ── The typing of a sequence of commands, as a chain ────────────────

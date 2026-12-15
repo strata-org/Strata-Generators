@@ -30,15 +30,16 @@ Do not use these generators in place of the Basalt primitives elsewhere in the
 suite. They are biased on purpose, and a biased generator is a poor input for the
 properties about types and round trips, because those properties want broad
 coverage. These generators supply the constant leaves
-`genStrConst`, `genRealConst` and `genBitvecConst` in `HasTypeAGen/Core.lean`,
+`genStrConstOf`, `genRealConst` and `genBitvecConst` in `HasTypeAGen/Core.lean`,
 which is what the SMT-agreement property exercises.
 
 Each generator here is **complete**: its support is the whole type. Therefore
 these generators narrow nothing that the completeness proofs quantify over.
 Where a generator is biased, an explicit branch with a lower weight carries
-completeness. These branches are the geometric tail of `genRat` and the uniform
-fallback of `genBiasedBitVec`. A `*_support_set` lemma in `HasTypeAGen.lean`
-witnesses each one.
+completeness. These branches are the geometric tails of `genRat` and
+`genCarrierUnit`, the `listOf` tail of `genShortList` and the uniform fallback of
+`genBiasedBitVec`. A completeness lemma in `HasTypeAGen.lean` witnesses each one:
+`genRat_complete`, `genStrOf_complete` and `genBiasedBitVec_complete`.
 
 ## The shape that the proofs need
 
@@ -47,7 +48,7 @@ and `HasTypeAGenOpsConsistent.lean` take the constant leaves apart as one `bind`
 and then one `pure`:
 
 ```lean
-simp only [genStrConst, ..., SPMF.mem_support_bind_iff, SPMF.mem_support_pure_iff, ...] at he
+simp only [genStrConstOf, ..., SPMF.mem_support_bind_iff, SPMF.mem_support_pure_iff, ...] at he
 · obtain ⟨s, _, rfl⟩ := he; exact .const
 ```
 
@@ -59,8 +60,8 @@ depend on the outer `do let v ← gen; pure (.const … v)` shape. Keep that sha
 namespace StrataGenerators.PrimitiveGens
 
 /-- An unbounded geometric `Nat` generator, a two-branch `oneOf` between `0` and `(· + 1)`.
-    Only the completeness tail of `genRat` uses it. Every other branch in this
-    file samples uniformly with `chooseNat`.
+    Only the completeness tails of `genRat` and `genCarrierUnit` use it. Every other
+    branch in this file samples uniformly with `chooseNat` or `elements`.
 
     A local copy of Basalt's geometric `Nat` generator, definitionally the same as
     it, for the same reason that `HasTypeAGen/Core.lean` holds one. -/
@@ -97,11 +98,12 @@ partial_fixpoint
     6. **Astral plane, 4 UTF-8 bytes**: `𝕊` and an emoji.
 
     The pool stays within the SMT-LIB string alphabet, the codepoints `0x0` to `0x2FFFF`,
-    because a string constant is an `SmtStr` and holds no codepoint above it.
+    so that each entry fits every carrier from `codePoints` up, and `smt` in particular.
 
     The pool does *not* include the surrogates `0xD800` to `0xDFFF`. They are not
     valid Lean `Char`s, and `Char.ofNat` folds them silently to a replacement
-    character. Then the pool would tell a lie about its contents. -/
+    character, so `interestingChars` would tell a lie about its contents.
+    `interestingUnits` holds them, because a carrier string is a list of numbers. -/
 def interestingCodepoints : List Nat :=
   -- 1. ASCII printable
   [ 0x41, 0x7A, 0x30, 0x20, 0x7E
@@ -171,8 +173,7 @@ theorem nonAsciiChars_are_nonAscii : ∀ c ∈ nonAsciiChars, c.toNat ≥ 0x80 :
 def genNonAsciiChar [Gen G] : G Char :=
   elements nonAsciiChars nonAsciiChars_ne_nil
 
-/-- The upper limit on the length that the primary branch of
-    `genInterestingString` draws.
+/-- The upper limit on the length that the primary branch of `genShortList` draws.
 
     The limit is small on purpose. Above a few characters, a longer string mostly
     stresses how the printer handles digits and escapes. It does not stress the
@@ -181,49 +182,87 @@ def genNonAsciiChar [Gen G] : G Char :=
     query. -/
 def strMaxLen : Nat := 8
 
-/-- A string over `genInterestingChar`, biased toward **short but not empty**.
+/-- A list of draws from `g`, biased toward **short but not empty**.
+
+    **Why the generator does not use plain `listOf`.** `listOf` recurses through
+    `pick`, so it stops at once half of the time. Its own documentation says that
+    it gives the empty list half of the time, and that a production generator must
+    therefore use another combinator. About half of the draws from `listOf` are
+    empty. Such a draw exercises no element, so it halves the effective yield of
+    each string property.
+
+    Therefore the primary branch, with weight 7, draws a length uniformly from
+    `[1, strMaxLen]` and then fills it. The mean length of its results is 4.
+
+    The branch with weight 1 is plain `listOf`, and it keeps the generator
+    **complete**: every list of draws, of every length, is reachable. This branch
+    has the same shape as `genRat` and `genBiasedBitVec`: a bias, and then a tail
+    for completeness.
+
+    The tail also keeps `[]` reachable, and this is wanted. The empty string is a
+    true edge case: `Str.Length "" = 0`, the identity law of `Str.Concat` on both
+    sides, and a call to `str.substr` that is out of range. Therefore the
+    generator does not use `nonEmptyListOf`, which makes `[]` unreachable. -/
+def genShortList [Gen G] {α : Type} (g : G α) : G (List α) :=
+  frequency
+    [ (7, fun () => do
+        let k ← chooseNat 1 strMaxLen (by unfold strMaxLen; omega)
+        vectorOf k g)
+    , (1, fun () => listOf g) ]
+    (by simp)
+
+/-- A string over `genInterestingChar`, of a length that `genShortList` draws.
 
     The generator mixes ASCII and non-ASCII characters in one string, which is
     important. A string that is *partly* multi-byte is where a confusion between a
     codepoint index and a byte index in `Str.At`, `Str.Substr` or `Str.IndexOf`
     becomes visible. A string that is fully ASCII, or fully astral, can agree by
-    accident.
-
-    **Why the generator does not use plain `listOf`.** `listOf` recurses through
-    `pick`, so it stops at once half of the time. Its own documentation says that
-    it gives the empty list half of the time, and that a production generator must
-    therefore use another combinator. About half of the draws from `listOf` on
-    this character pool are `""`. Such a draw exercises no codepoint, so it halves
-    the effective yield of each string property. It also holds the rate of
-    non-ASCII draws down, because an empty draw holds only ASCII characters.
-
-    Therefore the primary branch, with weight 7, draws a length uniformly from
-    `[1, strMaxLen]` and then fills it. Most of its results hold a non-ASCII
-    character, and the mean length is 4.
-
-    The branch with weight 1 is plain `listOf`, and it keeps the generator
-    **complete**. The primary branch alone limits the length to `strMaxLen`. That
-    limit falsifies `genInterestingString_support_set`, and it forces a bound on
-    the length into `AllTypesSimple.strConst`. This branch has the same shape as
-    `genRat` and `genBiasedBitVec`: a bias, and then a tail for completeness.
-
-    The tail also keeps `""` reachable, and this is wanted. The empty string is a
-    true edge case: `Str.Length "" = 0`, the identity law of `Str.Concat` on both
-    sides, and a call to `str.substr` that is out of range. Therefore the
-    generator does not use `nonEmptyListOf`, which makes `""` unreachable. -/
+    accident. -/
 def genInterestingString [Gen G] : G String :=
+  String.ofList <$> genShortList genInterestingChar
+
+/-- Elements that straddle the boundaries between the string carriers, then every entry of
+    `interestingCodepoints`, which covers the boundaries of the SMT-LIB and Strata escape
+    functions. A carrier keeps the entries below its own bound. -/
+def interestingUnits : List Nat :=
+  -- The UTF-8 length changes.
+  [ 0x80, 0x7FF, 0x800, 0x10000
+  -- The UTF-8 byte classes: the last continuation byte, the two lead bytes that never occur, the
+  -- first and last lead bytes of each length, and the first byte above the last lead byte.
+  , 0xBF, 0xC0, 0xC1, 0xC2, 0xDF, 0xE0, 0xEF, 0xF0, 0xF4, 0xF5
+  -- The byte and UTF-16 unit limits, and the surrogates.
+  , 0x100, 0xD7FF, 0xD800, 0xDBFF, 0xDC00, 0xDFFF, 0xFFFF
+  -- The code point limit, the SMT-LIB alphabet limit, and the 31-bit and 32-bit limits.
+  , 0x10FFFF, 0x110000, 0x2FFFF, 0x30000, 0x7FFFFFFF, 0x80000000, 0xFFFFFFFF ]
+    ++ interestingCodepoints
+
+-- No element of `interestingUnits` occurs twice.
+#guard interestingUnits.eraseDups.length == interestingUnits.length
+
+/-- An element for a string of carrier `c`: usually one of `interestingUnits` below `c`'s bound,
+    or the largest unit, `c.bound - 1`, and otherwise a geometric `Nat`. The geometric branch is
+    unbounded, so the result is not always below the bound; `genStrOf` reduces it. -/
+def genCarrierUnit [Gen G] (c : Strata.Str.Carrier) : G Nat :=
   frequency
-    [ (7, fun () => do
-        let k ← chooseNat 1 strMaxLen (by unfold strMaxLen; omega)
-        String.ofList <$> vectorOf k genInterestingChar)
-    , (1, fun () => String.ofList <$> listOf genInterestingChar) ]
+    [ (7, fun () => elements ((c.bound - 1) :: interestingUnits.filter (· < c.bound))
+        (List.cons_ne_nil _ _))
+    , (1, fun () => natArbGeom) ]
     (by simp)
 
-/-- An SMT-LIB string drawn from `genInterestingString`. Every pool codepoint is in the SMT-LIB
-    alphabet, so the conversion keeps each character. -/
-def genInterestingSmtStr [Gen G] : G Strata.SmtStr := do
-  let s ← genInterestingString
-  pure (Strata.SmtStr.ofString! s)
+/-- Reducing each element of a list modulo `c`'s bound gives a list that fits carrier `c`. -/
+theorem carrier_wf_map_mod (c : Strata.Str.Carrier) (l : List Nat) :
+    c.wf (l.map (· % c.bound)) = true := by
+  rw [Strata.Str.Carrier.wf_iff]
+  intro u hu
+  obtain ⟨n, _, rfl⟩ := List.mem_map.mp hu
+  exact Nat.mod_lt n (Nat.lt_of_lt_of_le (by decide) (Strata.Str.Carrier.bound_ge_bytes c))
+
+/-- A string of carrier `c`, built from a short list of `genCarrierUnit` draws, each reduced
+    below `c`'s bound. A list already below the bound is unchanged, so every string of the
+    carrier is reachable. -/
+def genStrOf [Gen G] (c : Strata.Str.Carrier) : G (Strata.Str.StrOf c) := do
+  let l ← genShortList (genCarrierUnit c)
+  pure (Strata.Str.StrOf.mk (l.map (· % c.bound)) (carrier_wf_map_mod c l))
 
 /-- A string that contains **one or more** non-ASCII characters.
 

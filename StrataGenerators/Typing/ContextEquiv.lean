@@ -1,5 +1,6 @@
 import Strata.Languages.Core.Typing.Spec.TypingSpec
 import Strata.Languages.Core.Typing.Props.FactoryRegistrationProps
+import Strata.Languages.Core.Typing.Props.TypingSpecProps
 import StrataGenerators.Typing.FactoryLookup
 
 /-!
@@ -133,22 +134,24 @@ theorem LookupEquiv.wellKindedTy {C D : LContext CoreLParams} (h : LookupEquiv C
 theorem ScopesAnnotAgree.of_functions {C D : LContext CoreLParams} {ts : TypeScopes}
     {e : Expression.Expr} (h : ∀ nm : String, C.functions[nm]? = D.functions[nm]?)
     (hagree : ScopesAnnotAgree C ts e) : ScopesAnnotAgree D ts e := by
-  refine ⟨hagree.fvarsDeclared, ?_, ?_⟩
+  refine ⟨hagree.fvarsDeclared, ?_, ?_, ?_⟩
   · intro o ty hmem
     simp only [← h]
     exact hagree.opsInstantiate o ty hmem
   · intro o hmem
     simp only [← h]
     exact hagree.opsKnown o hmem
+  · refine LExpr.ctorsIn_mono (Factory.isGroundConstr_mono fun nm f hf => ?_) hagree.ctorsKnown
+    rw [← h nm]
+    exact hf
 
 /-- A well-typed expression stays well typed in a lookup-equivalent context. -/
 theorem ExprWellTyped.transport {C D : LContext CoreLParams} {ts : TypeScopes}
     {e : Expression.Expr} {mty : LMonoTy} (h : LookupEquiv C D)
     (he : ExprWellTyped C ts e mty) : ExprWellTyped D ts e mty := by
-  obtain ⟨hty, hbinder, hagree⟩ := he
-  refine ⟨hty, ?_, ScopesAnnotAgree.of_functions h.functions hagree⟩
-  simp only [BinderAnnotsKnown, ← h.knownTypes]
-  exact hbinder
+  obtain ⟨hty, hannots, hagree⟩ := he
+  exact ⟨hty, hannots.of_knownTypes_eq h.knownTypes.symm,
+    ScopesAnnotAgree.of_functions h.functions hagree⟩
 
 /-- A well-typed imperative command stays well typed in a lookup-equivalent context. -/
 theorem CmdWellTyped.transport {C D : LContext CoreLParams} {ts ts' : TypeScopes}
@@ -202,49 +205,36 @@ theorem LookupEquiv.resolvedTyWF {C D : LContext CoreLParams} (h : LookupEquiv C
 
 mutual
 
-/-- A well-typed statement stays well typed in a lookup-equivalent context, and the contexts
-    after it are lookup-equivalent. -/
+/-- A well-typed statement stays well typed in a lookup-equivalent context. -/
 theorem StatementWellTyped.transport {P : Program} :
-    ∀ {C C' D : LContext CoreLParams} {ts ts' : TypeScopes} {L : List String} {s : Statement},
-      LookupEquiv C D → StatementWellTyped P C ts L s C' ts' →
-      ∃ D', LookupEquiv C' D' ∧ StatementWellTyped P D ts L s D' ts'
-  | _, _, _, _, _, _, _, h, .cmd _ _ _ _ _ hc =>
-    ⟨_, h, .cmd _ _ _ _ _ (CmdExtWellTyped.transport h hc)⟩
-  | _, _, _, _, _, _, _, h, .block _ _ _ _ _ _ _ _ _ hlabel hbody heq => by
-    obtain ⟨_, -, hbodyD⟩ := StatementsWellTyped.transport h hbody
-    exact ⟨_, h, .block _ _ _ _ _ _ _ _ _ hlabel hbodyD heq⟩
-  | _, _, _, _, _, _, _, h, .ite_det _ _ _ _ _ _ _ _ _ _ _ _ hcond hthen helse heq => by
-    obtain ⟨_, -, hthenD⟩ := StatementsWellTyped.transport h hthen
-    obtain ⟨_, -, helseD⟩ := StatementsWellTyped.transport h helse
-    exact ⟨_, h, .ite_det _ _ _ _ _ _ _ _ _ _ _ _ (ExprWellTyped.transport h hcond) hthenD
-      helseD heq⟩
-  | _, _, _, _, _, _, _, h, .ite_nondet _ _ _ _ _ _ _ _ _ _ _ hthen helse heq => by
-    obtain ⟨_, -, hthenD⟩ := StatementsWellTyped.transport h hthen
-    obtain ⟨_, -, helseD⟩ := StatementsWellTyped.transport h helse
-    exact ⟨_, h, .ite_nondet _ _ _ _ _ _ _ _ _ _ _ hthenD helseD heq⟩
-  | _, _, _, _, _, _, _, h, .loop _ _ _ _ _ _ _ _ _ _ _ hguard hmeasure hinv hbody heq => by
-    obtain ⟨_, -, hbodyD⟩ := StatementsWellTyped.transport h hbody
-    exact ⟨_, h,
-      .loop _ _ _ _ _ _ _ _ _ _ _
-        (fun g hg => ExprWellTyped.transport h (hguard g hg))
-        (fun m hm => ExprWellTyped.transport h (hmeasure m hm))
-        (fun p hp => ExprWellTyped.transport h (hinv p hp)) hbodyD heq⟩
-  | _, _, _, _, _, _, _, h, .exit _ _ _ _ _ _ hlabel heq => ⟨_, h, .exit _ _ _ _ _ _ hlabel heq⟩
-  | _, _, _, _, _, _, _, h, .typeDecl _ _ _ _ _ _ _ hnames hadd heq => by
-    obtain ⟨_, hDadd, hD'⟩ := LookupEquiv.addKnownTypeWithError h.symm hadd
-    exact ⟨_, hD'.symm, .typeDecl _ _ _ _ _ _ _ hnames hDadd heq⟩
+    ∀ {C D : LContext CoreLParams} {ts ts' : TypeScopes} {L : List String} {s : Statement},
+      LookupEquiv C D → StatementWellTyped P C ts L s ts' → StatementWellTyped P D ts L s ts'
+  | _, _, _, _, _, _, h, .cmd _ _ _ _ _ hc => .cmd _ _ _ _ _ (CmdExtWellTyped.transport h hc)
+  | _, _, _, _, _, _, h, .block _ _ _ _ _ _ _ _ hlabel hbody heq =>
+    .block _ _ _ _ _ _ _ _ hlabel (StatementsWellTyped.transport h hbody) heq
+  | _, _, _, _, _, _, h, .ite_det _ _ _ _ _ _ _ _ _ _ hcond hthen helse heq =>
+    .ite_det _ _ _ _ _ _ _ _ _ _ (ExprWellTyped.transport h hcond)
+      (StatementsWellTyped.transport h hthen) (StatementsWellTyped.transport h helse) heq
+  | _, _, _, _, _, _, h, .ite_nondet _ _ _ _ _ _ _ _ _ hthen helse heq =>
+    .ite_nondet _ _ _ _ _ _ _ _ _ (StatementsWellTyped.transport h hthen)
+      (StatementsWellTyped.transport h helse) heq
+  | _, _, _, _, _, _, h, .loop _ _ _ _ _ _ _ _ _ _ hguard hmeasure hinv hbody heq =>
+    .loop _ _ _ _ _ _ _ _ _ _
+      (fun g hg => ExprWellTyped.transport h (hguard g hg))
+      (fun m hm => ExprWellTyped.transport h (hmeasure m hm))
+      (fun p hp => ExprWellTyped.transport h (hinv p hp)) (StatementsWellTyped.transport h hbody)
+      heq
+  | _, _, _, _, _, _, _, .exit _ _ _ _ _ _ hlabel heq => .exit _ _ _ _ _ _ hlabel heq
 
-/-- A well-typed statement list stays well typed in a lookup-equivalent context, and the
-    contexts after it are lookup-equivalent. -/
+/-- A well-typed statement list stays well typed in a lookup-equivalent context. -/
 theorem StatementsWellTyped.transport {P : Program} :
-    ∀ {C C' D : LContext CoreLParams} {ts ts' : TypeScopes} {L : List String}
-      {ss : List Statement}, LookupEquiv C D → StatementsWellTyped P C ts L ss C' ts' →
-      ∃ D', LookupEquiv C' D' ∧ StatementsWellTyped P D ts L ss D' ts'
-  | _, _, _, _, _, _, _, h, .nil _ _ _ _ heq => ⟨_, h, .nil _ _ _ _ heq⟩
-  | _, _, _, _, _, _, _, h, .cons _ _ _ _ _ _ _ _ _ hfirst hrest => by
-    obtain ⟨_, hD₁, hfirstD⟩ := StatementWellTyped.transport h hfirst
-    obtain ⟨_, hD₂, hrestD⟩ := StatementsWellTyped.transport hD₁ hrest
-    exact ⟨_, hD₂, .cons _ _ _ _ _ _ _ _ _ hfirstD hrestD⟩
+    ∀ {C D : LContext CoreLParams} {ts ts' : TypeScopes} {L : List String}
+      {ss : List Statement}, LookupEquiv C D → StatementsWellTyped P C ts L ss ts' →
+      StatementsWellTyped P D ts L ss ts'
+  | _, _, _, _, _, _, _, .nil _ _ _ _ heq => .nil _ _ _ _ heq
+  | _, _, _, _, _, _, h, .cons _ _ _ _ _ _ _ hfirst hrest =>
+    .cons _ _ _ _ _ _ _ (StatementWellTyped.transport h hfirst)
+      (StatementsWellTyped.transport h hrest)
 
 end
 
@@ -254,9 +244,13 @@ theorem ProcBodyWellTyped.transport {P : Program} {C D : LContext CoreLParams} {
     ProcBodyWellTyped P D ts body := by
   cases hb
   · rename_i hss
-    obtain ⟨D', -, hssD⟩ := StatementsWellTyped.transport h hss
-    exact .structured _ _ _ _ hssD
-  · exact .cfg _ _
+    exact .structured _ _ _ (StatementsWellTyped.transport h hss)
+  · rename_i hcfg
+    have hkt : KnownTypesExtends C.knownTypes D.knownTypes :=
+      h.knownTypes ▸ KnownTypesExtends.refl _
+    have hctor := Factory.isGroundConstr_mono fun nm f hf => (h.functions nm).symm.trans hf
+    exact .cfg _ _ _ _ (hcfg.map (fun _ _ _ _ _ _ _ hc => CmdExtWellTyped.transport h hc)
+      (fun _ _ he => ExprWellTyped.transport h he) hkt hctor)
   · exact .abstract
 
 /-- A procedure that is well typed in a context is well typed in every lookup-equivalent
@@ -272,6 +266,7 @@ theorem ProcWellTyped.transport {P : Program} {C D : LContext CoreLParams} {ts :
   annotTyVarsBound := hp.annotTyVarsBound
   signatureWellKinded := fun ty hty => h.wellKindedTy (hp.signatureWellKinded ty hty)
   modRights := hp.modRights
+  inoutTypesEqual := hp.inoutTypesEqual
   preconditionsTyped := fun c hc => ExprWellTyped.transport h (hp.preconditionsTyped c hc)
   postconditionsTyped := fun c hc => ExprWellTyped.transport h (hp.postconditionsTyped c hc)
   bodyTyped := ProcBodyWellTyped.transport h hp.bodyTyped
@@ -304,7 +299,7 @@ theorem FuncWellTyped.transport {C D : LContext CoreLParams} {ts : TypeScopes}
   preconditionsTyped := fun p hp => ExprWellTyped.transport h (hf.preconditionsTyped p hp)
   axiomsTyped := fun ax hax => ExprWellTyped.transport h (hf.axiomsTyped ax hax)
   annotsScoped := hf.annotsScoped
-  constrNoBody := hf.constrNoBody
+  notConstr := hf.notConstr
 
 /-- Extending a context by some functions can be done in every lookup-equivalent context, and
     the two extended contexts are lookup-equivalent. -/

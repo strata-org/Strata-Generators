@@ -15,6 +15,8 @@ import Strata.Languages.Core.Verifier
 `changed = true ↔ progOut ≠ progIn`.
 
 Eight phases return the literal `true`, and they do so whether or not they changed anything.
+A ninth, `stringsToSmt`, returns `true` for every program holding a non-SMT string, also when
+it keeps every declaration as it is.
 This module states the contract **uniformly over a list of phases**, so it also covers a phase
 that someone adds later and no one must write a new property. The sweep covers the phases of
 `corePipelinePhases` under each of the VC generation modes `symbolic`, `wp` and `symexec`.
@@ -29,8 +31,9 @@ that someone adds later and no one must write a new property. The sweep covers t
 | `declObligations` | `return (true, prog')` |
 | `wp` (mode `wp`) | `return (true, prog')` |
 | `ssa` (mode `wp`) | `return (true, prog')` |
+| `stringsToSmt` | `return (true, …)` unless the program has only SMT-LIB strings |
 
-Each *other* phase computes the flag correctly, and this is what makes these eight phases
+Each *other* phase computes the flag correctly, and this is what makes these nine phases
 look like an oversight and not a different convention. `CSE.runCSE` uses
 `changed || idx' > idx`. `loopElim`, `insertLoopInvariantAsserts`, `CallElim` and
 `ProcedureInlining` thread the flag through `runProgramUntil`, which collects `anyChanged`.
@@ -38,7 +41,7 @@ look like an oversight and not a different convention. `CSE.runCSE` uses
 
 ## How serious the defect is
 
-No consumer reads the flag. Both call sites discard it, and one of them is
+No consumer reads the flag. Every call site discards it, as in
 `let (_, next) ← pp.transform prog`. Nothing therefore behaves wrongly at run time. The
 defect is that the specification of the field gives it a meaning that it does not have, and
 the first consumer that trusts the field gets wrong answers with no message. These
@@ -308,23 +311,27 @@ def checkFilterNoOpFlag : Bool := filterNoOp.check
     and that sets its flag without a test, and no one writes a new property.
 
     The phases of `knownDefectivePhases` are in the list, and each sets the flag to `true`
-    without a test. `phaseChangedFlagDiagnostic` shows which phases cause a failure on a given
-    program. That report is useful only when the set of such phases is exactly the known set. -/
+    without testing whether the program changed. `phaseChangedFlagDiagnostic` shows which
+    phases cause a failure on a given program. That report is useful only when the set of such
+    phases is exactly the known set. -/
 def checkAllPhasesChangedFlag (ps : List Procedure) : Bool :=
   (violators allCorePhases (mkProgram ps)).isEmpty
 
 /-- The phases with a *known* defect in the `changed` flag. The second half of the sweep below
     does not cover them.
 
-    These phases set the flag to `true` without a test, as the documentation of this module
-    says. Each entry is the phase's `phase.name` in the pinned pipeline, and
-    `RemoveIrrelevantAxioms` is the label that `allCorePhases` gives it. -/
+    These phases set the flag to `true` without testing whether the program changed, as the
+    documentation of this module says. Each entry is the phase's `phase.name` in the pinned
+    pipeline, and `RemoveIrrelevantAxioms` is the label that `allCorePhases` gives it. -/
 def knownDefectivePhases : List String :=
   [ "RemoveIrrelevantAxioms", "typeCheck", "symbolicEval", "symExec",
     -- Returns `true` after beta-reducing the program, also when it holds no redex.
     "betaReduce",
     -- Returns `true` after building the obligations of a program, whatever the program holds.
-    "declObligations", "wp", "ssa" ]
+    "declObligations", "wp", "ssa",
+    -- Returns `true` for every program holding a non-SMT string, also when it keeps every
+    -- declaration.
+    "stringsToSmt" ]
 
 /-- The phases that the second half of the sweep covers: each phase of the pipeline, without the
     phases that have a known defect. This list has a name, so that a report can sweep *exactly*

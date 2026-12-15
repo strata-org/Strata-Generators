@@ -62,7 +62,7 @@ private def exprKind : LExpr' → String
   | .eq _ _ _ => "eq"
   | .const _ (.boolConst _) => "boolConst"
   | .const _ (.intConst _) => "intConst"
-  | .const _ (.strConst _) => "strConst"
+  | .const _ (.strConst _ _) => "strConst"
   | .const _ (.rationalConst _) => "realConst"
   | .const _ (.bitvecConst _ _) => "bitvecConst"
   | .const _ (.mapConst ..) => "mapConst"
@@ -123,7 +123,6 @@ def stmtsFeatures (ss : List Statement) : List (String × Tyche.Feature) :=
     ("ast_size", .ordinal (sizeStmts ss)),
     ("num_loops", .ordinal (countLoopsStmts ss)),
     ("num_exits", .ordinal (countExitStmts ss)),
-    ("num_typeDecls", .ordinal (countTypeDeclStmts ss)),
     ("top_kind", .nominal (match ss with | s :: _ => stmtKind s | [] => "empty")) ]
 
 open StrataGenerators.Procedure.TestSupport in
@@ -288,7 +287,7 @@ instance : TunableGen GenStmts where
   genWith θ := retryGen 4000 <| Gen.sized fun s => do
     let size := max 1 (min 3 s)
     let len := max 1 s
-    let (ss, _, _) ← genProgramStmtsT (G := Plausible.Gen) θ coreMonoOps [] size len
+    let (ss, _) ← genProgramStmtsT (G := Plausible.Gen) θ coreMonoOps [] size len
     pure ⟨ss⟩
   sites := StrataGenerators.Stmt.genStmt._mutual.sites
 
@@ -406,8 +405,8 @@ example : TunableGen.genWith (α := GenProgram) progDefault = Arbitrary.arbitrar
 
 /-! The arity that a hand-built tuning must match. `TestDecl.withTuning` checks a `θ` against it, so a
 tuning meant for another generator becomes a red line that names both numbers. -/
-example : TunableGen.arity GenStmts = 14 := rfl
-example : TunableGen.arity GenProcs = 14 := rfl
+example : TunableGen.arity GenStmts = 12 := rfl
+example : TunableGen.arity GenProcs = 12 := rfl
 example : TunableGen.arity GenCmdsWithCtx = 12 := rfl
 example : TunableGen.arity GenCmdWithCtx = 12 := rfl
 example : TunableGen.arity TypedExpr = 86 := rfl

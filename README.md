@@ -6,7 +6,7 @@ a Lean property-based testing library. Using Basalt, we prove these generators s
 
 Specifically, the repo contains generators for the following fragment of Strata Core:
 - Expressions (`LExpr`s) (typing relation: `ExprWellTyped`)
-  - Note: `ExprWellTyped` is `HasTypeA` (the annotation-checking relation on locally nameless terms), together with the conditions that binder annotations use registered type constructors and that annotations agree with the variable scopes; the `LExpr` generator is proved sound against each part.
+  - Note: `ExprWellTyped` is `HasTypeA` (the annotation-checking relation on locally nameless terms), together with the conditions that binder and operator annotations use registered type constructors, that datatype values name constructors, and that annotations agree with the variable scopes; the `LExpr` generator is proved sound against each part.
 - Commands (typing relation: `CmdWellTyped`)
 - Functions (typing relation: `FuncWellTyped`)
 - Statements & statement sequences (typing relation: `StatementWellTyped`, `StatementsWellTyped`)

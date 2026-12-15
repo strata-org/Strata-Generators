@@ -233,6 +233,7 @@ theorem procWellTyped_rename {P : Program} {C : LContext CoreLParams} {ts : Type
   { inputsNodup := h.inputsNodup
     outputsNodup := h.outputsNodup
     oldNamesFresh := h.oldNamesFresh
+    inoutTypesEqual := h.inoutTypesEqual
     typeArgsNodup := h.typeArgsNodup
     noUndeclaredVars := h.noUndeclaredVars
     annotTyVarsBound := h.annotTyVarsBound
@@ -248,7 +249,6 @@ theorem procWellTyped_rename {P : Program} {C : LContext CoreLParams} {ts : Type
     in `C` and mention only the type parameters of the procedure. -/
 theorem genDeclProcedure_sound (P : Program) {s : GenState} {b : Bounds}
     (hinv : Inv s) (hProcs : ProcSigCorresponds s.procs P)
-    (hLocalTypes : ∀ n ∈ programNamesOfKind P .type, ¬ isLocalTypeName n.name)
     {ds : List Decl} {s' : GenState}
     (h : (ds, s') ∈ SPMF.support (genDeclProcedure (G := SPMF) s b)) :
     DeclsWellTyped P s.C [] ds s'.C ∧ Inv s' := by
@@ -265,7 +265,7 @@ theorem genDeclProcedure_sound (P : Program) {s : GenState} {b : Bounds}
     intro nm bvs body hm
     exact hinv.polysClosed nm bvs body (List.mem_append_right _ hm)
   have hpt : ProcWellTyped P s.C [] proc₀ :=
-    genProcedure_sound_ambient P s.octx s.procs hProcs hLocalTypes b.procSize b.procLen s.C s.Γ
+    genProcedure_sound_ambient P s.octx s.procs hProcs b.procSize b.procLen s.C s.Γ
       (wellKindedAmbient_of_inv hinv) hinv.sigsTyVars s.derivedPctx hpolys hops proc₀ hproc₀
   have hpt' : ProcWellTyped P s.C []
       { proc₀ with header := { proc₀.header with name := ⟨nm, ()⟩ } } :=
@@ -471,7 +471,7 @@ theorem funcWellTyped_rename_nonrec {C : LContext CoreLParams} {ts : TypeScopes}
       simp only [Strata.DL.Util.Func.exprs, List.mem_append, Option.toList_none,
         List.not_mem_nil, or_false] at he ⊢
       exact Or.inl he
-    constrNoBody := h.constrNoBody }
+    notConstr := h.notConstr }
 
 /-- Every datatype of the fold's datatype pool is declared in the context and registered among its
     known types with its arity. -/
@@ -594,11 +594,14 @@ theorem genDeclDistinct_sound (P : Program) {s : GenState} {b : Bounds}
           (List.mem_map.mpr ⟨constantFunc c τ, List.mem_map.mpr ⟨c, hc, rfl⟩, rfl⟩)
         rw [hgeq] at hg
         exact hg
+      have hτknown : LMonoTy.knownInstance τ s₁.C.knownTypes = true := by
+        rw [hext.knownTypes_eq]
+        exact Lambda.LMonoTy.wellKinded_knownInstance τ s.C.knownTypes hτwk
       refine ⟨declsWellTyped_append
         (registerFuncs_constants_wellTyped P hτ constNames hτwk hreg) ?_, ?_⟩
       · exact DeclsWellTyped.cons _ _ _ _ _ _
           (DeclWellTyped.distinct s₁.C [] ⟨nm, ()⟩ (distinctElems τ constNames) .empty
-            ⟨τ, distinctElems_typed hlook⟩ (distinctElems_annots hτ))
+            ⟨τ, distinctElems_typed hτknown hlook⟩ (distinctElems_annots hτ))
           (DeclsWellTyped.nil _ _)
       · have hgrown := inv_grow_reserved hinv₁ (constNames ++ [nm])
         rw [(registerFuncs_fields hreg).1] at hgrown
@@ -628,7 +631,7 @@ theorem funcWellTyped_dropInline {C : LContext CoreLParams} {ts : TypeScopes} {f
     preconditionsTyped := h.preconditionsTyped
     axiomsTyped := h.axiomsTyped
     annotsScoped := h.annotsScoped
-    constrNoBody := h.constrNoBody }
+    notConstr := h.notConstr }
 
 /-- A function without its `inline` attributes carries none. -/
 theorem dropInline_attr {f : Function} : ∀ a ∈ (dropInline f).attr, a ≠ .inline := by
@@ -725,7 +728,6 @@ theorem genDeclRecFuncBlock_sound (P : Program) {s : GenState} {b : Bounds}
     well-typed from the context of `s` to that of `s'`, and `Inv` is preserved. -/
 theorem genDeclStep_sound (P : Program) {s : GenState} {b : Bounds}
     (hinv : Inv s) (hProcs : ProcSigCorresponds s.procs P)
-    (hLocalTypes : ∀ n ∈ programNamesOfKind P .type, ¬ isLocalTypeName n.name)
     {ds : List Decl} {s' : GenState}
     (h : (ds, s') ∈ SPMF.support (genDeclStep (G := SPMF) s b)) :
     DeclsWellTyped P s.C [] ds s'.C ∧ Inv s' := by
@@ -742,20 +744,18 @@ theorem genDeclStep_sound (P : Program) {s : GenState} {b : Bounds}
   · exact genDeclDistinct_sound P hinv hmem
   · exact genDeclDatatype_sound P hinv hmem
   · exact genDeclFunction_sound P hinv hmem
-  · exact genDeclProcedure_sound P hinv hProcs hLocalTypes hmem
+  · exact genDeclProcedure_sound P hinv hProcs hmem
   · exact genDeclRecFuncBlock_sound P hinv hmem
 
 /-! ## The declaration fold -/
 
 /-- Soundness of the declaration fold: the emitted declaration list is well-typed from the context
     of the initial state to that of the final state, for any enclosing program `P` whose procedures
-    the final callable signatures describe and with no local type name among its type names, and
-    `Inv` is preserved throughout. -/
+    the final callable signatures describe, and `Inv` is preserved throughout. -/
 theorem genDeclsFold_sound (P : Program) (n : Nat) {s : GenState} {b : Bounds}
     (hinv : Inv s) {ds : List Decl} {s' : GenState}
     (h : (ds, s') ∈ SPMF.support (genDeclsFold (G := SPMF) s b n))
-    (hProcs : ProcSigCorresponds s'.procs P)
-    (hLocalTypes : ∀ d ∈ programNamesOfKind P .type, ¬ isLocalTypeName d.name) :
+    (hProcs : ProcSigCorresponds s'.procs P) :
     DeclsWellTyped P s.C [] ds s'.C ∧ Inv s' := by
   induction n generalizing s ds s' with
   | zero =>
@@ -775,8 +775,7 @@ theorem genDeclsFold_sound (P : Program) (n : Nat) {s : GenState} {b : Bounds}
       genDeclStep_procs_mono hstep
     obtain ⟨hstep_sound, hinv₁⟩ :=
       genDeclStep_sound P hinv
-        (ProcSigCorresponds.mono hProcs (fun sig hsig => hsub₁ sig (hsub₀ sig hsig)))
-        hLocalTypes hstep
+        (ProcSigCorresponds.mono hProcs (fun sig hsig => hsub₁ sig (hsub₀ sig hsig))) hstep
     obtain ⟨hrest_sound, hinv₂⟩ := ih hinv₁ hrest hProcs
     exact ⟨declsWellTyped_append hstep_sound hrest_sound, hinv₂⟩
 
@@ -813,7 +812,6 @@ theorem genProgram_sound {numDecls : Nat} {b : Bounds} {P : Program}
   have hProcs : ProcSigCorresponds sf.procs { decls := decls } :=
     procSigCorresponds_of_emitted hem (genProgram_getNames_nodup hfold)
   obtain ⟨hsound, _⟩ := genDeclsFold_sound { decls := decls } numDecls inv_initState hfold hProcs
-    (genDeclsFold_typeNames numDecls hfold)
   exact ⟨sf.C, hsound⟩
 
 end ProgramGen

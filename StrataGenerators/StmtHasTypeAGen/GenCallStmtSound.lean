@@ -413,7 +413,7 @@ theorem initChain_types {P : Program} {C : LContext CoreLParams} {L : List Strin
     (news : List (Identifier Unit × LMonoTy))
     (hwk : ∀ p ∈ news, C.WellKindedTy p.2) : ∀ (ts : TypeScopes),
     (∀ i (hi : i < news.length), (insertAll ts (news.take i)).find? (news[i].1) = none) →
-    StatementsWellTyped P C ts L (initChain news) C (insertAll ts news) := by
+    StatementsWellTyped P C ts L (initChain news) (insertAll ts news) := by
   induction news with
   | nil => intro ts _; exact .nil C ts L ts (Strata.Util.HMaps.Equiv.refl ts)
   | cons hd tl ih =>
@@ -422,18 +422,18 @@ theorem initChain_types {P : Program} {C : LContext CoreLParams} {L : List Strin
       have h0 := hfresh 0 (by simp)
       simpa [insertAll, List.take] using h0
     have hhead : StatementWellTyped P C ts L
-        (Statement.init hd.1 (.forAll [] hd.2) .nondet default) C
+        (Statement.init hd.1 (.forAll [] hd.2) .nondet default)
         (ts.insert hd.1 (.forAll [] hd.2)) :=
       .cmd C ts L _ _
         (.cmd ts _ _ (.init_nondet ts hd.1 (.forAll [] hd.2) hd.2 default _ hfresh0 rfl
           (hwk hd List.mem_cons_self) (Strata.Util.HMaps.Equiv.refl _)))
     have htail : StatementsWellTyped P C (ts.insert hd.1 (.forAll [] hd.2)) L
-        (initChain tl) C (insertAll ts (hd :: tl)) := by
+        (initChain tl) (insertAll ts (hd :: tl)) := by
       refine ih (fun p hp => hwk p (List.mem_cons_of_mem _ hp)) _ ?_
       intro i hi
       have hi' := hfresh (i + 1) (by simpa using Nat.succ_lt_succ hi)
       simpa [insertAll, List.take] using hi'
-    exact .cons C C C ts _ _ L _ _ hhead htail
+    exact .cons C ts _ _ L _ _ hhead htail
 
 -- ── `insertAll` lookup bookkeeping ────────────────────────────────────────
 
@@ -840,7 +840,7 @@ theorem exprWellTyped_mono {C : LContext CoreLParams} {ts ts' : TypeScopes}
     {e : Expression.Expr} {τ : LMonoTy} (h : ExprWellTyped C ts e τ)
     (hts : ∀ x v, ts.find? x = some v → ts'.find? x = some v) : ExprWellTyped C ts' e τ :=
   ⟨h.1, h.2.1, ⟨fun x ann hx => hts _ _ (h.2.2.fvarsDeclared x ann hx), h.2.2.opsInstantiate,
-    h.2.2.opsKnown⟩⟩
+    h.2.2.opsKnown, h.2.2.ctorsKnown⟩⟩
 
 /-- A well-typed command stays well-typed, with the same output scopes, when its input scopes
     are replaced by equivalent ones: scopes with the same lookup for every name. -/
@@ -908,101 +908,98 @@ theorem cmdExtWellTyped_equiv_congr {C : LContext CoreLParams} {P : Program}
     The recursion is on an explicit `Nat` fuel that bounds the size of the list, so each context
     stays a local variable that `cases` can substitute. -/
 private theorem statementsWellTyped_equiv_congr_fuel {P : Program} : ∀ (n : Nat)
-    (ss : List Statement) {C C' : LContext CoreLParams} {ts ts₂ ts' : TypeScopes}
+    (ss : List Statement) {C : LContext CoreLParams} {ts ts₂ ts' : TypeScopes}
     {L : List String}, sizeOf ss ≤ n →
-    StatementsWellTyped P C ts L ss C' ts' →
+    StatementsWellTyped P C ts L ss ts' →
     Strata.Util.HMaps.Equiv ts₂ ts →
-    StatementsWellTyped P C ts₂ L ss C' ts' := by
+    StatementsWellTyped P C ts₂ L ss ts' := by
   intro n
   induction n with
   | zero =>
     -- `sizeOf` of a list is at least 1, so there is no fuel-0 case.
-    intro ss C C' ts ts₂ ts' L hfuel _ _
+    intro ss C ts ts₂ ts' L hfuel _ _
     cases ss <;> simp at hfuel
   | succ n ih =>
-    intro ss C C' ts ts₂ ts' L hfuel h he
+    intro ss C ts ts₂ ts' L hfuel h he
     have hm : ∀ x v, ts.find? x = some v → ts₂.find? x = some v :=
       fun x _ hx => (Strata.Util.HMaps.Equiv.find? he x).trans hx
     cases h with
-    | nil _ _ L _ heq => exact .nil C ts₂ L _ (heq.trans he.symm)
-    | cons _ Ca _ _ tsa _ L s ss' hs hss =>
-      refine .cons C Ca _ ts₂ tsa _ L s ss' ?_ hss
+    | nil _ L _ heq => exact .nil C ts₂ L _ (heq.trans he.symm)
+    | cons _ tsa _ L s ss' hs hss =>
+      refine .cons C ts₂ tsa _ L s ss' ?_ hss
       -- Only the head statement is retyped; the tail already starts from `tsa`.
       cases hs with
-      | cmd _ _ L c _ hc =>
+      | cmd _ L c _ hc =>
         exact .cmd C ts₂ L c _ (cmdExtWellTyped_equiv_congr hc he)
-      | block _ _ C_body ts_body L label body md _ hfresh hbody heq =>
-        exact .block C ts₂ C_body ts_body L label body md _ hfresh
+      | block _ ts_body L label body md _ hfresh hbody heq =>
+        exact .block C ts₂ ts_body L label body md _ hfresh
           (ih body (by simp at hfuel; omega) hbody he) (heq.trans he.symm)
-      | ite_det _ _ C_t ts_t C_e ts_e L cond thenb elseb md _ hcond hthen helse heq =>
-        exact .ite_det C ts₂ C_t ts_t C_e ts_e L cond thenb elseb md _
+      | ite_det _ ts_t ts_e L cond thenb elseb md _ hcond hthen helse heq =>
+        exact .ite_det C ts₂ ts_t ts_e L cond thenb elseb md _
           (exprWellTyped_mono hcond hm)
           (ih thenb (by simp at hfuel; omega) hthen he)
           (ih elseb (by simp at hfuel; omega) helse he) (heq.trans he.symm)
-      | ite_nondet _ _ C_t ts_t C_e ts_e L thenb elseb md _ hthen helse heq =>
-        exact .ite_nondet C ts₂ C_t ts_t C_e ts_e L thenb elseb md _
+      | ite_nondet _ ts_t ts_e L thenb elseb md _ hthen helse heq =>
+        exact .ite_nondet C ts₂ ts_t ts_e L thenb elseb md _
           (ih thenb (by simp at hfuel; omega) hthen he)
           (ih elseb (by simp at hfuel; omega) helse he) (heq.trans he.symm)
-      | loop _ _ C_body ts_body L guard measure invariants body md _ hg hmeas hinv hbody heq =>
-        exact .loop C ts₂ C_body ts_body L guard measure invariants body md _
+      | loop _ ts_body L guard measure invariants body md _ hg hmeas hinv hbody heq =>
+        exact .loop C ts₂ ts_body L guard measure invariants body md _
           (fun g hgd => exprWellTyped_mono (hg g hgd) hm)
           (fun m hmd => exprWellTyped_mono (hmeas m hmd) hm)
           (fun p hp => exprWellTyped_mono (hinv p hp) hm)
           (ih body (by simp at hfuel; omega) hbody he) (heq.trans he.symm)
-      | exit _ _ L label md _ hlab heq =>
+      | exit _ L label md _ hlab heq =>
         exact .exit C ts₂ L label md _ hlab (heq.trans he.symm)
-      | typeDecl _ C'' _ L tc md _ hname hadd heq =>
-        exact .typeDecl C _ ts₂ L tc md _ hname hadd (heq.trans he.symm)
 
-/-- A well-typed statement list stays well-typed, with the same output context and scopes, when
-    its input scopes are replaced by equivalent ones: scopes with the same lookup for every name. -/
+/-- A well-typed statement list stays well-typed, with the same output scopes, when its input
+    scopes are replaced by equivalent ones: scopes with the same lookup for every name. -/
 theorem statementsWellTyped_equiv_congr {P : Program} {ss : List Statement}
-    {C C' : LContext CoreLParams} {ts ts₂ ts' : TypeScopes} {L : List String}
-    (h : StatementsWellTyped P C ts L ss C' ts')
+    {C : LContext CoreLParams} {ts ts₂ ts' : TypeScopes} {L : List String}
+    (h : StatementsWellTyped P C ts L ss ts')
     (he : Strata.Util.HMaps.Equiv ts₂ ts) :
-    StatementsWellTyped P C ts₂ L ss C' ts' :=
+    StatementsWellTyped P C ts₂ L ss ts' :=
   statementsWellTyped_equiv_congr_fuel (sizeOf ss) ss (Nat.le_refl _) h he
 
 /-- Concatenating two well-typed statement lists (threading the middle scopes) gives a well-typed
     statement list. -/
 theorem StatementsWellTyped_append {P : Program} {L : List String}
     {l1 : List Statement} :
-    ∀ {C : LContext CoreLParams} {ts ts' ts'' : TypeScopes} {C' C'' : LContext CoreLParams}
-      {l2 : List Statement},
-    StatementsWellTyped P C ts L l1 C' ts' →
-    StatementsWellTyped P C' ts' L l2 C'' ts'' →
-    StatementsWellTyped P C ts L (l1 ++ l2) C'' ts'' := by
+    ∀ {C : LContext CoreLParams} {ts ts' ts'' : TypeScopes} {l2 : List Statement},
+    StatementsWellTyped P C ts L l1 ts' →
+    StatementsWellTyped P C ts' L l2 ts'' →
+    StatementsWellTyped P C ts L (l1 ++ l2) ts'' := by
   induction l1 with
   | nil =>
-    intro C ts ts' ts'' C' C'' l2 h1 h2
+    intro C ts ts' ts'' l2 h1 h2
     cases h1 with
-    | nil _ _ _ _ heq =>
+    | nil _ _ _ heq =>
       -- The empty list's output scopes are only `Equiv` to its input, so the tail's
       -- derivation has to be transported back along that equivalence.
       simpa using statementsWellTyped_equiv_congr h2 heq.symm
   | cons hd tl ih =>
-    intro C ts ts' ts'' C' C'' l2 h1 h2
+    intro C ts ts' ts'' l2 h1 h2
     cases h1 with
-    | cons _ Ca _ _ tsa _ _ _ _ hs hss =>
-      exact .cons _ _ _ _ _ _ _ _ _ hs (ih hss h2)
+    | cons _ tsa _ _ _ _ hs hss =>
+      exact .cons _ _ _ _ _ _ _ hs (ih hss h2)
 
 /-- A well-typed statement list stays well-typed when its output scopes are replaced by
     equivalent ones: scopes with the same lookup for every name. -/
-theorem StatementsWellTyped_out_equiv {P : Program} {C C' : LContext CoreLParams}
+theorem StatementsWellTyped_out_equiv {P : Program} {C : LContext CoreLParams}
     {ts ts' ts'' : TypeScopes} {L : List String} {ss : List Statement}
-    (h : StatementsWellTyped P C ts L ss C' ts')
+    (h : StatementsWellTyped P C ts L ss ts')
     (he : Strata.Util.HMaps.Equiv ts'' ts') :
-    StatementsWellTyped P C ts L ss C' ts'' := by
-  have hz := StatementsWellTyped_append h (.nil C' ts' L ts'' he)
+    StatementsWellTyped P C ts L ss ts'' := by
+  have hz := StatementsWellTyped_append h (.nil C ts' L ts'' he)
   rwa [List.append_nil] at hz
 
 /-- A single well-typed statement is a well-typed statement list of length one. Every
     `genStmt` branch but `call` produces a singleton list. -/
-theorem StatementsWellTyped_singleton {P : Program} {C C' : LContext CoreLParams}
+theorem StatementsWellTyped_singleton {P : Program} {C : LContext CoreLParams}
     {ts ts' : TypeScopes} {L : List String} {s : Statement}
-    (h : StatementWellTyped P C ts L s C' ts') :
-    StatementsWellTyped P C ts L [s] C' ts' :=
-  .cons _ _ _ _ _ _ _ _ _ h (.nil _ _ _ _ (Strata.Util.HMaps.Equiv.refl _))
+    (h : StatementWellTyped P C ts L s ts') :
+    StatementsWellTyped P C ts L [s] ts' :=
+  .cons _ _ _ _ _ _ _ h (.nil _ _ _ _ (Strata.Util.HMaps.Equiv.refl _))
 
 -- ── Reuse-or-init: the general case (block-free when nothing is missing) ──
 
@@ -1083,7 +1080,7 @@ theorem call_mixed_body_sound
       (initChain (missingIn ts (substSig σ M ++ T)) ++
         [Statement.call pname
           (callTyArgs proc.header.typeArgs σ)
-          (mkArgs M T exprs mask) default]) C
+          (mkArgs M T exprs mask) default])
       (insertAll ts (missingIn ts (substSig σ M ++ T))) := by
   have hExNoFvar : ∀ i (hi : i < exprs.length) m x, (exprs[i]'hi) ≠ LExpr.fvar m x none := by
     intro i hi m x heq
@@ -1100,7 +1097,7 @@ theorem call_mixed_body_sound
     List.Nodup.sublist (List.Sublist.map _ (missingIn_sublist ts (substSig σ M ++ T))) hNodup'
   -- The chain is well-typed: each missing name is fresh at its declaration point.
   have hchain : StatementsWellTyped P C ts L
-      (initChain (missingIn ts (substSig σ M ++ T))) C
+      (initChain (missingIn ts (substSig σ M ++ T)))
       (insertAll ts (missingIn ts (substSig σ M ++ T))) := by
     apply initChain_types (missingIn ts (substSig σ M ++ T))
       (fun p hp => hwk p (missingIn_sublist ts (substSig σ M ++ T) |>.mem hp)) ts
@@ -1153,7 +1150,7 @@ theorem call_mixed_body_sound
   have hcall : StatementWellTyped P C (insertAll ts (missingIn ts (substSig σ M ++ T))) L
       (Statement.call pname
         (callTyArgs proc.header.typeArgs σ)
-        (mkArgs M T exprs mask) default) C
+        (mkArgs M T exprs mask) default)
       (insertAll ts (missingIn ts (substSig σ M ++ T))) :=
     .cmd C _ L _ _
       (call_recipe_inout_sound σ M I O T exprs mask hσ hfind hInputs hOutputs hExLen

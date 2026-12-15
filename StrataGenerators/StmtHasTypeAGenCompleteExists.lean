@@ -9,9 +9,8 @@ open StrataGenerators.Stmt StrataGenerators.Procedure StrataGenerators.Function
 # Completeness of `genStmt` and `genStmtChain` with an existential size and body-length cap
 
 `spec_complete_at` is stated at a fixed size `n` and a fixed body-length cap `k`, and its side
-conditions `AlphabetOk`, `CallOk` and `ExprOk` mention both. Its premise `StatementNamesWF` (no
-local type named like a declaration of the program) mentions
-neither. This module states completeness with side conditions that mention neither:
+conditions `AlphabetOk`, `CallOk` and `ExprOk` mention both. This module states completeness with
+side conditions that mention neither:
 
 * `spec_complete`: a well-typed statement that meets the size-free side conditions is in the support
   of `genStmt … n k` for *some* `n` and `k`.
@@ -125,9 +124,6 @@ def AlphabetOkE (tvars : List TyIdentifier) : Statement → Prop
   | .loop _ _ invs body _ =>
       (∀ p ∈ invs, p.1 ∈ SPMF.support (genIdentName (G := SPMF))) ∧ AlphabetOkEList tvars body
   | .exit _ _ => True
-  | .typeDecl tc _ =>
-      isLocalTypeName tc.name = true ∧ tc.name ∈ SPMF.support (genIdentName (G := SPMF)) ∧
-      (∀ s ∈ tc.params, s ∈ SPMF.support (genIdentName (G := SPMF)))
 
 /-- `AlphabetOkE` lifted to a statement list. -/
 def AlphabetOkEList (tvars : List TyIdentifier) : List Statement → Prop
@@ -192,8 +188,6 @@ theorem alphabetOkE_eventually : ∀ (s : Statement), AlphabetOkE tvars s → Al
     simp only [AlphabetOk]
     exact ⟨by omega, hi, a, b⟩
   | .exit _ _, _ => ⟨0, .of_forall fun _ _ _ => by simp [AlphabetOk]⟩
-  | .typeDecl tc _, ⟨h₁, h₂, h₃⟩ =>
-    ⟨0, ⟨tc.params.length, fun n hn _ _ => by simpa [AlphabetOk] using ⟨h₁, h₂, hn, h₃⟩⟩⟩
 
 theorem alphabetOkEList_eventually :
     ∀ (ss : List Statement), AlphabetOkEList tvars ss → AlphabetOkListEv tvars ss
@@ -232,7 +226,6 @@ def ExprOkE (ctx : VarCtx) : Statement → Prop
       (∀ p ∈ invs, ExprReach (octx := octx) (tvars := tvars) (pctx := pctx) ctx .bool p.2) ∧
       ExprOkEList ctx body
   | .exit _ _ => True
-  | .typeDecl _ _ => True
 
 /-- `ExprOkE` lifted to a statement chain, threading the scope with `stepCtx`. -/
 def ExprOkEList (ctx : VarCtx) : List Statement → Prop
@@ -289,7 +282,6 @@ theorem exprOkE_eventually : ∀ (ctx : VarCtx) (s : Statement),
       ((Eventually.forall_mem invs hi).and (exprOkEList_eventually ctx body hb).pred))).mono
       fun _ h => h
   | _, .exit _ _, _ => .of_forall fun _ => trivial
-  | _, .typeDecl _ _, _ => .of_forall fun _ => trivial
 
 theorem exprOkEList_eventually : ∀ (ctx : VarCtx) (ss : List Statement),
     ExprOkEList (octx := octx) (tvars := tvars) (pctx := pctx) ctx ss →
@@ -439,8 +431,6 @@ theorem cmdCollect_mem_stmtCollect {β : Type} (fe : Expression.Expr → List β
     exact List.mem_append_right _ (cmdCollect_mem_stmtsCollect fe ft body c hc v hv)
   | .exit _ _ =>
     simp only [stmtCmds, List.not_mem_nil] at hc
-  | .typeDecl _ _ =>
-    simp only [stmtCmds, List.not_mem_nil] at hc
 /-- What a command of a statement list collects is among what the list collects. -/
 theorem cmdCollect_mem_stmtsCollect {β : Type} (fe : Expression.Expr → List β)
     (ft : LMonoTy → List β) (ss : List Statement) (c : Command) (hc : c ∈ stmtsCmds ss) (v : β)
@@ -540,25 +530,22 @@ def CallLeafE (imm : List (Identifier Unit)) (procs : ProcSigCtx) (kt : Lambda.K
           (StrataGenerators.Stmt.substSig (s.typeArgs.zip σvals) s.I).values)
 
 /-- A call condition without a size, at each call of a statement, threading the scope with
-    `stepCtx` and the known types with `stepKt`. -/
+    `stepCtx`. -/
 def CallOkFree (LF : CallLeafFreePred) (kt : Lambda.KnownTypes) (ctx : VarCtx) (s : Statement) :
     Prop :=
   CallOkWith (fun kt ctx _ => LF kt ctx) kt ctx 0 s
 
-/-- `CallOkFree` lifted to a statement chain, threading the scope with `stepCtx` and the known
-    types with `stepKt`. -/
+/-- `CallOkFree` lifted to a statement chain, threading the scope with `stepCtx`. -/
 def CallOkFreeList (LF : CallLeafFreePred) (kt : Lambda.KnownTypes) (ctx : VarCtx)
     (ss : List Statement) : Prop :=
   CallOkWithList (fun kt ctx _ => LF kt ctx) kt ctx 0 ss
 
-/-- `CallOk` without a size: `CallLeafE` at each call, threading the scope with `stepCtx` and the
-    known types with `stepKt`. -/
+/-- `CallOk` without a size: `CallLeafE` at each call, threading the scope with `stepCtx`. -/
 def CallOkE (imm : List (Identifier Unit)) (procs : ProcSigCtx) (kt : Lambda.KnownTypes)
     (ctx : VarCtx) (s : Statement) : Prop :=
   CallOkFree (CallLeafE (octx := octx) (tvars := tvars) (pctx := pctx) imm procs) kt ctx s
 
-/-- `CallOkE` lifted to a statement chain, threading the scope with `stepCtx`
-    and the known types with `stepKt`. -/
+/-- `CallOkE` lifted to a statement chain, threading the scope with `stepCtx`. -/
 def CallOkEList (imm : List (Identifier Unit)) (procs : ProcSigCtx) (kt : Lambda.KnownTypes)
     (ctx : VarCtx) (ss : List Statement) : Prop :=
   CallOkFreeList (CallLeafE (octx := octx) (tvars := tvars) (pctx := pctx) imm procs) kt ctx ss
@@ -584,7 +571,6 @@ theorem callOkWith_eventually
   | kt, ctx, m, .loop _ _ _ body _, h =>
     (callOkWithList_eventually LF LN hleaf kt ctx (m - 1) body h).pred
   | _, _, _, .exit _ _, _ => .of_forall fun _ => trivial
-  | _, _, _, .typeDecl _ _, _ => .of_forall fun _ => trivial
 
 /-- The chain form of `callOkWith_eventually`. -/
 theorem callOkWithList_eventually
@@ -598,7 +584,7 @@ theorem callOkWithList_eventually
   | _, _, _, [], _ => .of_forall fun _ => trivial
   | kt, ctx, m, s :: ss, ⟨hs, hss⟩ =>
     (callOkWith_eventually LF LN hleaf kt ctx m s hs).and
-      (callOkWithList_eventually LF LN hleaf (stepKt kt s) (stepCtx ctx s) m ss hss)
+      (callOkWithList_eventually LF LN hleaf kt (stepCtx ctx s) m ss hss)
 end
 
 /-- A type instantiation drawn at some size is drawn at every larger size, so a free instantiation
@@ -656,8 +642,7 @@ theorem callOkEList_eventually (imm : List (Identifier Unit)) (procs : ProcSigCt
 -- ── Statement chains at a fixed size and cap ────────────────────────────────
 
 /-- `spec_complete_at_with` for a statement chain, at a fixed size `n` and cap `k`: each statement
-    of a well-typed chain meets the side conditions and `StatementsNamesWF` (no local type named
-    like a declaration of `P`), so the chain is in
+    of a well-typed chain meets the side conditions, so the chain is in
     `genStmtChain`'s support at its own length. The call condition is `Leaf`, and `hleaf` says that
     each call that meets it is in `genStmt`'s support. -/
 theorem spec_complete_chain_at_with (P : Program) (imm : List (Identifier Unit))
@@ -668,57 +653,52 @@ theorem spec_complete_chain_at_with (P : Program) (imm : List (Identifier Unit))
       CmdExtWellTyped C P ts (CmdExt.call pname tyArgs callArgs default) ts' →
       Strata.Util.HMaps.Equiv ts (procToTCtx ctx).types →
       Leaf C.knownTypes ctx n pname tyArgs callArgs →
-      (⟨[Statement.call pname tyArgs callArgs default], C, ctx⟩ : GenStmtResult) ∈
+      (⟨[Statement.call pname tyArgs callArgs default], ctx⟩ : GenStmtResult) ∈
         SPMF.support (genStmt (G := SPMF) octx tvars imm procs L C ctx pctx n k)) :
     ∀ (ss : List Statement) (C : LContext CoreLParams) (ts : TypeScopes) (L : List String)
-      (C' : LContext CoreLParams) (ts' : TypeScopes), StatementsWellTyped P C ts L ss C' ts' →
+      (ts' : TypeScopes), StatementsWellTyped P C ts L ss ts' →
     ∀ (ctx : VarCtx) (n : Nat), Strata.Util.HMaps.Equiv ts (procToTCtx ctx).types →
       InGenShapeList ss → WritesOkList imm ss → AlphabetOkList tvars k n ss →
       CallOkWithList Leaf C.knownTypes ctx n ss →
       ExprOkList (octx := octx) (tvars := tvars) (pctx := pctx) ctx n ss →
-      StatementsNamesWF P ss →
       ∃ ctx', Strata.Util.HMaps.Equiv ts' (procToTCtx ctx').types ∧ ctx' = stepCtxList ctx ss ∧
-        ((ss, C', ctx') : List Statement × LContext CoreLParams × VarCtx) ∈
+        ((ss, ctx') : List Statement × VarCtx) ∈
           SPMF.support (genStmtChain (G := SPMF) octx tvars imm procs L C ctx pctx n ss.length k)
-  | [], C, _, _, _, _, hss, ctx, n, hΓ, _, _, _, _, _, _ => by
+  | [], C, _, _, _, hss, ctx, n, hΓ, _, _, _, _, _ => by
     cases hss with
-    | nil _ _ _ _ hequiv => exact ⟨ctx, hequiv.trans hΓ, rfl, genStmtChain_nil_mem procs C ctx n⟩
-  | s :: ss, C, ts, L, C', ts', hss, ctx, n, hΓ, ⟨hnf, hnfs⟩, ⟨hwr, hwrs⟩, ⟨hok, hoks⟩,
-      ⟨hcall, hcalls⟩, ⟨hexpr, hexprs⟩, hnm => by
+    | nil _ _ _ hequiv => exact ⟨ctx, hequiv.trans hΓ, rfl, genStmtChain_nil_mem procs C ctx n⟩
+  | s :: ss, C, ts, L, ts', hss, ctx, n, hΓ, ⟨hnf, hnfs⟩, ⟨hwr, hwrs⟩, ⟨hok, hoks⟩,
+      ⟨hcall, hcalls⟩, ⟨hexpr, hexprs⟩ => by
     cases hss with
-    | cons _ C₁ _ _ ts₁ _ _ _ _ hs hss =>
+    | cons _ ts₁ _ _ _ _ hs hss =>
       obtain ⟨ctx₁, hctx₁, rfl, hsmem⟩ :=
-        spec_complete_at_with (maxStmtSeqLen := k) P imm procs Leaf hleaf C ts L s C₁ ts₁ hs
-          ctx n hΓ hnf hwr hok hcall hexpr hnm.1
-      have hcalls' : CallOkWithList Leaf C₁.knownTypes (stepCtx ctx s) n ss := by
-        rw [stepKt_of_wellTyped hs]
-        exact hcalls
+        spec_complete_at_with (maxStmtSeqLen := k) P imm procs Leaf hleaf C ts L s ts₁ hs
+          ctx n hΓ hnf hwr hok hcall hexpr
       obtain ⟨ctx₂, hctx₂, hstep, hssmem⟩ :=
-        spec_complete_chain_at_with P imm procs Leaf k hleaf ss C₁ ts₁ L C' ts' hss
-          (stepCtx ctx s) n hctx₁ hnfs hwrs hoks hcalls' hexprs (statementsNamesWF_tail hnm)
+        spec_complete_chain_at_with P imm procs Leaf k hleaf ss C ts₁ L ts' hss
+          (stepCtx ctx s) n hctx₁ hnfs hwrs hoks hcalls hexprs
       refine ⟨ctx₂, hctx₂, by rw [hstep]; rfl, ?_⟩
-      simpa using genStmtChain_cons_mem procs C ctx n ss.length ⟨[s], C₁, stepCtx ctx s⟩ ss C'
+      simpa using genStmtChain_cons_mem procs C ctx n ss.length ⟨[s], stepCtx ctx s⟩ ss
         ctx₂ hsmem hssmem
 
 /-- `spec_complete_chain_at_with` for the call condition `CallOkList`. -/
 theorem spec_complete_chain_at (P : Program) (imm : List (Identifier Unit)) (procs : ProcSigCtx)
     (k : Nat) :
     ∀ (ss : List Statement) (C : LContext CoreLParams) (ts : TypeScopes) (L : List String)
-      (C' : LContext CoreLParams) (ts' : TypeScopes), StatementsWellTyped P C ts L ss C' ts' →
+      (ts' : TypeScopes), StatementsWellTyped P C ts L ss ts' →
     ∀ (ctx : VarCtx) (n : Nat), Strata.Util.HMaps.Equiv ts (procToTCtx ctx).types →
       InGenShapeList ss → WritesOkList imm ss → AlphabetOkList tvars k n ss →
       CallOkList (octx := octx) (tvars := tvars) (pctx := pctx) imm procs C.knownTypes ctx n ss →
       ExprOkList (octx := octx) (tvars := tvars) (pctx := pctx) ctx n ss →
-      StatementsNamesWF P ss →
       ∃ ctx', Strata.Util.HMaps.Equiv ts' (procToTCtx ctx').types ∧ ctx' = stepCtxList ctx ss ∧
-        ((ss, C', ctx') : List Statement × LContext CoreLParams × VarCtx) ∈
+        ((ss, ctx') : List Statement × VarCtx) ∈
           SPMF.support (genStmtChain (G := SPMF) octx tvars imm procs L C ctx pctx n ss.length k) :=
-  fun ss C ts L C' ts' hss ctx n hΓ hnf hwr hok hcall hexpr hnames =>
+  fun ss C ts L ts' hss ctx n hΓ hnf hwr hok hcall hexpr =>
     spec_complete_chain_at_with P imm procs _ k
       (fun C ts L ts' ctx n pname tyArgs callArgs hwt hΓ hl =>
         callLeaf_complete (maxStmtSeqLen := k) P imm procs C ts L ts' ctx n pname tyArgs callArgs
           hwt hΓ hl)
-      ss C ts L C' ts' hss ctx n hΓ hnf hwr hok hcall hexpr hnames
+      ss C ts L ts' hss ctx n hΓ hnf hwr hok hcall hexpr
 
 -- ── Completeness at every large enough size and cap ─────────────────────────
 
@@ -738,77 +718,72 @@ theorem spec_complete_chain_ev_with (P : Program) (imm : List (Identifier Unit))
       CmdExtWellTyped C P ts (CmdExt.call pname tyArgs callArgs default) ts' →
       Strata.Util.HMaps.Equiv ts (procToTCtx ctx).types →
       LN C.knownTypes ctx n pname tyArgs callArgs →
-      (⟨[Statement.call pname tyArgs callArgs default], C, ctx⟩ : GenStmtResult) ∈
+      (⟨[Statement.call pname tyArgs callArgs default], ctx⟩ : GenStmtResult) ∈
         SPMF.support (genStmt (G := SPMF) octx tvars imm procs L C ctx pctx n k))
     (ss : List Statement) (C : LContext CoreLParams) (ts : TypeScopes) (L : List String)
-    (C' : LContext CoreLParams) (ts' : TypeScopes) (hss : StatementsWellTyped P C ts L ss C' ts')
+    (ts' : TypeScopes) (hss : StatementsWellTyped P C ts L ss ts')
     (ctx : VarCtx) (hΓ : Strata.Util.HMaps.Equiv ts (procToTCtx ctx).types)
     (hshape : InGenShapeList ss) (hwr : WritesOkList imm ss) (hok : AlphabetOkEList tvars ss)
     (hcall : CallOkWithList (fun kt ctx _ => LF kt ctx) C.knownTypes ctx 0 ss)
-    (hexpr : ExprOkEList (octx := octx) (tvars := tvars) (pctx := pctx) ctx ss)
-    (hnames : StatementsNamesWF P ss) :
+    (hexpr : ExprOkEList (octx := octx) (tvars := tvars) (pctx := pctx) ctx ss) :
     ∃ K, Eventually fun n => ∀ k, K ≤ k →
       ∃ ctx', Strata.Util.HMaps.Equiv ts' (procToTCtx ctx').types ∧ ctx' = stepCtxList ctx ss ∧
-        ((ss, C', ctx') : List Statement × LContext CoreLParams × VarCtx) ∈
+        ((ss, ctx') : List Statement × VarCtx) ∈
           SPMF.support
             (genStmtChain (G := SPMF) octx tvars imm procs L C ctx pctx n ss.length k) := by
   obtain ⟨K, ha⟩ := alphabetOkEList_eventually ss hok
   exact ⟨K, (ha.and ((callOkWithList_eventually LF LN hev C.knownTypes ctx 0 ss hcall).and
     (exprOkEList_eventually ctx ss hexpr))).mono fun n ⟨hA, hC, hE⟩ k hk =>
-      spec_complete_chain_at_with P imm procs LN k (hleaf k) ss C ts L C' ts' hss ctx n hΓ
-        hshape hwr (hA k hk) hC hE hnames⟩
+      spec_complete_chain_at_with P imm procs LN k (hleaf k) ss C ts L ts' hss ctx n hΓ
+        hshape hwr (hA k hk) hC hE⟩
 
 /-- **Completeness of `genStmtChain`, at every large enough size and cap.** A well-typed chain that
     meets the size-free side conditions is in `genStmtChain`'s support at its own length, at every
     cap `k ≥ K` and every size `n` from some threshold on. This is the form a caller that fixes the
-    size and the cap for other reasons, such as a procedure, uses. The chain also meets
-    `StatementsNamesWF`: no local type named like a declaration of `P`. -/
+    size and the cap for other reasons, such as a procedure, uses. -/
 theorem spec_complete_chain_ev (P : Program) (imm : List (Identifier Unit)) (procs : ProcSigCtx)
     (ss : List Statement) (C : LContext CoreLParams) (ts : TypeScopes) (L : List String)
-    (C' : LContext CoreLParams) (ts' : TypeScopes) (hss : StatementsWellTyped P C ts L ss C' ts')
+    (ts' : TypeScopes) (hss : StatementsWellTyped P C ts L ss ts')
     (ctx : VarCtx) (hΓ : Strata.Util.HMaps.Equiv ts (procToTCtx ctx).types)
     (hshape : InGenShapeList ss) (hwr : WritesOkList imm ss) (hok : AlphabetOkEList tvars ss)
     (hcall : CallOkEList (octx := octx) (tvars := tvars) (pctx := pctx) imm procs C.knownTypes ctx
       ss)
-    (hexpr : ExprOkEList (octx := octx) (tvars := tvars) (pctx := pctx) ctx ss)
-    (hnames : StatementsNamesWF P ss) :
+    (hexpr : ExprOkEList (octx := octx) (tvars := tvars) (pctx := pctx) ctx ss) :
     ∃ K, Eventually fun n => ∀ k, K ≤ k →
       ∃ ctx', Strata.Util.HMaps.Equiv ts' (procToTCtx ctx').types ∧ ctx' = stepCtxList ctx ss ∧
-        ((ss, C', ctx') : List Statement × LContext CoreLParams × VarCtx) ∈
+        ((ss, ctx') : List Statement × VarCtx) ∈
           SPMF.support (genStmtChain (G := SPMF) octx tvars imm procs L C ctx pctx n ss.length k) :=
   spec_complete_chain_ev_with P imm procs _ _
     (fun kt ctx pname tyArgs args h => callLeafE_eventually imm procs kt ctx pname tyArgs args h)
     (fun k C ts L ts' ctx n pname tyArgs callArgs hwt hΓ hl =>
       callLeaf_complete (maxStmtSeqLen := k) P imm procs C ts L ts' ctx n pname tyArgs callArgs hwt
         hΓ hl)
-    ss C ts L C' ts' hss ctx hΓ hshape hwr hok hcall hexpr hnames
+    ss C ts L ts' hss ctx hΓ hshape hwr hok hcall hexpr
 
 /-- **Completeness of `genStmt`, for some size and some body-length cap.** Every well-typed
     statement in generator shape (`InGenShape`) that writes no immutable variable (`WritesOk`) and
     whose names, `init` types, call recipes and expressions meet the size-free conditions
     `AlphabetOkE`, `CallOkE` and `ExprOkE` is in the support of `genStmt … n k` for some size `n` and
     some cap `k`, with an output scope equivalent to the typing's. None of the side conditions
-    mentions a size or a cap. The statement also meets `StatementNamesWF`: no local type named
-    like a declaration of `P`, which `ProgramNamesWF` requires of every program. -/
+    mentions a size or a cap. -/
 theorem spec_complete (P : Program) (imm : List (Identifier Unit)) (procs : ProcSigCtx)
     (C : LContext CoreLParams) (ts : TypeScopes) (labels : List String)
-    (s : Statement) (C' : LContext CoreLParams) (ts' : TypeScopes)
-    (h : StatementWellTyped P C ts labels s C' ts') (ctx : VarCtx)
+    (s : Statement) (ts' : TypeScopes)
+    (h : StatementWellTyped P C ts labels s ts') (ctx : VarCtx)
     (hΓ : Strata.Util.HMaps.Equiv ts (procToTCtx ctx).types)
     (hshape : InGenShape s) (hwr : WritesOk imm s) (hok : AlphabetOkE tvars s)
     (hcall : CallOkE (octx := octx) (tvars := tvars) (pctx := pctx) imm procs C.knownTypes ctx s)
-    (hexpr : ExprOkE (octx := octx) (tvars := tvars) (pctx := pctx) ctx s)
-    (hnames : StatementNamesWF P s) :
+    (hexpr : ExprOkE (octx := octx) (tvars := tvars) (pctx := pctx) ctx s) :
     ∃ k n ctx', Strata.Util.HMaps.Equiv ts' (procToTCtx ctx').types ∧
       ctx' = stepCtx ctx s ∧
-      (⟨[s], C', ctx'⟩ : GenStmtResult) ∈
+      (⟨[s], ctx'⟩ : GenStmtResult) ∈
         SPMF.support (genStmt (G := SPMF) octx tvars imm procs labels C ctx pctx n k) := by
   obtain ⟨K, ha⟩ := alphabetOkE_eventually s hok
   obtain ⟨N, hN⟩ := (ha.and ((callOkE_eventually imm procs C.knownTypes ctx s hcall).and
     (exprOkE_eventually ctx s hexpr)))
   obtain ⟨hA, hC, hE⟩ := hN N le_rfl
-  exact ⟨K, N, spec_complete_at (maxStmtSeqLen := K) P imm procs C ts labels s C' ts' h ctx N hΓ
-    hshape hwr (hA K le_rfl) hC hE hnames⟩
+  exact ⟨K, N, spec_complete_at (maxStmtSeqLen := K) P imm procs C ts labels s ts' h ctx N hΓ
+    hshape hwr (hA K le_rfl) hC hE⟩
 
 -- ── Calls whose out arguments are any writable variable ─────────────────────
 
@@ -1329,16 +1304,15 @@ def CallLeafMFree (imm : List (Identifier Unit)) (procs : ProcSigCtx)
       (StrataGenerators.Stmt.substSig (sg.typeArgs.zip σvals) sg.I).values
 
 /-- The size-free call condition that a well-typed call meets when `genCallStmtMatch` generates
-    it: `CallLeafMFree` at each call, threading the scope with `stepCtx` and the known types with
-    `stepKt`. The call rule fixes only the existence, type and writability of an out argument, not
-    its name, so each out argument is any mutable variable of the scope at the instantiated
+    it: `CallLeafMFree` at each call, threading the scope with `stepCtx`. The call rule fixes only
+    the existence, type and writability of an out argument, not its name, so each out argument is
+    any mutable variable of the scope at the instantiated
     declared type. -/
 def CallOkM (imm : List (Identifier Unit)) (procs : ProcSigCtx)
     (kt : Lambda.KnownTypes) (ctx : VarCtx) (s : Statement) : Prop :=
   CallOkFree (CallLeafMFree (octx := octx) (tvars := tvars) (pctx := pctx) imm procs) kt ctx s
 
-/-- `CallOkM` lifted to a statement chain, threading the scope with `stepCtx` and the known types
-    with `stepKt`. -/
+/-- `CallOkM` lifted to a statement chain, threading the scope with `stepCtx`. -/
 def CallOkMList (imm : List (Identifier Unit)) (procs : ProcSigCtx)
     (kt : Lambda.KnownTypes) (ctx : VarCtx) (ss : List Statement) : Prop :=
   CallOkFreeList (CallLeafMFree (octx := octx) (tvars := tvars) (pctx := pctx) imm procs)
@@ -1370,11 +1344,11 @@ theorem genCallStmtMatch_mem {maxStmtSeqLen : Nat} (imm : List (Identifier Unit)
     cases n with
     | zero =>
       rw [genStmt, mem_support_frequency_iff]
-      exact ⟨_, _, .tail _ (.tail _ (.tail _ (.tail _ (.head _)))), by simp, hr⟩
+      exact ⟨_, _, .tail _ (.tail _ (.tail _ (.head _))), by simp, hr⟩
     | succ size =>
       rw [genStmt, mem_support_frequency_iff]
-      exact ⟨_, _, .tail _ (.tail _ (.tail _ (.tail _ (.tail _ (.tail _ (.tail _ (.tail _
-        (.head _)))))))), by simp, hr⟩
+      exact ⟨_, _, .tail _ (.tail _ (.tail _ (.tail _ (.tail _ (.tail _ (.tail _
+        (.head _))))))), by simp, hr⟩
 
 /-- **Completeness of a call at the recipe of `genCallStmtMatch`.** A well-typed call that meets
     `CallLeafM` is in the support of `genStmt` at the size of its recipe, with the output scope
@@ -1388,7 +1362,7 @@ theorem callLeafM_complete {maxStmtSeqLen : Nat} (P : Program) (imm : List (Iden
     (hΓ : Strata.Util.HMaps.Equiv ts (procToTCtx ctx).types)
     (hleaf : CallLeafM (octx := octx) (tvars := tvars) (pctx := pctx) imm procs C.knownTypes
       ctx n pname tyArgs callArgs) :
-    (⟨[Statement.call pname tyArgs callArgs default], C, ctx⟩ : GenStmtResult) ∈
+    (⟨[Statement.call pname tyArgs callArgs default], ctx⟩ : GenStmtResult) ∈
       SPMF.support (genStmt (G := SPMF) octx tvars imm procs L C ctx pctx n maxStmtSeqLen) := by
   obtain ⟨sg, σvals, exprs, mask, T, ⟨hsmem, hpname, hargs, htyArgs, hMusable, hTval, hTscope,
     hnd, hclosed⟩, hσ, hForall⟩ := hleaf
@@ -1412,16 +1386,15 @@ theorem callLeafM_complete {maxStmtSeqLen : Nat} (P : Program) (imm : List (Iden
 theorem spec_complete_chain_ev_match (P : Program) (imm : List (Identifier Unit))
     (procs : ProcSigCtx)
     (ss : List Statement) (C : LContext CoreLParams) (ts : TypeScopes) (L : List String)
-    (C' : LContext CoreLParams) (ts' : TypeScopes) (hss : StatementsWellTyped P C ts L ss C' ts')
+    (ts' : TypeScopes) (hss : StatementsWellTyped P C ts L ss ts')
     (ctx : VarCtx) (hΓ : Strata.Util.HMaps.Equiv ts (procToTCtx ctx).types)
     (hshape : InGenShapeList ss) (hwr : WritesOkList imm ss) (hok : AlphabetOkEList tvars ss)
     (hcall : CallOkMList (octx := octx) (tvars := tvars) (pctx := pctx) imm procs
       C.knownTypes ctx ss)
-    (hexpr : ExprOkEList (octx := octx) (tvars := tvars) (pctx := pctx) ctx ss)
-    (hnames : StatementsNamesWF P ss) :
+    (hexpr : ExprOkEList (octx := octx) (tvars := tvars) (pctx := pctx) ctx ss) :
     ∃ K, Eventually fun n => ∀ k, K ≤ k →
       ∃ ctx', Strata.Util.HMaps.Equiv ts' (procToTCtx ctx').types ∧ ctx' = stepCtxList ctx ss ∧
-        ((ss, C', ctx') : List Statement × LContext CoreLParams × VarCtx) ∈
+        ((ss, ctx') : List Statement × VarCtx) ∈
           SPMF.support (genStmtChain (G := SPMF) octx tvars imm procs L C ctx pctx n ss.length k) :=
   spec_complete_chain_ev_with P imm procs
     (fun kt ctx pname tyArgs args =>
@@ -1432,6 +1405,6 @@ theorem spec_complete_chain_ev_match (P : Program) (imm : List (Identifier Unit)
     (fun k C ts L ts' ctx n pname tyArgs callArgs hwt hΓ hl =>
       callLeafM_complete (maxStmtSeqLen := k) P imm procs C ts L ts' ctx n pname tyArgs callArgs
         hwt hΓ hl)
-    ss C ts L C' ts' hss ctx hΓ hshape hwr hok hcall hexpr hnames
+    ss C ts L ts' hss ctx hΓ hshape hwr hok hcall hexpr
 
 end StrataGenerators.Stmt.SpecComplete
