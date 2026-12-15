@@ -930,6 +930,52 @@ private theorem norm_map (τ₁ τ₂ : LMonoTy) :
 /-- Normalize `.seq` abbreviation so `simp [genLExpr]` equation lemmas can match. -/
 private theorem norm_seq (τ : LMonoTy) : LMonoTy.seq τ = LMonoTy.tcons "Sequence" [τ] := rfl
 
+/-- Case analysis on a type by the constructors that `genLExprBase` has an arm for, with a last case
+    for every other type, which carries ten facts that rule out the named arms. -/
+@[elab_as_elim]
+theorem lmonoTy_cases_other {motive : LMonoTy → Prop}
+    (bool : motive .bool) (int : motive .int) (string : motive .string)
+    (real : motive .real) (regex : motive .regex)
+    (bitvec : ∀ w, motive (.bitvec w)) (ftvar : ∀ name, motive (.ftvar name))
+    (arrow : ∀ τ₁ τ₂, motive (.arrow τ₁ τ₂)) (map : ∀ τ₁ τ₂, motive (.map τ₁ τ₂))
+    (seq : ∀ τ, motive (.seq τ))
+    (other : ∀ τ, (∀ τ₁ τ₂, τ = LMonoTy.tcons "arrow" [τ₁, τ₂] → False) →
+      (τ = LMonoTy.tcons "bool" [] → False) → (τ = LMonoTy.tcons "int" [] → False) →
+      (∀ nm, τ = LMonoTy.ftvar nm → False) → (τ = LMonoTy.tcons "string" [] → False) →
+      (τ = LMonoTy.tcons "real" [] → False) → (∀ w, τ = LMonoTy.bitvec w → False) →
+      (τ = LMonoTy.tcons "regex" [] → False) →
+      (∀ τ₁ τ₂, τ = LMonoTy.tcons "Map" [τ₁, τ₂] → False) →
+      (∀ σ, τ = LMonoTy.tcons "Sequence" [σ] → False) → motive τ)
+    (τ : LMonoTy) : motive τ := by
+  by_cases hArrow : ∃ τ₁ τ₂, τ = LMonoTy.tcons "arrow" [τ₁, τ₂]
+  · obtain ⟨τ₁, τ₂, rfl⟩ := hArrow
+    exact arrow τ₁ τ₂
+  by_cases hBool : τ = LMonoTy.tcons "bool" []
+  · subst hBool; exact bool
+  by_cases hInt : τ = LMonoTy.tcons "int" []
+  · subst hInt; exact int
+  by_cases hFtvar : ∃ nm, τ = LMonoTy.ftvar nm
+  · obtain ⟨nm, rfl⟩ := hFtvar
+    exact ftvar nm
+  by_cases hString : τ = LMonoTy.tcons "string" []
+  · subst hString; exact string
+  by_cases hReal : τ = LMonoTy.tcons "real" []
+  · subst hReal; exact real
+  by_cases hBitvec : ∃ w, τ = LMonoTy.bitvec w
+  · obtain ⟨w, rfl⟩ := hBitvec
+    exact bitvec w
+  by_cases hRegex : τ = LMonoTy.tcons "regex" []
+  · subst hRegex; exact regex
+  by_cases hMap : ∃ τ₁ τ₂, τ = LMonoTy.tcons "Map" [τ₁, τ₂]
+  · obtain ⟨τ₁, τ₂, rfl⟩ := hMap
+    exact map τ₁ τ₂
+  by_cases hSeq : ∃ σ, τ = LMonoTy.tcons "Sequence" [σ]
+  · obtain ⟨σ, rfl⟩ := hSeq
+    exact seq σ
+  exact other τ (fun τ₁ τ₂ h => hArrow ⟨τ₁, τ₂, h⟩) hBool hInt (fun nm h => hFtvar ⟨nm, h⟩)
+    hString hReal (fun w h => hBitvec ⟨w, h⟩) hRegex (fun τ₁ τ₂ h => hMap ⟨τ₁, τ₂, h⟩)
+    (fun σ h => hSeq ⟨σ, h⟩)
+
 /-- `walk` with the given facts and the facts for the primitive draws of `genLExprBase`
     (`Nat.arbitrary`, `genInterestingChar`, `natArbGeom`), none of which constrains a term. -/
 syntax "walk_prims " "[" term,* "]" : tactic
@@ -1643,6 +1689,203 @@ def allVarsInCtx (fctx : FVarCtx) (octx : OpCtx) : LExpr' → Prop
   | .quant _ _ _ _ tr body      => allVarsInCtx fctx octx tr ∧ allVarsInCtx fctx octx body
   | .const _ _                  => True
 
+/-- A type `σ` is in the support of the sampling step for one type variable inside
+    `genIndirPoly`. That step draws a random index into `generableTys`, or it draws a base type with
+    `pickBaseType` when the list is empty.
+
+    For an empty list, the side condition is membership in the support of `pickBaseType`, because
+    the generator samples any ground base type there. -/
+private theorem single_sample_mem (generableTys : List LMonoTy) (σ : LMonoTy)
+    (hpos : generableTys.length > 0 → σ ∈ generableTys)
+    (hneg : ¬(generableTys.length > 0) →
+      σ ∈ SPMF.support (pickBaseType (G := SPMF))) :
+    σ ∈ SPMF.support ((fun (_ : Unit) =>
+      if hg : generableTys.length > 0 then
+        elements generableTys (by apply List.ne_nil_of_length_pos; assumption)
+      else pickBaseType) () : SPMF LMonoTy) := by
+  by_cases hg : generableTys.length > 0
+  · simp only [dite_eq_left hg]
+    rw [mem_support_elements_iff]
+    exact hpos hg
+  · simp only [dite_eq_right hg]
+    exact hneg hg
+
+/-- Each element of the sampling step in `genIndirPoly` is a member of `generableTys` when that
+    list is not empty, and a base type from `pickBaseType` when it is empty. Therefore a valid list
+    of sampled types is in the support of the sampling step. -/
+private theorem sampledTys_mem_support (generableTys : List LMonoTy)
+    (k : Nat) (sampledTys : List LMonoTy)
+    (hLen : sampledTys.length = k)
+    (hValid : ∀ σ ∈ sampledTys,
+      (generableTys.length > 0 → σ ∈ generableTys) ∧
+      (¬(generableTys.length > 0) →
+        σ ∈ SPMF.support (pickBaseType (G := SPMF)))) :
+    sampledTys ∈ SPMF.support ((List.replicate k ()).mapM (fun _ =>
+      if hg : generableTys.length > 0 then
+        elements generableTys (by apply List.ne_nil_of_length_pos; assumption)
+      else pickBaseType) : SPMF (List LMonoTy)) := by
+  induction k generalizing sampledTys with
+  | zero =>
+    match sampledTys, hLen with
+    | [], _ => simp only [List.replicate, List.mapM_nil, SPMF.mem_support_pure_iff]
+  | succ k ih =>
+    match sampledTys, hLen with
+    | a :: rest, hLen' =>
+      have hrest : rest.length = k := by simpa using hLen'
+      simp only [List.replicate, List.mapM_cons, SPMF.mem_support_bind_iff,
+        SPMF.mem_support_pure_iff]
+      refine ⟨a, single_sample_mem generableTys a (hValid a (by simp)).1
+                  (hValid a (by simp)).2,
+              rest, ih rest hrest (fun σ hσ => hValid σ (by simp [hσ])), rfl⟩
+
+/-- A polymorphic operator `name` that `genIndirPolyCore` can draw at the target `τ` with no
+    argument applied: some valid list of sampled types makes `findPolymorphicOps` offer the
+    operator at the split point 0. The operator node then carries `τ` as its annotation. -/
+def PolyLeafAt (fctx : FVarCtx) (octx : OpCtx) (pctx : PolyOpCtx) (bctx : BVarCtx)
+    (name : String) (τ : LMonoTy) : Prop :=
+  ∃ sampledTys : List LMonoTy, sampledTys.length = max 3 (maxBinders pctx) ∧
+    (∀ σ ∈ sampledTys,
+      ((generableTypesFromCtx bctx fctx octx).length > 0 →
+        σ ∈ generableTypesFromCtx bctx fctx octx) ∧
+      (¬((generableTypesFromCtx bctx fctx octx).length > 0) →
+        σ ∈ SPMF.support (pickBaseType (G := SPMF)))) ∧
+    (name, []) ∈ findPolymorphicOps pctx τ (generableTypesFromCtx bctx fctx octx) sampledTys 3
+
+/-- An operator node with a type annotation is either an entry of the operator context, or, when
+    the depth allows one `genIndirPolyCore` step, a polymorphic leaf at its own annotation. -/
+def OpLeafOk (fctx : FVarCtx) (octx : OpCtx) (pctx : PolyOpCtx) (depth : Nat) (bctx : BVarCtx)
+    (name : String) (τ : LMonoTy) : Prop :=
+  (name, τ) ∈ octx.ops ∨ (1 ≤ depth ∧ PolyLeafAt fctx octx pctx bctx name τ)
+
+/-- `allVarsInCtx`, where an operator node may also be a polymorphic leaf of `pctx`. The leaf
+    needs the generator depth to be positive, and the predicate tracks the depth and the binder
+    context as the generator does. -/
+def allVarsInCtxP (fctx : FVarCtx) (octx : OpCtx) (pctx : PolyOpCtx) :
+    Nat → BVarCtx → LExpr' → Prop
+  | _, _, .fvar _ x (some τ)        => (x.name, τ) ∈ fctx
+  | d, bctx, .op _ o (some τ)       => OpLeafOk fctx octx pctx d bctx o.name τ
+  | d, bctx, .abs _ _ (some τ₁) body => allVarsInCtxP fctx octx pctx (d - 1) (τ₁ :: bctx) body
+  | d, bctx, .abs _ _ none body     => allVarsInCtxP fctx octx pctx (d - 1) bctx body
+  | d, bctx, .app _ fn arg          =>
+    allVarsInCtxP fctx octx pctx (d - 1) bctx fn ∧ allVarsInCtxP fctx octx pctx (d - 1) bctx arg
+  | d, bctx, .ite _ c t e           =>
+    allVarsInCtxP fctx octx pctx (d - 1) bctx c ∧ allVarsInCtxP fctx octx pctx (d - 1) bctx t ∧
+      allVarsInCtxP fctx octx pctx (d - 1) bctx e
+  | d, bctx, .eq _ e₁ e₂            =>
+    allVarsInCtxP fctx octx pctx (d - 1) bctx e₁ ∧ allVarsInCtxP fctx octx pctx (d - 1) bctx e₂
+  | d, bctx, .quant _ _ _ (some τ) tr body =>
+    allVarsInCtxP fctx octx pctx (d - 1) (τ :: bctx) tr ∧
+      allVarsInCtxP fctx octx pctx (d - 1) (τ :: bctx) body
+  | d, bctx, .quant _ _ _ none tr body =>
+    allVarsInCtxP fctx octx pctx (d - 1) bctx tr ∧ allVarsInCtxP fctx octx pctx (d - 1) bctx body
+  | _, _, _                         => True
+
+/-- A term whose operators and variables are in the contexts, with no polymorphic leaf, satisfies
+    the predicate that allows polymorphic leaves, at each depth. -/
+theorem allVarsInCtxP_of_allVarsInCtx (fctx : FVarCtx) (octx : OpCtx) (pctx : PolyOpCtx)
+    (e : LExpr') (h : allVarsInCtx fctx octx e) :
+    ∀ (d : Nat) (bctx : BVarCtx), allVarsInCtxP fctx octx pctx d bctx e := by
+  induction e with
+  | const => intros; trivial
+  | op m o ty =>
+    intro d bctx
+    cases ty with
+    | none => trivial
+    | some τ => exact Or.inl h
+  | bvar => intros; trivial
+  | fvar m x ty =>
+    intro d bctx
+    cases ty with
+    | none => trivial
+    | some τ => exact h
+  | abs m n ty body ih =>
+    intro d bctx
+    cases ty with
+    | none => exact ih h _ _
+    | some τ₁ => exact ih h _ _
+  | quant m k n ty tr body ih1 ih2 =>
+    intro d bctx
+    cases ty with
+    | none => exact ⟨ih1 h.1 _ _, ih2 h.2 _ _⟩
+    | some τ => exact ⟨ih1 h.1 _ _, ih2 h.2 _ _⟩
+  | app m fn arg ih1 ih2 => intro d bctx; exact ⟨ih1 h.1 _ _, ih2 h.2 _ _⟩
+  | ite m c t f ih1 ih2 ih3 => intro d bctx; exact ⟨ih1 h.1 _ _, ih2 h.2.1 _ _, ih3 h.2.2 _ _⟩
+  | eq m a b ih1 ih2 => intro d bctx; exact ⟨ih1 h.1 _ _, ih2 h.2 _ _⟩
+
+/-- At the depth 0 no polymorphic leaf is allowed, so the predicate is `allVarsInCtx`. -/
+theorem allVarsInCtx_of_allVarsInCtxP_zero (fctx : FVarCtx) (octx : OpCtx) (pctx : PolyOpCtx)
+    (e : LExpr') :
+    ∀ (bctx : BVarCtx), allVarsInCtxP fctx octx pctx 0 bctx e → allVarsInCtx fctx octx e := by
+  induction e with
+  | const m c => intros; cases c <;> exact True.intro
+  | op m o ty =>
+    intro bctx h
+    cases ty with
+    | none => exact True.intro
+    | some τ =>
+      rcases h with h | ⟨h1, _⟩
+      · exact h
+      · exact absurd h1 (by omega)
+  | bvar => intros; exact True.intro
+  | fvar m x ty =>
+    intro bctx h
+    cases ty with
+    | none => exact True.intro
+    | some τ => exact h
+  | abs m n ty body ih =>
+    intro bctx h
+    cases ty with
+    | none => exact ih _ h
+    | some τ₁ => exact ih _ h
+  | quant m k n ty tr body ih1 ih2 =>
+    intro bctx h
+    cases ty with
+    | none => exact ⟨ih1 _ h.1, ih2 _ h.2⟩
+    | some τ => exact ⟨ih1 _ h.1, ih2 _ h.2⟩
+  | app m fn arg ih1 ih2 => intro bctx h; exact ⟨ih1 _ h.1, ih2 _ h.2⟩
+  | ite m c t f ih1 ih2 ih3 => intro bctx h; exact ⟨ih1 _ h.1, ih2 _ h.2.1, ih3 _ h.2.2⟩
+  | eq m a b ih1 ih2 => intro bctx h; exact ⟨ih1 _ h.1, ih2 _ h.2⟩
+
+open StrataGenerators.IndirSupport in
+/-- **The core of `genIndirPoly`, for an entry of `findPolymorphicOps`.** An application of the
+    operator of a candidate to arguments drawn from the argument generator is in the support of
+    the core, at any target `τ` and any limit on the arity. -/
+theorem genIndirPolyCore_mem_support (fctx : FVarCtx) (octx : OpCtx) (pctx : PolyOpCtx)
+    (bctx : BVarCtx) (τ : LMonoTy) (genArg : LMonoTy → SPMF LExpr') (fallback : SPMF LExpr')
+    (maxNumArgs : Nat) (sampledTys : List LMonoTy)
+    (hLen : sampledTys.length = max maxNumArgs (maxBinders pctx))
+    (hValid : ∀ σ ∈ sampledTys,
+      ((generableTypesFromCtx bctx fctx octx).length > 0 →
+        σ ∈ generableTypesFromCtx bctx fctx octx) ∧
+      (¬((generableTypesFromCtx bctx fctx octx).length > 0) →
+        σ ∈ SPMF.support (pickBaseType (G := SPMF))))
+    (name : String) (argTys : List LMonoTy)
+    (hEntry : (name, argTys) ∈ findPolymorphicOps pctx τ
+      (generableTypesFromCtx bctx fctx octx) sampledTys maxNumArgs)
+    (args : List LExpr')
+    (hArgs : List.Forall₂ (fun arg σ => arg ∈ SPMF.support (genArg σ)) args argTys) :
+    mkApps (.op genLoc ⟨name, ()⟩ (some (argTys.foldr (fun σ acc => LMonoTy.arrow σ acc) τ))) args
+      ∈ SPMF.support
+        (genIndirPolyCore (G := SPMF) fctx octx pctx bctx τ genArg fallback maxNumArgs) := by
+  unfold genIndirPolyCore
+  simp only [SPMF.mem_support_bind_iff, SPMF.mem_support_pure_iff, SPMF.mem_support_dite_iff]
+  refine ⟨sampledTys, sampledTys_mem_support _ _ _ hLen hValid, ?_⟩
+  left
+  refine ⟨List.length_pos_of_mem hEntry, (name, argTys), ?_, args, ?_, rfl⟩
+  · rw [mem_support_elements_iff]; exact hEntry
+  · exact (mem_support_mapM_iff _ argTys args).mpr hArgs
+
+/-- The core of `genIndirPoly` draws a polymorphic leaf of `pctx` at its own annotation, whatever
+    the argument generator and the fallback are. -/
+theorem genIndirPolyCore_leaf_complete (fctx : FVarCtx) (octx : OpCtx) (pctx : PolyOpCtx)
+    (bctx : BVarCtx) (τ : LMonoTy) (genArg : LMonoTy → SPMF LExpr') (fallback : SPMF LExpr') :
+    IsCompleteFor (genIndirPolyCore (G := SPMF) fctx octx pctx bctx τ genArg fallback 3)
+      (fun a => ∃ name, PolyLeafAt fctx octx pctx bctx name τ ∧
+        a = .op genLoc ⟨name, ()⟩ (some τ)) := by
+  rintro a ⟨name, ⟨sampledTys, hLen, hValid, hEntry⟩, rfl⟩
+  exact genIndirPolyCore_mem_support fctx octx pctx bctx τ genArg fallback 3 sampledTys hLen hValid
+    name [] hEntry [] List.Forall₂.nil
+
 -- ── The completeness walk ─────────────────────────────────────────────
 --
 -- `genLExprBase_complete` unfolds one arm of `genLExprBase`, takes the expression apart, and walks
@@ -1705,27 +1948,45 @@ local macro_rules
   | `(tactic| pick_or) => `(tactic| first | close_ex | (refine .inl ?_; pick_or) | (refine .inr ?_; pick_or))
 
 set_option hygiene false in
-local macro "complete_arm_zero" : tactic => `(tactic| (
-  simp only [norm_bool, norm_int, norm_string, norm_real, norm_regex, norm_arrow, norm_map,
-    norm_seq, genLExprBase]
+local macro "complete_walk_zero" : tactic => `(tactic| (
   rw [SPMF.mem_support_iff_may]
   cases hats <;> (try cases hwt)
+  all_goals try (exfalso; first
+    | exact hArrow _ _ rfl | exact hBool rfl | exact hInt rfl
+    | exact hString rfl | exact hReal rfl | exact hBitvec _ rfl)
   all_goals walk [natArbitrary_complete.obs, genInterestingString_complete.obs, genRat_complete.obs, (genBiasedBitVec_complete _).obs, default_complete.obs]
   all_goals try (exact absurd (HasTypeA_unique hwt (.const rfl)) (by
     simp [LConst.ty, LMonoTy.bool, LMonoTy.int, LMonoTy.string, LMonoTy.real, LMonoTy.arrow]))
   all_goals simp_all [List.mem_map, bvarsOfType_mem_iff, fvarsOfType_mem_iff, opsOfType_mem_iff,
     ite_prop_iff_or, List.length_pos_iff_exists_mem, allVarsInCtx, LExpr.boolConst, LExpr.intConst,
     LExpr.strConst, LExpr.rationalConst, LExpr.bitvecConst, int_cover']
-  all_goals first | (cases ‹Bool› <;> simp) | aesop (config := { terminal := true })))
+  all_goals first | (cases ‹Bool› <;> simp) | pick_or | aesop (config := { terminal := true })))
 
-set_option hygiene false in
-local macro "complete_arm_succ" : tactic => `(tactic| (
+/-- Unfold `genLExprBase` at a named type, then walk the arm. -/
+local macro "complete_arm_zero" : tactic => `(tactic| (
   simp only [norm_bool, norm_int, norm_string, norm_real, norm_regex, norm_arrow, norm_map,
     norm_seq, genLExprBase]
+  complete_walk_zero))
+
+/-- Unfold `genLExprBase` at a type that no named arm matches, then walk the arm. -/
+local macro "complete_other_zero" : tactic => `(tactic| (
+  rw [genLExprBase.eq_def]
+  simp only
+  complete_walk_zero))
+
+set_option hygiene false in
+local macro "complete_walk_succ" : tactic => `(tactic| (
   rw [SPMF.mem_support_iff_may]
   cases hats <;> (try cases hwt)
-  all_goals walk [natArbitrary_complete.obs, genInterestingString_complete.obs, genRat_complete.obs, (genBiasedBitVec_complete _).obs, default_complete.obs, (hC _ _).obs, (hA _).obs, hG.obs]
-  all_goals clear hC hA hG
+  all_goals try (exfalso; first
+    | exact hArrow _ _ rfl | exact hBool rfl | exact hInt rfl
+    | exact hString rfl | exact hReal rfl | exact hBitvec _ rfl)
+  all_goals walk [natArbitrary_complete.obs, genInterestingString_complete.obs,
+    genRat_complete.obs, (genBiasedBitVec_complete _).obs, default_complete.obs, (hC _ _).obs,
+    (hA _).obs, hG.obs, (hP _ _).obs]
+  all_goals clear hC hA hG hP
+  all_goals try (simp only [allVarsInCtxP] at hvars; unfold OpLeafOk at hvars;
+                 rcases hvars with hv | ⟨hd, hv⟩)
   all_goals unify_types
   all_goals try (exfalso; have h := LExpr.HasTypeA_to_typeCheck hwt; simp [LExpr.typeCheck, bind, Option.bind] at h; split at h <;> simp_all [LMonoTy.arrow, LMonoTy.bool, LMonoTy.int, LMonoTy.string, LMonoTy.real, LMonoTy.regex, LMonoTy.map, LMonoTy.seq]; done)
   all_goals try (exact absurd (HasTypeA_unique hwt (.const rfl)) (by
@@ -1733,42 +1994,62 @@ local macro "complete_arm_succ" : tactic => `(tactic| (
   all_goals try (exact absurd (eq_hasType_bool hwt) (by simp [LMonoTy.bool, LMonoTy.int, LMonoTy.string, LMonoTy.real, LMonoTy.regex, LMonoTy.arrow, LMonoTy.map, LMonoTy.seq]))
   all_goals try (exact absurd (quant_hasType_bool hwt) (by simp [LMonoTy.bool, LMonoTy.int, LMonoTy.string, LMonoTy.real, LMonoTy.regex, LMonoTy.arrow, LMonoTy.map, LMonoTy.seq]))
   all_goals simp_all [List.mem_map, bvarsOfType_mem_iff, fvarsOfType_mem_iff, opsOfType_mem_iff,
-    ite_prop_iff_or, List.length_pos_iff_exists_mem, allVarsInCtx, emptyNames, termDepth, LExpr.boolConst, LExpr.intConst,
-    LExpr.strConst, LExpr.rationalConst, LExpr.bitvecConst, int_cover']
+    ite_prop_iff_or, List.length_pos_iff_exists_mem, allVarsInCtxP, emptyNames, termDepth,
+    LExpr.boolConst, LExpr.intConst, LExpr.strConst, LExpr.rationalConst, LExpr.bitvecConst,
+    int_cover']
   all_goals first | (cases ‹Bool› <;> simp) | pick_or | (cases ‹QuantifierKind› <;> pick_or) | aesop (config := { terminal := true })))
+
+/-- Unfold `genLExprBase` at a named type, then walk the arm. -/
+local macro "complete_arm_succ" : tactic => `(tactic| (
+  simp only [norm_bool, norm_int, norm_string, norm_real, norm_regex, norm_arrow, norm_map,
+    norm_seq, genLExprBase]
+  complete_walk_succ))
+
+/-- Unfold `genLExprBase` at a type that no named arm matches, then walk the arm. -/
+local macro "complete_other_succ" : tactic => `(tactic| (
+  rw [genLExprBase.eq_def]
+  simp only
+  complete_walk_succ))
 
 set_option maxHeartbeats 1600000 in
 /-- `genLExprBase_complete` at the depth floor, where no arm recurses. -/
 private theorem genLExprBase_complete_zero (fctx : FVarCtx) (octx : OpCtx) (pctx : PolyOpCtx)
     (tvars : List TyIdentifier) (bctx : BVarCtx) (τ : LMonoTy)
-    (hτ : ∃ m, τ ∈ SPMF.support (genLMonoTy (G := SPMF) tvars m))
     (e : LExpr') (hwt : HasTypeA' bctx e τ) (hnames : emptyNames e)
     (hvars : allVarsInCtx fctx octx e) (hats : AllTypesSimple tvars 0 bctx e)
     (hdepth : termDepth bctx e ≤ 0) :
     e ∈ SPMF.support (genLExprBase (G := SPMF) fctx octx pctx tvars bctx 0 τ) := by
   revert hwt
-  refine genLMonoTy_mem_cases ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ hτ
+  refine lmonoTy_cases_other ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?other τ
+  case other =>
+    intro _ hArrow hBool hInt hFtvar hString hReal hBitvec hRegex hMap hSeq hwt
+    complete_other_zero
   all_goals (intros; rename_i hwt; complete_arm_zero)
 
 set_option maxHeartbeats 3200000 in
 /-- `genLExprBase_complete` above the depth floor, from the statement at the depth below. -/
 private theorem genLExprBase_complete_succ (fctx : FVarCtx) (octx : OpCtx) (pctx : PolyOpCtx)
     (tvars : List TyIdentifier) (n : Nat)
-    (ih : ∀ bctx σ, (∃ m, σ ∈ SPMF.support (genLMonoTy (G := SPMF) tvars m)) → ∀ e,
-      HasTypeA' bctx e σ → emptyNames e → allVarsInCtx fctx octx e → AllTypesSimple tvars n bctx e →
+    (ih : ∀ bctx σ e,
+      HasTypeA' bctx e σ → emptyNames e → allVarsInCtxP fctx octx pctx n bctx e →
+      AllTypesSimple tvars n bctx e →
       termDepth bctx e ≤ n → e ∈ SPMF.support (genLExprBase (G := SPMF) fctx octx pctx tvars bctx n σ))
     (bctx : BVarCtx) (τ : LMonoTy)
-    (hτ : ∃ m, τ ∈ SPMF.support (genLMonoTy (G := SPMF) tvars m))
     (e : LExpr') (hwt : HasTypeA' bctx e τ) (hnames : emptyNames e)
-    (hvars : allVarsInCtx fctx octx e) (hats : AllTypesSimple tvars (n + 1) bctx e)
+    (hvars : allVarsInCtxP fctx octx pctx (n + 1) bctx e)
+    (hats : AllTypesSimple tvars (n + 1) bctx e)
     (hdepth : termDepth bctx e ≤ n + 1) :
     e ∈ SPMF.support (genLExprBase (G := SPMF) fctx octx pctx tvars bctx (n + 1) τ) := by
   -- The recursive calls, the type draws and their predicates, as completeness facts for the walk.
   have hC : ∀ bctx' σ, IsCompleteFor (genLExprBase (G := SPMF) fctx octx pctx tvars bctx' n σ)
-      (fun a => (∃ m, σ ∈ SPMF.support (genLMonoTy (G := SPMF) tvars m)) ∧ HasTypeA' bctx' a σ ∧
-        emptyNames a ∧ allVarsInCtx fctx octx a ∧ AllTypesSimple tvars n bctx' a ∧
-        termDepth bctx' a ≤ n) :=
-    fun bctx' σ a h => ih bctx' σ h.1 a h.2.1 h.2.2.1 h.2.2.2.1 h.2.2.2.2.1 h.2.2.2.2.2
+      (fun a => HasTypeA' bctx' a σ ∧ emptyNames a ∧ allVarsInCtxP fctx octx pctx n bctx' a ∧
+        AllTypesSimple tvars n bctx' a ∧ termDepth bctx' a ≤ n) :=
+    fun bctx' σ a h => ih bctx' σ a h.1 h.2.1 h.2.2.1 h.2.2.2.1 h.2.2.2.2
+  have hP : ∀ bctx' σ, IsCompleteFor (genIndirPolyCore (G := SPMF) fctx octx pctx bctx' σ
+      (genLExprBase fctx octx pctx tvars bctx' n) (genLExprBase fctx octx pctx tvars bctx' n σ) 3)
+      (fun a => ∃ name, PolyLeafAt fctx octx pctx bctx' name σ ∧
+        a = .op genLoc ⟨name, ()⟩ (some σ)) :=
+    fun bctx' σ => genIndirPolyCore_leaf_complete fctx octx pctx bctx' σ _ _
   have hA : ∀ τ, IsCompleteFor (genAppArgTy (G := SPMF) fctx octx tvars bctx n τ)
       (· ∈ SPMF.support (genLMonoTy (G := SPMF) tvars n)) :=
     fun τ σ h => (genAppArgTy_support _ _ _ _ _ _ _).mpr h
@@ -1776,8 +2057,33 @@ private theorem genLExprBase_complete_succ (fctx : FVarCtx) (octx : OpCtx) (pctx
       (· ∈ SPMF.support (genLMonoTy (G := SPMF) tvars n)) :=
     fun σ h => (genGenerableTy_support _ _ _ _ _ _).mpr h
   revert hwt
-  refine genLMonoTy_mem_cases ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ hτ
+  refine lmonoTy_cases_other ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?other τ
+  case other =>
+    intro _ hArrow hBool hInt hFtvar hString hReal hBitvec hRegex hMap hSeq hwt
+    complete_other_succ
   all_goals (intros; rename_i hwt; complete_arm_succ)
+
+/-- Completeness of `genLExprBase`, where an operator node may also be a polymorphic leaf of
+    `pctx` at its own annotation. Each well-typed expression whose `termDepth` is inside the
+    depth budget is in the support, at any target type, including a datatype or an abstract type.
+    The premise `hdepth` describes the terms that the structural rules reach. -/
+theorem genLExprBase_complete_poly (fctx : FVarCtx) (octx : OpCtx) (pctx : PolyOpCtx)
+    (tvars : List TyIdentifier)
+    (bctx : BVarCtx) (depth : Nat) (τ : LMonoTy)
+    (e : LExpr')
+    (hwt : HasTypeA' bctx e τ)
+    (hnames : emptyNames e)
+    (hvars : allVarsInCtxP fctx octx pctx depth bctx e)
+    (hats : AllTypesSimple tvars depth bctx e)
+    (hdepth : termDepth bctx e ≤ depth) :
+    e ∈ SPMF.support (genLExprBase (G := SPMF) fctx octx pctx tvars bctx depth τ) := by
+  induction depth generalizing bctx τ e with
+  | zero =>
+    exact genLExprBase_complete_zero fctx octx pctx tvars bctx τ e hwt hnames
+      (allVarsInCtx_of_allVarsInCtxP_zero fctx octx pctx e bctx hvars) hats hdepth
+  | succ n ih =>
+    exact genLExprBase_complete_succ fctx octx pctx tvars n (fun bctx σ e => ih bctx σ e) bctx τ e
+      hwt hnames hvars hats hdepth
 
 /-- Completeness of `genLExprBase`. Each well-typed expression whose `termDepth` is inside the depth
     budget is in the support. The premise `hdepth` describes the terms that the structural rules
@@ -1785,19 +2091,16 @@ private theorem genLExprBase_complete_succ (fctx : FVarCtx) (octx : OpCtx) (pctx
 theorem genLExprBase_complete (fctx : FVarCtx) (octx : OpCtx) (pctx : PolyOpCtx)
     (tvars : List TyIdentifier)
     (bctx : BVarCtx) (depth : Nat) (τ : LMonoTy)
-    (hτ : ∃ m, τ ∈ SPMF.support (genLMonoTy (G := SPMF) tvars m))
+    (_ : ∃ m, τ ∈ SPMF.support (genLMonoTy (G := SPMF) tvars m))
     (e : LExpr')
     (hwt : HasTypeA' bctx e τ)
     (hnames : emptyNames e)
     (hvars : allVarsInCtx fctx octx e)
     (hats : AllTypesSimple tvars depth bctx e)
     (hdepth : termDepth bctx e ≤ depth) :
-    e ∈ SPMF.support (genLExprBase (G := SPMF) fctx octx pctx tvars bctx depth τ) := by
-  induction depth generalizing bctx τ e with
-  | zero => exact genLExprBase_complete_zero fctx octx pctx tvars bctx τ hτ e hwt hnames hvars hats hdepth
-  | succ n ih =>
-    exact genLExprBase_complete_succ fctx octx pctx tvars n (fun bctx σ hσ e => ih bctx σ hσ e) bctx τ hτ e
-      hwt hnames hvars hats hdepth
+    e ∈ SPMF.support (genLExprBase (G := SPMF) fctx octx pctx tvars bctx depth τ) :=
+  genLExprBase_complete_poly fctx octx pctx tvars bctx depth τ e hwt hnames
+    (allVarsInCtxP_of_allVarsInCtx fctx octx pctx e hvars depth bctx) hats hdepth
 
 -- ── IsSoundAndComplete for genLMonoTy ─────────────────────────────────
 
@@ -3941,7 +4244,12 @@ theorem genLExprBase_fvars_subset (fctx : FVarCtx) (octx : OpCtx) (pctx : PolyOp
     -- argument comes from `genLExprBase … n`, so this theorem's own recursive call
     -- bounds the free variables of the spine.
     have hfreq : e ∈ SPMF.support (frequency (G := SPMF)
-      ([ (2, fun () =>
+      ([ (1, fun () => genApp (G := SPMF) (genAppArgTy fctx octx tvars bctx n τ)
+                      (genLExprBase fctx octx pctx tvars bctx n) τ),
+         (2, fun () => genIte (genLExprBase fctx octx pctx tvars bctx n .bool)
+                              (genLExprBase fctx octx pctx tvars bctx n τ)
+                              (genLExprBase fctx octx pctx tvars bctx n τ)),
+         (2, fun () =>
            if hv : (bvarsOfType bctx τ).length > 0 then pickBVar bctx τ hv
            else if hf : (fvarsOfType fctx τ).length > 0 then pickFVar fctx τ hf
            else if ho : (opsOfType octx τ).length > 0 then pickOp octx τ ho
@@ -3964,12 +4272,25 @@ theorem genLExprBase_fvars_subset (fctx : FVarCtx) (octx : OpCtx) (pctx : PolyOp
            genIndirPolyCore fctx octx pctx bctx τ
              (genLExprBase fctx octx pctx tvars bctx n)
              (genLExprBase fctx octx pctx tvars bctx n τ)) ]
-      ) (by show 0 < 2+2+2+4+4; omega)) := he
+      ) (by show 0 < 1+2+2+2+2+4+4; omega)) := he
     rw [mem_support_frequency_iff] at hfreq
     obtain ⟨_, g, hg, _, he⟩ := hfreq
     simp only [List.mem_cons, List.mem_nil_iff, Prod.mk.injEq, or_false] at hg
-    rcases hg with ⟨_, rfl⟩ | ⟨_, rfl⟩ | ⟨_, rfl⟩ | ⟨_, rfl⟩ | ⟨_, rfl⟩ <;>
-    simp only [mem_support_pure_iff, mem_support_oneOf_pair_iff, SPMF.mem_support_dite_iff, mem_support_bot_iff] at he
+    rcases hg with ⟨_, rfl⟩ | ⟨_, rfl⟩ | ⟨_, rfl⟩ | ⟨_, rfl⟩ | ⟨_, rfl⟩ | ⟨_, rfl⟩ | ⟨_, rfl⟩ <;>
+    simp only [genApp, genIte, SPMF.mem_support_bind_iff, mem_support_pure_iff,
+      mem_support_oneOf_pair_iff, SPMF.mem_support_dite_iff, mem_support_bot_iff] at he
+    · obtain ⟨τ', hτ'm, arg, harg, fn, hfn, rfl⟩ := he
+      simp only [LExpr.getVars]
+      exact List.append_subset.mpr
+        ⟨genLExprBase_fvars_subset fctx octx pctx tvars bctx n _ _ hfn,
+         genLExprBase_fvars_subset fctx octx pctx tvars bctx n _ _ harg⟩
+    · obtain ⟨c, hc, t, ht, e', he', rfl⟩ := he
+      simp only [LExpr.getVars]
+      exact List.append_subset.mpr
+        ⟨List.append_subset.mpr
+          ⟨genLExprBase_fvars_subset fctx octx pctx tvars bctx n _ _ hc,
+           genLExprBase_fvars_subset fctx octx pctx tvars bctx n _ _ ht⟩,
+         genLExprBase_fvars_subset fctx octx pctx tvars bctx n _ _ he'⟩
     · rcases he with ⟨_, h⟩ | ⟨_, ⟨_, h⟩ | ⟨_, ⟨_, h⟩ | ⟨_, h⟩⟩⟩
       all_goals first
         | (rw [mem_support_pickBVar_iff] at h; obtain ⟨i, _, rfl⟩ := h; simp [LExpr.getVars])
@@ -4186,55 +4507,6 @@ theorem genLExpr_no_fvars (octx : OpCtx) (pctx : PolyOpCtx) (tvars : List TyIden
 end Lambda.LExpr
 
 -- ── Completeness for genIndirPoly and genLExpr ─────────────────────────
-
-/-- A type `σ` is in the support of the sampling step for one type variable inside `genIndirPoly`. That
-    step draws a random index into `generableTys`, or it draws a base type with `pickBaseType` when the
-    list is empty.
-
-    For an empty list, the side condition is membership in the support of `pickBaseType`, because the
-    generator samples any ground base type there. -/
-private theorem single_sample_mem (generableTys : List LMonoTy) (σ : LMonoTy)
-    (hpos : generableTys.length > 0 → σ ∈ generableTys)
-    (hneg : ¬(generableTys.length > 0) →
-      σ ∈ SPMF.support (pickBaseType (G := SPMF))) :
-    σ ∈ SPMF.support ((fun (_ : Unit) =>
-      if hg : generableTys.length > 0 then
-        elements generableTys (by apply List.ne_nil_of_length_pos; assumption)
-      else pickBaseType) () : SPMF LMonoTy) := by
-  by_cases hg : generableTys.length > 0
-  · simp only [dite_eq_left hg]
-    rw [mem_support_elements_iff]
-    exact hpos hg
-  · simp only [dite_eq_right hg]
-    exact hneg hg
-
-set_option linter.unusedVariables false in
-/-- Each element of the sampling step in `genIndirPoly` is a member of `generableTys` when that list is
-    not empty, and a base type from `pickBaseType` when it is empty. Therefore a valid list of sampled
-    types is in the support of the sampling step. -/
-private theorem sampledTys_mem_support (generableTys : List LMonoTy)
-    (k : Nat) (sampledTys : List LMonoTy)
-    (hLen : sampledTys.length = k)
-    (hValid : ∀ σ ∈ sampledTys,
-      (generableTys.length > 0 → σ ∈ generableTys) ∧
-      (¬(generableTys.length > 0) →
-        σ ∈ SPMF.support (pickBaseType (G := SPMF)))) :
-    sampledTys ∈ SPMF.support ((List.replicate k ()).mapM (fun _ =>
-      if hg : generableTys.length > 0 then
-        elements generableTys (by apply List.ne_nil_of_length_pos; assumption)
-      else pickBaseType) : SPMF (List LMonoTy)) := by
-  induction k generalizing sampledTys with
-  | zero =>
-    match sampledTys, hLen with
-    | [], _ => simp only [List.replicate, List.mapM_nil, SPMF.mem_support_pure_iff]
-  | succ k ih =>
-    match sampledTys, hLen with
-    | a :: rest, hLen' =>
-      have hrest : rest.length = k := by simpa using hLen'
-      simp only [List.replicate, List.mapM_cons, SPMF.mem_support_bind_iff, SPMF.mem_support_pure_iff]
-      refine ⟨a, single_sample_mem generableTys a (hValid a (by simp)).1
-                  (hValid a (by simp)).2,
-              rest, ih rest hrest (fun σ hσ => hValid σ (by simp [hσ])), rfl⟩
 
 /-- The completeness of `genIndirPoly`. Take an expression of the form
     `mkApps (.op genLoc ⟨name, ()⟩ (some fullArrowTy)) args`, where `(name, concreteArgTys)` is a
@@ -4640,6 +4912,41 @@ def SchemeInstAt (fctx : FVarCtx) (octx : OpCtx) (pctx : PolyOpCtx)
     -- `unifyTypes` nor `Su`.
     concreteArgTys = (schemeArgTys.take k).map (LMonoTy.subst Sm)
 
+/-- An instance of a scheme at the level of the specification, with a generable type in the
+    context, is a candidate of `findPolymorphicOps` for every list of sampled types. -/
+theorem findPolymorphicOps_of_schemeInstAt (fctx : FVarCtx) (octx : OpCtx) (pctx : PolyOpCtx)
+    (bctx : BVarCtx) (τ : LMonoTy) (name : String) (concreteArgTys : List LMonoTy)
+    (maxNumArgs : Nat) (sampledTys : List LMonoTy)
+    (hgen : generableTypesFromCtx bctx fctx octx ≠ [])
+    (hInst : SchemeInstAt fctx octx pctx bctx τ name concreteArgTys maxNumArgs) :
+    (name, concreteArgTys) ∈ findPolymorphicOps pctx τ
+      (generableTypesFromCtx bctx fctx octx) sampledTys maxNumArgs := by
+  obtain ⟨boundVars, monoTy, freshBoundVars, freshMonoTy, schemeArgTys, retTy, k, Sm,
+    hmem, hfresh, hdec, harity, hk, hclosed, hmatch, hdet, hprefix⟩ := hInst
+  -- The proof *derives* the two well-formedness conditions from the closedness of the scheme, and
+  -- it does not assume them. `freshenBoundVars` cannot add a variable that is free in `τ`, because
+  -- it gets a `varsInUse` set that holds each free variable of `τ`.
+  obtain ⟨hdisjSuffix, hdisjBV⟩ :=
+    schemeInstAt_freshening_disjoint fctx octx bctx τ boundVars monoTy freshBoundVars
+      freshMonoTy schemeArgTys retTy k hclosed hfresh hdec
+  -- Get the unifier from the matching-completeness theorem of Strata.
+  obtain ⟨Su, hunify, hSupat⟩ :=
+    unifyTypes_matching_complete _ τ Sm hdisjSuffix hmatch
+  -- Discharge `guard2` for the extension with the samples, through `extended_subst_guard2`.
+  have hg2 : LMonoTy.subst (substScope ((findFreeTyVars freshBoundVars Su).zip sampledTys) ++ Su)
+      ((schemeArgTys.drop k).foldr (fun σ acc => LMonoTy.arrow σ acc) retTy) = τ :=
+    extended_subst_guard2 freshBoundVars Su sampledTys _ τ hSupat hdisjBV
+  -- Bridge the matcher `Sm` of the caller to the `Su` of the generator, on the applied prefix. The
+  -- determinacy hypothesis `hdet` is what makes this step hold with no further condition.
+  have hcat : concreteArgTys = (schemeArgTys.take k).map
+      (LMonoTy.subst (substScope ((findFreeTyVars freshBoundVars Su).zip sampledTys) ++ Su)) :=
+    hprefix.trans (extended_subst_prefix_of_determined schemeArgTys retTy τ k Sm Su
+      freshBoundVars sampledTys hdisjSuffix hmatch hSupat hdet)
+  -- Build the membership in `findPolymorphicOps`.
+  exact findPolymorphicOps_complete pctx τ _ sampledTys name boundVars monoTy hmem
+      freshBoundVars freshMonoTy schemeArgTys retTy Su concreteArgTys k maxNumArgs
+      hfresh hdec harity hk hunify (Or.inr hgen) hg2 hcat
+
 /-- **The backward direction with no `hEntry`.**
 
     This theorem derives `IsPolyApp` from the typing judgment and a *witness at the level of the
@@ -4684,33 +4991,10 @@ theorem isPolyApp_of_hasType_specShaped
     (hInst : SchemeInstAt fctx octx pctx bctx τ name concreteArgTys maxNumArgs) :
     IsPolyApp fctx octx pctx tvars bctx depth τ maxNumArgs
       (mkApps (.op genLoc ⟨name, ()⟩ (some annot)) args) := by
-  obtain ⟨boundVars, monoTy, freshBoundVars, freshMonoTy, schemeArgTys, retTy, k, Sm,
-    hmem, hfresh, hdec, harity, hk, hclosed, hmatch, hdet, hprefix⟩ := hInst
-  -- The proof *derives* the two well-formedness conditions from the closedness of the scheme, and it
-  -- does not assume them. `freshenBoundVars` cannot add a variable that is free in `τ`, because it gets a
-  -- `varsInUse` set that holds each free variable of `τ`.
-  obtain ⟨hdisjSuffix, hdisjBV⟩ :=
-    schemeInstAt_freshening_disjoint fctx octx bctx τ boundVars monoTy freshBoundVars
-      freshMonoTy schemeArgTys retTy k hclosed hfresh hdec
-  -- Get the unifier from the matching-completeness theorem of Strata.
-  obtain ⟨Su, hunify, _hSupat⟩ :=
-    unifyTypes_matching_complete _ τ Sm hdisjSuffix hmatch
-  -- Discharge `guard2` for the extension with the samples, through `extended_subst_guard2`.
-  have hg2 : LMonoTy.subst (substScope ((findFreeTyVars freshBoundVars Su).zip sampledTys) ++ Su)
-      ((schemeArgTys.drop k).foldr (fun σ acc => LMonoTy.arrow σ acc) retTy) = τ :=
-    extended_subst_guard2 freshBoundVars Su sampledTys _ τ _hSupat hdisjBV
-  -- Bridge the matcher `Sm` of the caller to the `Su` of the generator, on the applied prefix. The
-  -- determinacy hypothesis `hdet` is what makes this step hold with no further condition.
-  have hcat : concreteArgTys = (schemeArgTys.take k).map
-      (LMonoTy.subst (substScope ((findFreeTyVars freshBoundVars Su).zip sampledTys) ++ Su)) :=
-    hprefix.trans (extended_subst_prefix_of_determined schemeArgTys retTy τ k Sm Su
-      freshBoundVars sampledTys hdisjSuffix hmatch _hSupat hdet)
-  -- Build the membership in `findPolymorphicOps`.
   have hEntry : (name, concreteArgTys) ∈ findPolymorphicOps pctx τ
       (generableTypesFromCtx bctx fctx octx) sampledTys maxNumArgs :=
-    findPolymorphicOps_complete pctx τ _ sampledTys name boundVars monoTy hmem
-      freshBoundVars freshMonoTy schemeArgTys retTy Su concreteArgTys k maxNumArgs
-      hfresh hdec harity hk hunify (Or.inr hgen) hg2 hcat
+    findPolymorphicOps_of_schemeInstAt fctx octx pctx bctx τ name concreteArgTys maxNumArgs
+      sampledTys hgen hInst
   -- Apply the backward direction in its `hEntry` form.
   exact isPolyApp_of_hasType fctx octx pctx tvars bctx depth τ name annot args hwt
     sampledTys concreteArgTys hLen hValid hEntry hAnnot hArgLen hArgsComplete
@@ -4739,7 +5023,8 @@ theorem genLExpr_complete (fctx : FVarCtx) (octx : OpCtx) (pctx : PolyOpCtx)
   -- the `pick` between the two Indir rules has the weight 9.
   rcases he with ⟨hwt, hnames, hvars, hats, hdepth⟩ | ⟨sampledTys, name, concreteArgTys, args, hLen, hValid, hEntry, hArgs, rfl⟩
   · -- Case 1: route through genLExprBase (reachable in both dite branches)
-    have hbase := genLExprBase_complete fctx octx pctx tvars bctx depth τ hτ e hwt hnames hvars hats hdepth
+    have hbase := genLExprBase_complete fctx octx pctx tvars bctx depth τ hτ e hwt hnames hvars
+      hats hdepth
     by_cases hops : (findOpsInCtx octx τ).length > 0
     · refine Or.inl ⟨hops, ?_⟩
       rw [mem_support_frequency_iff]

@@ -255,6 +255,32 @@ theorem lookup_zip_of_length_le {α β} [BEq α] [LawfulBEq α]
         obtain ⟨w, hw, hlk⟩ := ih l2rest (by simp at hlen; omega) hv'
         exact ⟨w, List.mem_cons_of_mem _ hw, hlk⟩
 
+/-- If the list of values holds no duplicate, then two keys that `zip` maps to one value are
+    the same key. -/
+theorem lookup_zip_inj {α β} [BEq α] [LawfulBEq α]
+    (l1 : List α) (l2 : List β) (hnodup : l2.Nodup) (u v : α) (w : β)
+    (hu : (l1.zip l2).lookup u = some w) (hv : (l1.zip l2).lookup v = some w) : u = v := by
+  induction l1 generalizing l2 with
+  | nil => simp at hu
+  | cons a rest ih =>
+    cases l2 with
+    | nil => simp at hu
+    | cons b l2rest =>
+      rw [List.nodup_cons] at hnodup
+      simp only [List.zip_cons_cons, List.lookup_cons] at hu hv
+      have hrestmem : ∀ x, (rest.zip l2rest).lookup x = some b → False := by
+        intro x hx
+        exact hnodup.1 (List.of_mem_zip (lookup_mem _ _ _ hx)).2
+      by_cases hua : u == a <;> by_cases hva : v == a
+      · simp only [beq_iff_eq] at hua hva
+        exact hua.trans hva.symm
+      · simp only [hua, hva, Option.some.injEq] at hu hv
+        exact absurd (hu ▸ hv) (hrestmem v)
+      · simp only [hua, hva, Option.some.injEq] at hu hv
+        exact absurd (hv ▸ hu) (hrestmem u)
+      · simp only [hua, hva] at hu hv
+        exact ih l2rest hnodup.2 hu hv
+
 -- ── The lemmas about a substitution ───────────────────────────────────
 
 /-- `HMap.find?` on a *reversed* association list gives the first match in the original list.
@@ -421,7 +447,7 @@ open Freshening in
     The quantities here are the same as the quantities in `freshenBoundVars`. -/
 theorem freshNames_covers (boundVars varsAlreadyInUse : List TyIdentifier) :
     let conflictingTyVars := boundVars.filter (· ∈ varsAlreadyInUse)
-    let allTypeVarsInUse := varsAlreadyInUse ++ conflictingTyVars
+    let allTypeVarsInUse := varsAlreadyInUse ++ boundVars
     let numFreshNames := allTypeVarsInUse.length + conflictingTyVars.length + 1
     conflictingTyVars.length ≤
       ((freshNameSupply numFreshNames).filter (· ∉ allTypeVarsInUse)).length := by

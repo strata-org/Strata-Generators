@@ -1,4 +1,5 @@
 import StrataGenerators.ProgramGen.Core
+import StrataGenerators.Typing.DeclInversions
 -- `Basalt.PlausibleGen` supplies the `[Gen Plausible.Gen]` instance used by
 -- `sample`, and `RetryGen` the retry wrapper. The direct `G := IO` path is
 -- unreliable for procedures (see `sample`'s docstring).
@@ -60,7 +61,8 @@ structure GenState where
       * Each **step for a datatype** adds the derived functions of the block that the step declares, at their
         ground types. Those functions are the constructors, the testers, and the safe and unsafe accessors of a
         field, which `adtDerivedOps` gives.
-      * each **monomorphic function declaration** (`genDeclFunction`, `genDeclRecFuncBlock`), so
+      * each **monomorphic function declaration** (`genDeclFunction`, `genDeclRecFuncBlock`, and
+        each constant of a `genDeclDistinct` group), so
         a body generated later may call a function the program declares. Without it a
         program declared functions none of its own bodies could name, and
         `FunctionInlining` ran as the identity on every draw.
@@ -229,46 +231,6 @@ def genDeclAxiom [Gen G] (s : GenState) (b : Bounds) : G StepResult := do
   let (decl, name) ← genAxiom s.octx s.pctx s.reserved b.exprDepth
   pure ([decl], { s with reserved := name :: s.reserved })
 
-/-- Declare a group of constants of arity 0 at the type `τ`, one for each name, through the
-    `addFactoryFunctionWithError` of the checker, which is the same gate as the step for a function. The
-    function gives the grown context and the emitted declarations. It gives `none` when a name clashes in the
-    factory, and the whole step for a `distinct` declaration is then
-    abandoned, so the group never references an undeclared constant).
-
-    All-or-nothing rather than skip-the-clashing-one: a `distinct` whose elements
-    are only *partly* declared would be exactly the bug this replaces. -/
-def addConstants (C : LContext CoreLParams) (τ : LMonoTy) :
-    List String → Option (LContext CoreLParams × List Decl)
-  | [] => some (C, [])
-  | c :: cs =>
-    match C.addFactoryFunctionWithError (constantFunc c τ).toLFunc with
-    | .ok C₁ =>
-      match addConstants C₁ τ cs with
-      | some (C', ds) => some (C', mkConstantDecl c τ :: ds)
-      | none => none
-    | .error _ => none
-
-/-- Generate a `distinct` declaration together with the constants it ranges over:
-    `function c₀ () : τ; … distinct [d]: [c₀, …];`. The constants precede the
-    `distinct` in the emitted list, so every `.op` element refers to a function
-    declared earlier in the program.
-
-    This step grows `C` (by the constants' factory entries) and reserves
-    `numVars + 1` names; `Γ` and the type vocabulary are unchanged. It emits nothing when fewer than
-    two constants are drawn or when the element type names a constructor with a reserved prefix,
-    since `DeclHasType'.distinct` asks for two elements and each constant's signature must use
-    allowed constructor names. -/
-def genDeclDistinct [Gen G] (s : GenState) (b : Bounds) : G StepResult := do
-  let (name, τ, constNames) ←
-    genDistinctAssertion s.baseTypes s.tyCons s.reserved b.maxDistinctVars b.tySize
-  if decide (2 ≤ constNames.length) && mtyAllTyConsNames isAllowedName τ then
-    match addConstants s.C τ constNames with
-    | some (C', constDecls) =>
-      pure (constDecls ++ [mkDistinctDecl name (distinctElems τ constNames)],
-            { s with C := C', reserved := constNames ++ name :: s.reserved })
-    | none => pure ([], s)
-  else pure ([], s)
-
 /-- Generate a datatype block and, if `addMutualBlock` accepts it, emit it and
     grow the context. The block references the *threaded* pool
     (`s.baseTypes`/`s.tyCons`), so it may mention any abstract type declared
@@ -413,6 +375,98 @@ def GenState.registerFuncs (s : GenState) : List Function → Option GenState
     match s.C.addFactoryFunctionWithError f.toLFunc with
     | .ok C' => (s.registerFunc C' f).registerFuncs fs
     | .error _ => none
+
+/-- Registering one function adds its operator entry to the operator context, or to the scheme
+    context when it has type parameters, and changes no other field but the context. -/
+theorem registerFunc_ops {s : GenState} {C₁ : LContext CoreLParams} {f : Function}
+    (p : String × LMonoTy) (q : String × LTy) :
+    (p ∈ (s.registerFunc C₁ f).octx.ops ↔ p ∈ s.octx.ops ∨ funcOpEntry f = some p) ∧
+    (q ∈ (s.registerFunc C₁ f).pctx ↔ q ∈ s.pctx ∨ funcPolyOpEntry f = some q) := by
+  constructor
+  · change p ∈ (match funcOpEntry f with
+      | some entry => OpCtx.ofList (s.octx.ops ++ List.replicate declaredFuncWeight entry)
+      | none => s.octx).ops ↔ _
+    cases hfo : funcOpEntry f with
+    | none => simp only [reduceCtorEq, or_false]
+    | some e =>
+      simp only [OpCtx.ops_ofList, List.mem_append, List.mem_replicate, declaredFuncWeight,
+        Option.some.injEq]
+      constructor
+      · rintro (h1 | ⟨-, h1⟩)
+        · exact Or.inl h1
+        · exact Or.inr h1.symm
+      · rintro (h1 | h1)
+        · exact Or.inl h1
+        · exact Or.inr ⟨by omega, h1.symm⟩
+  · change q ∈ (match funcPolyOpEntry f with
+      | some entry => s.pctx ++ List.replicate declaredFuncWeight entry
+      | none => s.pctx) ↔ _
+    cases hfo : funcPolyOpEntry f with
+    | none => simp only [reduceCtorEq, or_false]
+    | some e =>
+      simp only [List.mem_append, List.mem_replicate, declaredFuncWeight, Option.some.injEq]
+      constructor
+      · rintro (h1 | ⟨-, h1⟩)
+        · exact Or.inl h1
+        · exact Or.inr h1.symm
+      · rintro (h1 | h1)
+        · exact Or.inl h1
+        · exact Or.inr ⟨by omega, h1.symm⟩
+
+/-- Registering functions leaves every field of the state but the context and the operator
+    contexts as it was, and adds the operator entries of the functions. -/
+theorem registerFuncs_spec : ∀ {fs : List Function} {s s₁ : GenState},
+    s.registerFuncs fs = some s₁ →
+      s₁.reserved = s.reserved ∧ s₁.Γ = s.Γ ∧ s₁.baseTypes = s.baseTypes ∧
+      s₁.tyCons = s.tyCons ∧ s₁.dtCons = s.dtCons ∧ s₁.derivedPctx = s.derivedPctx ∧
+      s₁.procs = s.procs ∧
+      (∀ p, p ∈ s₁.octx.ops ↔ p ∈ s.octx.ops ∨ ∃ f ∈ fs, funcOpEntry f = some p) ∧
+      (∀ q, q ∈ s₁.pctx ↔ q ∈ s.pctx ∨ ∃ f ∈ fs, funcPolyOpEntry f = some q)
+  | [], s, s₁, h => by
+    simp only [GenState.registerFuncs, Option.some.injEq] at h
+    subst h
+    simp only [List.not_mem_nil, false_and, exists_false, or_false, implies_true, and_self]
+  | f :: fs, s, s₁, h => by
+    simp only [GenState.registerFuncs] at h
+    cases hadd : s.C.addFactoryFunctionWithError f.toLFunc with
+    | error e =>
+      simp only [hadd, reduceCtorEq] at h
+    | ok C₁ =>
+      simp only [hadd] at h
+      obtain ⟨h1, h2, h3, h4, h5, h6, h7, h8, h9⟩ := registerFuncs_spec h
+      refine ⟨h1, h2, h3, h4, h5, h6, h7, ?_, ?_⟩
+      · intro p
+        rw [h8 p, (registerFunc_ops (s := s) (C₁ := C₁) (f := f) p default).1]
+        simp only [List.mem_cons, or_and_right, exists_or, exists_eq_left]
+        tauto
+      · intro q
+        rw [h9 q, (registerFunc_ops (s := s) (C₁ := C₁) (f := f) default q).2]
+        simp only [List.mem_cons, or_and_right, exists_or, exists_eq_left]
+        tauto
+
+/-- Generate a `distinct` declaration together with the constants it ranges over:
+    `function c₀ () : τ; … distinct [d]: [c₀, …];`. The constants precede the
+    `distinct` in the emitted list, so every `.op` element refers to a function
+    declared earlier in the program.
+
+    Each constant is a nullary function, added and registered exactly as the step for a function
+    does it (`GenState.registerFuncs`), so a later axiom or body may name it. The step is
+    all-or-nothing: when the factory rejects any name it emits nothing, so the group never
+    references an undeclared constant. It also reserves `numVars + 1` names; `Γ` and the type
+    vocabulary are unchanged. It emits nothing when fewer than two constants are drawn or when
+    the element type names a constructor with a reserved prefix, since `DeclHasType'.distinct`
+    asks for two elements and each constant's signature must use allowed constructor names. -/
+def genDeclDistinct [Gen G] (s : GenState) (b : Bounds) : G StepResult := do
+  let (name, τ, constNames) ←
+    genDistinctAssertion s.baseTypes s.tyCons s.reserved b.maxDistinctVars b.tySize
+  if decide (2 ≤ constNames.length) && mtyAllTyConsNames isAllowedName τ then
+    match s.registerFuncs (constNames.map (constantFunc · τ)) with
+    | some s₁ =>
+      pure (constNames.map (mkConstantDecl · τ) ++
+              [mkDistinctDecl name (distinctElems τ constNames)],
+            { s₁ with reserved := constNames ++ name :: s.reserved })
+    | none => pure ([], s)
+  else pure ([], s)
 
 /-- Generate a function, make it non-recursive with no measure, as a function declaration must be,
     and rename it to a fresh name, so that the names of the program

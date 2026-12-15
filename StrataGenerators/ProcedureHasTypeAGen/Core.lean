@@ -47,7 +47,8 @@ The generator meets the obligations of `ProcHasType'` as follows:
   `genLExpr … .bool` gives both, so neither obligation depends on the context of the inputs or of
   the body. The annotation obligations hold trivially in the annotated
   reading.
-- The body is a `structured` list of statements. Its length is not more than the given length, and its initial
+- The body is a `structured` list of statements, and its opacity flag is drawn from `false` and
+  `true`. Its length is not more than the given length, and its initial
   scope holds the inputs, the outputs and the old bindings of the in-out block, as the declarative
   `procBodyScopes` does, with `inputs.keys ++ (oldVars M).keys` as the immutable names.
   The body may therefore freely *read* the inputs and the `old` bindings but can
@@ -164,6 +165,8 @@ def genProcedureWith [Gen G]
     -- variables, as the procedure rule (`ProcHasType'.bodyTyped`) checks it.
     ({ C with rigidTypeVars := C.rigidTypeVars ++ typeArgs })
     (inputs ++ outputs ++ oldVars inout)
+  -- The body is opaque or not; both occur.
+  let opq ← elements [false, true] (by simp)
   let lemmas ← genNameList size
   pure {
     header := {
@@ -177,7 +180,7 @@ def genProcedureWith [Gen G]
       preconditions := preconditions,
       postconditions := postconditions
     },
-    body := .structured body false
+    body := .structured body opq
   }
 
 /-- Generate a well-typed `Procedure`.
@@ -191,7 +194,8 @@ def genProcedureWith [Gen G]
     - No parameter is named after a function of `C`; `avoidFunctionNames` drops those.
     - The preconditions and the postconditions are labeled expressions of the type `bool` over
       the type arguments, from `genChecks`.
-    - The body is a `structured` list of statements. Its length is not more than the given length,
+    - The body is a `structured` list of statements with an opacity flag drawn from `false` and
+      `true`. Its length is not more than the given length,
       the generator makes each element at the given size, and the initial scope holds the inputs
       **and** the outputs. Therefore a `set` command and a guard can name either, and the inputs'
       keys are marked immutable so the body may read but never assign to them.

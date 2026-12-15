@@ -105,10 +105,10 @@ end CmdIdx
 /-! Flat indices of `genLExprBase`'s eleven sites, one per generated type. All eleven sit at `n + 1`,
 because the `n = 0` arms are uniform `oneOf`s and have no weight to tune.
 
-Every site offers the same *roles*, in the same order, with four exceptions. `bool` also offers
+Every site offers the same *roles*, in the same order, with three exceptions. `bool` also offers
 `eq`, `∀` and `∃`. The sites whose type has no literal have no constant branch, and those are
 `ftvar`, `regex`, `Map`, `Sequence` and the arm for every other type constructor. The first branch at
-`arrow` is `abs` rather than a constant. That last arm also offers no `app` and no `ite`.
+`arrow` is `abs` rather than a constant.
 
 The role lists below capture that regularity. Set a weight *per role across every site*, not per
 site. A profile that raises `ite` at `bool` alone is diluted by the type distribution, because a base
@@ -129,28 +129,28 @@ def regexSite  : Nat := 58
 def mapSite    : Nat := 65
 def seqSite    : Nat := 72
 /-- The arm for every other type constructor: a datatype, an abstract type, or the body of an alias.
-It offers no `app`, no `ite` and no constant, so it holds 5 branches rather than 7. -/
+It offers no constant, so it holds 7 branches rather than 8. -/
 def tconsSite  : Nat := 79
 
 /-- The `app` branch of every site. -/
-def appAll : List Nat := [1, 9, 20, 27, 35, 43, 51, 58, 65, 72]
+def appAll : List Nat := [1, 9, 20, 27, 35, 43, 51, 58, 65, 72, 79]
 /-- The `ite` branch of every site. -/
-def iteAll : List Nat := [2, 10, 21, 28, 36, 44, 52, 59, 66, 73]
+def iteAll : List Nat := [2, 10, 21, 28, 36, 44, 52, 59, 66, 73, 80]
 /-- The bound-variable branch of every site. It draws a `bvar` when one of the target type is in
 scope, and the site's own fallback when none is. -/
-def bvarAll : List Nat := [3, 14, 22, 29, 37, 45, 53, 60, 67, 74, 79]
+def bvarAll : List Nat := [3, 14, 22, 29, 37, 45, 53, 60, 67, 74, 81]
 /-- The free-variable branch of every site. -/
-def fvarAll : List Nat := [4, 15, 23, 30, 38, 46, 54, 61, 68, 75, 80]
+def fvarAll : List Nat := [4, 15, 23, 30, 38, 46, 54, 61, 68, 75, 82]
 /-- The bare-operator branch of every site. It draws an operator whose *type is* the target type, so
 the result is a leaf. Do not confuse it with `indirAll`. -/
-def opAll : List Nat := [5, 16, 24, 31, 39, 47, 55, 62, 69, 76, 81]
+def opAll : List Nat := [5, 16, 24, 31, 39, 47, 55, 62, 69, 76, 83]
 /-- The **Indir** branch of every site. It draws a fully-applied monomorphic operator that returns
 the target type, and takes its arguments from this generator. This branch is where `Int.Add x 2`
 comes from, and where the partial `Int.Safe*` builtins come from. Those builtins are why PrecondElim
 exists, so this is the operator knob that matters. -/
-def indirAll : List Nat := [6, 17, 25, 32, 40, 48, 56, 63, 70, 77, 82]
+def indirAll : List Nat := [6, 17, 25, 32, 40, 48, 56, 63, 70, 77, 84]
 /-- The **IndirPoly** branch of every site. It does the same for a polymorphic library operator. -/
-def indirPolyAll : List Nat := [7, 18, 26, 33, 41, 49, 57, 64, 71, 78, 83]
+def indirPolyAll : List Nat := [7, 18, 26, 33, 41, 49, 57, 64, 71, 78, 85]
 /-- The literal-constant branch of the five sites that have one. -/
 def constAll : List Nat := [8, 19, 34, 42, 50]
 /-- `abs`, which only the `arrow` site offers. -/
@@ -464,7 +464,7 @@ This is what makes an expression weight reach the generator that the `expr:` pro
 `genLExprT_defaults` below keeps the restatement from drifting.
 
 `genLExpr`'s own root `frequency` keeps its literal weights. That is the 1 to 9 split between the base
-rules and an operator application. `θ` addresses `genLExprBase`'s 84 branches, and a second
+rules and an operator application. `θ` addresses `genLExprBase`'s 86 branches, and a second
 generator's sites in the same flat index space would move every `ExprIdx` name to the wrong
 branch. -/
 def genLExprT [_root_.Gen G] (θ : Tuning) (fctx : FVarCtx) (octx : OpCtx) (pctx : PolyOpCtx)
@@ -578,13 +578,14 @@ example : genStmt._mutual.defaults = genStmt.defaults := rfl
 example : (genCmd.sites[0]!.offset, genCmd.sites[0]!.arity) = (0, 7) := rfl
 example : (genCmd.sites[1]!.offset, genCmd.sites[1]!.arity) = (7, 5) := rfl
 example : genLExprBase.sites.size = 11 := rfl
-example : genLExprBase.defaults.schedules.size = 84 := rfl
+example : genLExprBase.defaults.schedules.size = 86 := rfl
 example : (genLExprBase.sites[1]!.offset, genLExprBase.sites[1]!.arity) = (ExprIdx.boolSite, 11) :=
   rfl
 example : genLExprBase.sites[9]!.offset = ExprIdx.seqSite := rfl
-example : (genLExprBase.sites[10]!.offset, genLExprBase.sites[10]!.arity) = (ExprIdx.tconsSite, 5) :=
+example :
+    (genLExprBase.sites[10]!.offset, genLExprBase.sites[10]!.arity) = (ExprIdx.tconsSite, 7) :=
   rfl
-example : ExprIdx.appAll.length = 10 ∧ ExprIdx.iteAll.length = 10 := ⟨rfl, rfl⟩
+example : ExprIdx.appAll.length = 11 ∧ ExprIdx.iteAll.length = 11 := ⟨rfl, rfl⟩
 example : ExprIdx.appAll.map (· + 1) = ExprIdx.iteAll := rfl
 /-- Indir and IndirPoly are the last two branches of every site, so their indices are one apart. -/
 example : ExprIdx.indirAll.map (· + 1) = ExprIdx.indirPolyAll := rfl
@@ -593,7 +594,7 @@ example : ExprIdx.indirAll.all (fun i => genLExprBase.defaults.schedules[i]! == 
   decide
 
 /-! Each profile moves the branch it names and leaves its neighbours alone. The expression profiles
-fold over 84 schedule entries, which is why the recursion depth goes up here. -/
+fold over 86 schedule entries, which is why the recursion depth goes up here. -/
 
 set_option maxRecDepth 8000
 

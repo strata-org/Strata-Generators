@@ -48,8 +48,8 @@ made there can cost coverage.
      differ in one way: `cmd` now absorbs the share of a pruned branch, where the old list renormalised.
 
 * **§3 The rest.** `genCmd`, `genLMonoTy` and `genLExprBase` carry the same θ-invariance guarantee.
-  `genLExprBase` has 84 branch weights across eleven per-type sites. The three cover one recursion form
-  each: no recursion, `Nat.brecOn`, and `Nat.brecOn` under a wide match.
+  `genLExprBase` has 86 branch weights across eleven per-type sites. The three cover one recursion
+  form each: no recursion, `Nat.brecOn`, and `Nat.brecOn` under a wide match.
 -/
 
 namespace TuningPrototypes
@@ -794,10 +794,20 @@ private theorem arm_other_succ (θ : Tuning) (fctx : FVarCtx) (octx : OpCtx) (pc
   case pos => intro _ hmem; fin_cases hmem <;> simp [Tuning.weight_pos]
   case pos' => intro _ hmem; fin_cases hmem <;> simp
   case rel =>
-    refine List.Forall₂.cons ?vars1 (List.Forall₂.cons ?vars2 (List.Forall₂.cons ?vars3 (List.Forall₂.cons ?indir (List.Forall₂.cons ?indirPoly List.Forall₂.nil))))
+    refine List.Forall₂.cons ?app (List.Forall₂.cons ?ite (List.Forall₂.cons ?vars1
+      (List.Forall₂.cons ?vars2 (List.Forall₂.cons ?vars3 (List.Forall₂.cons ?indir
+        (List.Forall₂.cons ?indirPoly List.Forall₂.nil))))))
     case vars1 => rfl
     case vars2 => rfl
     case vars3 => rfl
+    case app =>
+      exact SPMF.support_bind_congr rfl (fun _ =>
+        SPMF.support_bind_congr (ih _ _) (fun _ =>
+          SPMF.support_bind_congr (ih _ _) (fun _ => rfl)))
+    case ite =>
+      exact SPMF.support_bind_congr (ih _ _) (fun _ =>
+        SPMF.support_bind_congr (ih _ _) (fun _ =>
+          SPMF.support_bind_congr (ih _ _) (fun _ => rfl)))
     case indir =>
       exact SPMF.support_dite_congr
         (fun _ => support_genIndir_congr _ _ (fun σ' => ih _ σ') _) (fun _ => ih _ _)
@@ -871,9 +881,10 @@ private theorem arm_zero_all (θ : Tuning) (fctx : FVarCtx) (octx : OpCtx) (pctx
       hRegex hMap hSeq
   case otherS => intro _ _ _ _ _ _ _ _ _ _ _ _ _ h; omega
 
-/-- **At every `θ`, the tuned base expression generator has the support `genLExprBase` has.** Eleven
-    sites, 84 branch weights, and a match on the target type as well as on the depth. The section note
-    above explains the three moves; this theorem is only the dispatch, one line per arm.
+/-- **At every `θ`, the tuned base expression generator has the support `genLExprBase` has.**
+    Eleven sites, 86 branch weights, and a match on the target type as well as on the depth. The
+    section note above explains the three moves; this theorem is only the dispatch, one line per
+    arm.
 
     The motive carries `m = k + 1` so that the depth-0 cases are discharged by `omega` rather
     than proved twice; `arm_zero_all` handles depth 0 on its own. -/
@@ -945,7 +956,7 @@ theorem genLExprBase_tuned_support_eq (θ : Tuning) (fctx : FVarCtx) (octx : OpC
       exact arm_seq_succ θ fctx octx pctx tvars b _ σ ih
     case otherZ => intro _ _ _ _ _ _ _ _ _ _ _ h; omega
     case otherS =>
-      intro b j t hA hB hC hD hE hF hG hH hI hJ _ h
+      intro b j t hA hB hC hD hE hF hG hH hI hJ _ _ h
       cases Nat.succ.inj h
       exact arm_other_succ θ fctx octx pctx tvars b _ t hA hB hC hD hE hF hG hH hI hJ ih
 

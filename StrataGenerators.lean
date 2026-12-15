@@ -20,6 +20,7 @@ import StrataGenerators.ProgramGen.Complete
 -- Whole-program completeness for some `Bounds`, from declaration-extension lemmas at every large
 -- enough bound.
 import StrataGenerators.ProgramGen.CompleteEventually
+import StrataGenerators.ProgramGen.EndToEnd
 import StrataGenerators.PhaseChangedFlag
 import StrataGenerators.PrinterCoverage
 -- `SPMF.prob` bounds on how the size and the body-length cap shape the statement generator's
