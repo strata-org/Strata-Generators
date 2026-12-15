@@ -272,7 +272,7 @@ def genCoverCmd [Gen G] (octx : OpCtx) (tvars : List TyIdentifier)
 
     The generator uses `frequency`, so the distribution over the kinds of command is more uniform.
     When the context is not empty, a `set` command gets a higher weight, because the structure of a
-    sequence otherwise favors an `init`.
+    sequence otherwise favours an `init`.
 
     Tagged `@[tunable]`, so every weight is a runtime knob. `genCmd.tuned θ` reads each branch's
     weight from `θ` at the current `depth`. There are two sites, because the generator offers `set`

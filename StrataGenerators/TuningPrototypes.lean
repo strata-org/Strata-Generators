@@ -18,7 +18,7 @@ open StrataGenerators.TuningProfiles
 # The shipping generators, tuned
 
 This file makes every generator that the test suite draws from tunable, and proves one theorem per
-generator that the conversion preserves behavior. At `SPMF` the tuned generator is **equal** to
+generator that the conversion preserves behaviour. At `SPMF` the tuned generator is **equal** to
 the untuned one for every `θ` at the same body-length cap, so every soundness and completeness result
 about the original applies to every tuning of it at that cap. The tuned statement entry points take
 the cap `TuningProfiles.maxStmtSeqLenFor θ` by default, which is shorter than the default cap for a
@@ -45,7 +45,7 @@ made there can cost coverage.
      weight, and falls back to `genCmdStmt`, which branch 0 already offers. Every weight in the list is
      then a positive literal, and `genStmt`'s support is unchanged because the fallback's support was
      already in the union. Both forms are throw-free, since `frequency` skips a zero-weight branch. They
-     differ in one way: `cmd` now absorbs the share of a pruned branch, where the old list renormalized.
+     differ in one way: `cmd` now absorbs the share of a pruned branch, where the old list renormalised.
 
 * **§3 The rest.** `genCmd`, `genLMonoTy` and `genLExprBase` carry the same θ-invariance guarantee.
   `genLExprBase` has 86 branch weights across eleven per-type sites. The three cover one recursion
@@ -78,7 +78,7 @@ example : genPrecondition.defaults = ⟨#[(3, 0), (1, 0)]⟩ := rfl
 def precondDefault : Tuning := genPrecondition.defaults
 def precondInputHeavy : Tuning := ⟨#[(10, 0), (1, 0)]⟩
 
-/-- **The conversion preserves behavior.** For every `θ`, the tuned precondition generator is *the
+/-- **The conversion preserves behaviour.** For every `θ`, the tuned precondition generator is *the
     same* `Set`-valued generator as the shipping one.
 
     `genPrecondition`'s site sits inside a `do` block, under a `dite` that binds the proof of
@@ -130,7 +130,7 @@ needed, and the difference between them is the whole story of how tuning compose
   | .inl _ => fun a b => SPMF.support a = SPMF.support b
   | .inr _ => fun a b => SPMF.support a = SPMF.support b
 
-/-- **The conversion preserves behavior, for the whole mutual block.** For every `θ`, the tuned
+/-- **The conversion preserves behaviour, for the whole mutual block.** For every `θ`, the tuned
     statement generator reaches exactly the statements the shipping one reaches. The soundness and
     completeness results for statements therefore transfer to every tuning, and no profile can make a
     statement shape unreachable.
@@ -150,7 +150,7 @@ theorem genStmt_mutual_tuned_support_eq (θ : Tuning) (octx : OpCtx) (tvars : Li
   delta StrataGenerators.Stmt.genStmt._mutual StrataGenerators.Stmt.genStmt._mutual.tuned
   apply StrataGenerators.wellFounded_fix_rel
   intro x g g' hgg'
-  -- Specialize the bundle at each `PSum` constructor. `SuppEq` matches on that constructor, so a
+  -- Specialise the bundle at each `PSum` constructor. `SuppEq` matches on that constructor, so a
   -- hypothesis stated at `.inl`/`.inr` reduces to a plain support equation and unifies against the
   -- recursive calls in the body; `hgg'` at an unknown index does not.
   have hInl : ∀ y hy, SPMF.support (g (.inl y) hy) = SPMF.support (g' (.inl y) hy) :=

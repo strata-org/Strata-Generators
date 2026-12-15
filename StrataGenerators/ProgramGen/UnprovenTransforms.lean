@@ -86,7 +86,7 @@ input.
 Each property states the true claim, and it is not weakened, so it reports a defect and does not hide
 one. Two limits of the coverage are recorded where they belong:
 
-* `checkKleeneMeasureAccepted` describes the behavior of the pass, and it is not an oracle for a
+* `checkKleeneMeasureAccepted` describes the behaviour of the pass, and it is not an oracle for a
   defect. Its own docstring gives the reason.
 * The four properties about `CommonSubexprElim` are usually silent on generated input, because the pass
   acts only on a duplicate subexpression, and a generated body rarely holds one. A `#guard` exercises
@@ -591,7 +591,7 @@ def checkS2uNoDanglingLabel (p : Program) : Bool :=
     typing spec requires, so two **sibling** blocks may share a label. A body such as
     `j: { } j: { }` is therefore generatable, and it makes the emitted CFG hold two
     blocks named `j`. That result is not a fault of this pass, which copies the label of the source.
-    Blaming the pass for that would report a generator artifact as a Strata defect,
+    Blaming the pass for that would report a generator artefact as a Strata defect,
     the same way the `procInline` label property has to guard against `genIdentName`
     drawing one name twice.
 
@@ -1258,7 +1258,7 @@ where
 
     ### Two boundaries the claim has to respect
 
-    Both were found by the property failing, and both are documented behavior of
+    Both were found by the property failing, and both are documented behaviour of
     `LExprEval.eval` rather than defects, so the claim is scoped around them:
 
     1. **`eval` does not descend under a binder.** The `.abs` and `.quant` cases
@@ -1333,7 +1333,7 @@ def programLabelsNodup (p : Program) : Bool :=
     the generator draws an `assert`, `assume` and `cover` label from `genIdentName`,
     and two draws can coincide, so a program can hold two statements under one label
     before any pass runs. Blaming the pass for those would report a generator
-    artifact as a defect of Strata. Under the guard, the property is a real claim about the pass.
+    artefact as a defect of Strata. Under the guard, the property is a real claim about the pass.
 
     The generator rarely reaches the shape, because few draws hold two calls or more. The `#guard`s at
     the end of this file pin a callee inlined at two call sites, with and without a local variable, so
@@ -1433,7 +1433,7 @@ obligations AFTER:  [inner, Callee_inner_1, Callee_inner_3]
 That difference is the *purpose* of the inlining, and not a defect. Before the pass, one proof covers a
 callee, and each call site assumes its contract. After the pass, a proof covers the body of the callee
 again at each call site. Therefore the multiset of the obligations grows, and a claim of equality would
-report correct behavior as a defect.
+report correct behaviour as a defect.
 
 What holds, and is worth pinning:
 
@@ -1528,7 +1528,7 @@ one becomes a property directly.
 Both passes act on `Stmt P (Cmd P)`, and the generator makes
 `Stmt Expression Command` where `Command = CmdExt Expression`. `toCmdStmts`
 unwraps the `CmdExt.cmd` layer and returns `none` on a `CmdExt.call`, so a body
-that holds a call is skipped rather than mis-analyzed. That is a real limit and it
+that holds a call is skipped rather than mis-analysed. That is a real limit and it
 is visible: `nondetHoistApplicable` counts the bodies each property could read. -/
 
 /-- The bodies of a program that the two `Cmd P`-shaped passes can read: each one
@@ -1668,7 +1668,7 @@ containment for the other two so that they report the direction that matters:
 
 * `InsertLoopInvariantAsserts` *adds* an obligation by design, because that is the purpose of the pass.
   Therefore the set of the obligations must grow, and a claim of equality would report correct
-  behavior as a defect.
+  behaviour as a defect.
 
 * `NondetElim` and `LoopInitHoist` must keep each obligation. Each of the two properties states
   containment, so that it reports a *lost* obligation, which is a lost proof, and it does not report a
@@ -1700,7 +1700,7 @@ reaches the evaluator. `nondetElim` replaces each `if *` with a havoc of a fresh
 The oracle here runs that phase itself, and it does not let the rejection happen. A rejection would turn
 each draw that holds an `if *` into a silent skip, because every property here reads the resulting
 `none` as "there is no claim to make". The `#guard`s at the end of this file hold the obligation lists
-for a set of small bodies with an `if *`, so a change to this behavior becomes visible there. -/
+for a set of small bodies with an `if *`, so a change to this behaviour becomes visible there. -/
 
 /-- A program's procedure bodies rewritten by `f`, every other declaration left
     alone. A `.cfg` body is left alone too: `bodyStmts` reads nothing out of one,
@@ -2499,7 +2499,7 @@ private def binderInBodyProgram : Program :=
 -- ── The measure that `DetToKleene` drops ──────────────────────────────────
 
 -- A loop with a measure and no invariant. The transform is defined there, and the measure is absent
--- from the result. This guard pins the behavior of `DetToKleene` on the exact shape, and it does not
+-- from the result. This guard pins the behaviour of `DetToKleene` on the exact shape, and it does not
 -- wait for the generator to draw one.
 #guard checkKleeneMeasureAccepted (guardProg [.loop .nondet (some (intLit 3)) [] [] .empty])
 

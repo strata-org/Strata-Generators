@@ -119,7 +119,7 @@ the printer substitutes a syntactically valid placeholder rather than failing.
 (Takes a sequence of statements with structured control flow, and compiles it into a control-flow graph consisting of basic blocks and `goto`s)
 - All block labels in the output program are distinct 
 - There exists a label to an entry block in the output program
-- There is exactly one block labeled `.finish` in the output program
+- There is exactly one block labelled `.finish` in the output program
 - In the output program, all blocks are reachable from the entry block 
 - The no. of commands in the output program is at least the no. of commands in the input program 
 - All targets of `goto`s in the output program are block labels 

@@ -168,7 +168,7 @@ attribute [local instance] unitToFormat
 --
 -- These properties test `LExpr.eval` of `Strata.DL.Lambda.LExprEval`. The first two, which are about the
 -- typechecker and about preservation, follow the standard theorems about the safety of a type system.
--- Each other property is about the operational behavior of the evaluator, which has a bound on its fuel.
+-- Each other property is about the operational behaviour of the evaluator, which has a bound on its fuel.
 -- The theorems of `Strata.DL.Lambda.Semantics` are the model for them.
 --
 -- Two of those theorems have no property here:
@@ -407,7 +407,7 @@ def checkPrintParseRoundtrip (func : Function) : IO Bool := do
 -- round trip.
 --
 -- `genQuotedName` draws each identifier. Each such name is a legal Core identifier, so a failure is a true
--- defect and not an artifact of the generator. Each name holds a special character, which is a character
+-- defect and not an artefact of the generator. Each name holds a special character, which is a character
 -- that is not alphanumeric, at an interior position. Those characters are `. ' | \ ? ! @`. This probe
 -- therefore reaches the paths for a special character and for an escape with a pipe, and `genIdentName`,
 -- which `genFunction` uses, reaches neither of them.

@@ -145,7 +145,7 @@ def checkCalledDerivedAreDeclared (P : Program) : Bool :=
     establishes. For each declaration, every derived name it calls must come from
     a datatype block appearing strictly earlier in the program.
 
-    This property describes the behavior exactly: a procedure and a function reference an algebraic datatype
+    This property describes the behaviour exactly: a procedure and a function reference an algebraic datatype
     that a declaration *earlier* in the program gives. If the vocabulary held a name before the matching block
     was emitted, this would fail. -/
 def checkDerivedCallsFollowDeclaration (P : Program) : Bool :=
@@ -171,7 +171,7 @@ where
 
 Not a pass/fail property: the generator is free to draw a program whose bodies
 happen to call nothing. Reported as a *rate* so a regression to the old
-structurally-zero behavior is visible. -/
+structurally-zero behaviour is visible. -/
 
 /-- Whether the program both declares a datatype and calls at least one of its
     derived functions. -/

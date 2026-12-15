@@ -124,7 +124,7 @@ abbrev checkMine (p : Program) : Prop := onOutput p [] f = []
 Same meaning — a pass that raised a diagnostic still makes no claim — and now a failure
 names what went wrong: `issue: ["f"] = [] does not hold`.
 
-The same reasoning favors stating a claim as `namesOf x = []` rather than as
+The same reasoning favours stating a claim as `namesOf x = []` rather than as
 `List.all`, and as a length equality rather than through a `nodup` helper: in each case
 the equality is what prints the offending value. A guard belongs on the left of a `→`
 (`progTypeChecks p = true → …`) rather than inside a `||`, for the same reason.
@@ -138,7 +138,7 @@ directly.
 `@[strata_property]` records the declaration in an environment extension, and the
 driver expands `strata_registry%` to the list of everything recorded in its imports.
 That is the same mechanism Lake uses for `@[test_driver]`, and the same idea as
-`ppx_quick_test`'s module-initialization inventory or Rust `quickcheck`'s
+`ppx_quick_test`'s module-initialisation inventory or Rust `quickcheck`'s
 `#[quickcheck]`.
 
 Lean links statically, so a declaration is only *visible* to the driver if the driver
@@ -419,7 +419,7 @@ rather than delete or comment it out.
 
 Inside a `family`, give the `Expectation` as a third component of the entry instead. A
 prefix cannot address one entry of a list, and lifting the member out would cost the
-family its shape — so the member stays where its neighbors can be read in order:
+family its shape — so the member stays where its neighbours can be read in order:
 
 ```lean
       ("cse: no fresh name is declared twice",
@@ -496,7 +496,7 @@ title comes from the property's own `name`, so the two cannot drift.
 
 ## Diagnostics
 
-A measurement rather than a claim — a coverage statistic, a localization tally — is a
+A measurement rather than a claim — a coverage statistic, a localisation tally — is a
 `Diagnostic`. It prints and never affects the exit code, and is discovered the same
 way:
 

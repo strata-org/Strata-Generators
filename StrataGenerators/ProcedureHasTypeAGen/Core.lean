@@ -40,7 +40,7 @@ The generator meets the obligations of `ProcHasType'` as follows:
   in both lists. So `getInoutParams = M` (the shared block), discharging
   `inputsNodup`/`outputsNodup` (each is an append of two disjoint `Nodup`-keyed
   blocks).
-- The preconditions and the postconditions are labeled expressions of the type `bool`, from `genChecks`.
+- The preconditions and the postconditions are labelled expressions of the type `bool`, from `genChecks`.
   **Both** obligations reduce, under the annotated specification, whose `exprTyped` reads no type scope, to
   `HasTypeA [] c.expr bool` together with every binder annotation of `c.expr` being registered.
   `genLExpr … .bool` gives both, so neither obligation depends on the context of the inputs or of
@@ -211,7 +211,7 @@ def genProcedureWith [Gen G]
     thread in the context under which the surrounding program is being checked; the ambient
     type-scope `Γ` is likewise threaded to the soundness statement (see
     `genProcedure_sound`). Passing `LContext.default` and `{}` recovers the old
-    behavior.
+    behaviour.
 
     See `genProcedure_sound` for the well-typedness guarantee. -/
 def genProcedure [Gen G] (octx : OpCtx) (procs : ProcSigCtx)

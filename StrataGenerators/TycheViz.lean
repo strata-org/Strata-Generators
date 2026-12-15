@@ -147,7 +147,7 @@ instance : Tyche.TycheSample EvalResult where
 -- ── The wrappers around a generator ──────────────────────────────────
 --
 -- Each wrapper draws the depth parameter uniformly from 1 up to 5, so that a visualization in Tyche
--- covers the whole range of the behavior of the generator, and not one fixed depth.
+-- covers the whole range of the behaviour of the generator, and not one fixed depth.
 --
 -- Each panel for an expression below instantiates the generator at `G := IO`, so it leaves the
 -- `retryCont` of `genLExpr` at its default value `id`, which retries nothing. The retry continuation
@@ -654,7 +654,7 @@ def genAndCheckFunctionBodyPreservation (depth : Nat := 0) : IO FunctionBodyPres
 -- function that is trivial in each other part. That position is the name of the function, a type
 -- argument or a binder. Therefore a failure is a smallest reproducer. Each generated name is a legal
 -- Core identifier by construction, so a failure is a true defect of the printer or of the parser, and
--- not an artifact of the generator. `IdentPosition` and `minimalFuncWithName` come from
+-- not an artefact of the generator. `IdentPosition` and `minimalFuncWithName` come from
 -- `FunctionHasTypeAGen.TestSupport`.
 
 /-- The class of the character of the identifier that most probably caused a failure. The panel groups the
@@ -1351,7 +1351,7 @@ def genEscapingSample : IO EscapingResult := do
 -- These are two properties about the representation of a real number in the dialect of SMT. Each sample is
 -- a pair of two `Decimal` spellings of **one** rational value, from `genSameValuePair`. Therefore each
 -- sample is a case that must satisfy the property, and each counterexample is a true defect and not an
--- artifact of the draw.
+-- artefact of the draw.
 
 /-- One sample for a property about the `Rat`/`Decimal` boundary. -/
 structure DecimalPairResult where

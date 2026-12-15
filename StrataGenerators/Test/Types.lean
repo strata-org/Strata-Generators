@@ -436,7 +436,7 @@ where
     unique name. -/
 def TestDecl.rename (name : String) (d : TestDecl) : TestDecl := { d with name }
 
-/-- **One claim, several distributions.** Registers the same property once per labeled weighting.
+/-- **One claim, several distributions.** Registers the same property once per labelled weighting.
     Each row is named `"⟨name⟩ [⟨label⟩]"`, so each has its own verdict, its own reported line and its
     own Tyche panel.
 
@@ -745,7 +745,7 @@ def Outcome.reconcile (o : Outcome) : Expectation → Outcome
     This function is separate from `run` for two reasons. The suppression is then one visible
     step, and it is not part of each of the four bodies. A consumer that wants the verdict
     without the reconciliation also has one. The Tyche pass scores each sample through the
-    `dec` field of the body, so a mark does not change a panel. This is the correct behavior,
+    `dec` field of the body, so a mark does not change a panel. This is the correct behaviour,
     because a panel is where a reader sees the distribution of a known failure. -/
 def TestDecl.runRaw (d : TestDecl) (cfg : RunConfig) : IO Outcome := do
   if !d.enabled cfg then

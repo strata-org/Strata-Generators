@@ -372,7 +372,7 @@ near `0`. But each interesting bitvector property lives at a boundary:
 | `BitVec.umulOverflow` | near `⌈√(2^w)⌉`, which is a power of two |
 
 Therefore the pool holds the boundaries themselves. It also holds the powers of
-two and their neighbors, `2^k ± 1`, to catch an off-by-one in the arithmetic on
+two and their neighbours, `2^k ± 1`, to catch an off-by-one in the arithmetic on
 `w-1` that `BitVec.intMin` and `BitVec.intMax` do in `Nat`.
 -/
 
@@ -400,7 +400,7 @@ two and their neighbors, `2^k ± 1`, to catch an off-by-one in the arithmetic on
     each `k < w`, although those entries cover the square-root boundary of
     `umulOverflow` and some edge cases of shifts. Those `3w` entries dominate the
     list. Then `P(INT_MIN | boundary branch)` falls to `1/199` at `w = 64`, and it
-    gets worse as the width grows. That behavior is precisely backwards, because
+    gets worse as the width grows. That behaviour is precisely backwards, because
     a wide bitvector is where the uniform fallback is least able to find a
     boundary by chance. Without those entries, the pool holds about 10 entries at
     each width, and `INT_MIN` keeps about `1/10` of the boundary branch. The
@@ -423,7 +423,7 @@ two and their neighbors, `2^k ± 1`, to catch an off-by-one in the arithmetic on
     * `BitVec.intMin w`: signed `INT_MIN`, the sole witness of `negOverflow`, and
       half of the `sdivOverflow` witness.
     * `BitVec.intMax w`: signed `INT_MAX`.
-    * `intMin ± 1` and `intMax ± 1`: the neighbors of a signed wrap, where
+    * `intMin ± 1` and `intMax ± 1`: the neighbours of a signed wrap, where
       `saddOverflow` and `ssubOverflow` flip. -/
 def bitvecBoundaries (w : Nat) : List (BitVec w) :=
   [ BitVec.zero w, 1

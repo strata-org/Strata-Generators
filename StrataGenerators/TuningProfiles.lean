@@ -594,7 +594,7 @@ example : ExprIdx.indirAll.map (· + 1) = ExprIdx.indirPolyAll := rfl
 example : ExprIdx.indirAll.all (fun i => genLExprBase.defaults.schedules[i]! == (4, 0)) := by
   decide
 
-/-! Each profile moves the branch it names and leaves its neighbors alone. The expression profiles
+/-! Each profile moves the branch it names and leaves its neighbours alone. The expression profiles
 fold over 86 schedule entries, which is why the recursion depth goes up here. -/
 
 set_option maxRecDepth 8000

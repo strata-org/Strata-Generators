@@ -24,7 +24,7 @@ give an upper bound on what execution can produce.
 
 The name is not "adequacy" on purpose. In the semantics of a programming language, an
 adequate translation is sound *and* complete: the source and the target agree on the
-observable behavior in both directions. This module proves only the sound half:
+observable behaviour in both directions. This module proves only the sound half:
 
     runSupport (p at Plausible.Gen)  ⊆  SPMF.support (p at SPMF)
 

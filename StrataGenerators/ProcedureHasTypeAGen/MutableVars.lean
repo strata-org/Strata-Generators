@@ -162,7 +162,7 @@ theorem ite_combine (keys : List Expression.Ident)
 
 /-! `Block.modifiedVars` and `Block.definedVars` are defined by the recursion
 `s :: rest ↦ f s ++ go rest`, which is exactly `List.flatMap`. Rather than
-a separate induction for each structural fact, such as the distribution over an append and the behavior on a
+a separate induction for each structural fact, such as the distribution over an append and the behaviour on a
 list from a `map`, this file proves the description as a `flatMap` **one time** below, and it then takes each
 such fact from the standard library
 (`List.flatMap_append`, `List.flatMap_map`, `List.flatMap_eq_nil_iff`,
