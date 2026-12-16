@@ -278,7 +278,6 @@ theorem genLExpr_complete_retryCont
     (hid : ∀ (g : LMonoTy → SPMF LExpr') (σ : LMonoTy), retryCont g σ = g σ)
     (fctx : FVarCtx) (octx : OpCtx) (pctx : PolyOpCtx)
     (tvars : List TyIdentifier) (bctx : BVarCtx) (depth : Nat) (τ : LMonoTy)
-    (hτ : ∃ m, τ ∈ SPMF.support (genLMonoTy (G := SPMF) tvars m))
     (maxNumArgs : Nat) (e : LExpr')
     (he : (HasTypeA' bctx e τ ∧ emptyNames e ∧ allVarsInCtx fctx octx e ∧
             AllTypesSimple tvars depth bctx e ∧ termDepth bctx e ≤ depth)
@@ -287,6 +286,6 @@ theorem genLExpr_complete_retryCont
       (genLExpr (G := SPMF) fctx octx pctx tvars bctx depth τ maxNumArgs
         retryCont) := by
   rw [genLExpr_setSupport_retryCont retryCont hid]
-  exact genLExpr_complete fctx octx pctx tvars bctx depth τ hτ maxNumArgs e he
+  exact genLExpr_complete fctx octx pctx tvars bctx depth τ maxNumArgs e he
 
 end RetryGenSupport

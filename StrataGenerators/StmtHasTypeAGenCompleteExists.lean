@@ -95,12 +95,11 @@ def ExprReach (ctx : VarCtx) (τ : LMonoTy) (e : Expression.Expr) : Prop :=
 /-- `ExprReach` from the syntactic side conditions of `genLExpr_complete`, none of which mentions
     a depth. -/
 theorem exprReach_of_syntactic (ctx : VarCtx) (τ : LMonoTy) (e : Expression.Expr)
-    (hτ : ∃ m, τ ∈ SPMF.support (genLMonoTy (G := SPMF) tvars m))
     (hwt : HasTypeA' [] e τ) (hnames : emptyNames e) (hvars : allVarsInCtx ctx.toFVarCtx octx e)
     (hats : ∃ m, AllTypesSimple tvars m [] e) :
     ExprReach (octx := octx) (tvars := tvars) (pctx := pctx) ctx τ e := by
   obtain ⟨m, hm⟩ := hats
-  exact ⟨max m (termDepth [] e), fun d hd => genLExpr_complete _ _ _ _ _ d τ hτ 3 e
+  exact ⟨max m (termDepth [] e), fun d hd => genLExpr_complete _ _ _ _ _ d τ 3 e
     (.inl ⟨hwt, hnames, hvars, allTypesSimple_mono_le tvars m d [] e (by omega) hm, by omega⟩)⟩
 
 -- ── The size-free alphabet condition ────────────────────────────────────────

@@ -2308,7 +2308,6 @@ theorem genLExprBase_complete_poly (fctx : FVarCtx) (octx : OpCtx) (pctx : PolyO
 theorem genLExprBase_complete (fctx : FVarCtx) (octx : OpCtx) (pctx : PolyOpCtx)
     (tvars : List TyIdentifier)
     (bctx : BVarCtx) (depth : Nat) (τ : LMonoTy)
-    (_ : ∃ m, τ ∈ SPMF.support (genLMonoTy (G := SPMF) tvars m))
     (e : LExpr')
     (hwt : HasTypeA' bctx e τ)
     (hnames : emptyNames e)
@@ -4765,7 +4764,6 @@ theorem genLExprBase_mem_genLExpr (fctx : FVarCtx) (octx : OpCtx) (pctx : PolyOp
 theorem mem_genArg_of_baseComplete (fctx : FVarCtx) (octx : OpCtx) (pctx : PolyOpCtx)
     (tvars : List TyIdentifier) (bctx : BVarCtx) (depth : Nat) (σ : LMonoTy)
     (maxNumArgs : Nat)
-    (hσ : ∃ m, σ ∈ SPMF.support (genLMonoTy (G := SPMF) tvars m))
     (arg : LExpr')
     (hwt : HasTypeA' bctx arg σ)
     (hnames : emptyNames arg)
@@ -4778,11 +4776,11 @@ theorem mem_genArg_of_baseComplete (fctx : FVarCtx) (octx : OpCtx) (pctx : PolyO
                genLExpr (G := SPMF) fctx octx pctx tvars bctx n σ' maxNumArgs) σ) := by
   cases depth with
   | zero =>
-    exact genLExprBase_complete fctx octx pctx tvars bctx 0 σ hσ arg hwt hnames hvars hats hdepth
+    exact genLExprBase_complete fctx octx pctx tvars bctx 0 σ arg hwt hnames hvars hats hdepth
   | succ n =>
     simp only [Nat.succ_sub_one] at hats hdepth
     exact genLExprBase_mem_genLExpr fctx octx pctx tvars bctx n σ maxNumArgs arg
-      (genLExprBase_complete fctx octx pctx tvars bctx n σ hσ arg hwt hnames hvars hats hdepth)
+      (genLExprBase_complete fctx octx pctx tvars bctx n σ arg hwt hnames hvars hats hdepth)
 
 /-- The expression is a valid application of a polymorphic operator that `genIndirPoly` can reach. There
     are sampled types, an operator entry of `pctx` that unifies with the target type, and arguments that
@@ -4861,8 +4859,7 @@ theorem isPolyApp_of_hasType (fctx : FVarCtx) (octx : OpCtx) (pctx : PolyOpCtx)
     -- comes from the generator at the *smaller* index. An argument of a factory application therefore has
     -- one unit of depth less than the application itself, because the node of the spine takes one unit.
     (hArgsComplete : List.Forall₂
-      (fun arg σ => (∃ m, σ ∈ SPMF.support (genLMonoTy (G := SPMF) tvars m)) ∧
-        emptyNames arg ∧ allVarsInCtx fctx octx arg ∧
+      (fun arg _ => emptyNames arg ∧ allVarsInCtx fctx octx arg ∧
         AllTypesSimple tvars (depth - 1) bctx arg ∧ termDepth bctx arg ≤ depth - 1)
       args concreteArgTys) :
     IsPolyApp fctx octx pctx tvars bctx depth τ maxNumArgs
@@ -4898,9 +4895,9 @@ theorem isPolyApp_of_hasType (fctx : FVarCtx) (octx : OpCtx) (pctx : PolyOpCtx)
       | @cons arg σ restA restT hargWt hrestWt ih =>
         cases hArgsComplete with
         | @cons _ _ _ _ hpre hrestPre =>
-          obtain ⟨hσ, hnames, hvars, hats, hdepth⟩ := hpre
+          obtain ⟨hnames, hvars, hats, hdepth⟩ := hpre
           exact .cons
-            (mem_genArg_of_baseComplete fctx octx pctx tvars bctx depth σ maxNumArgs hσ arg
+            (mem_genArg_of_baseComplete fctx octx pctx tvars bctx depth σ maxNumArgs arg
               hargWt hnames hvars hats hdepth)
             (ih hrestPre)
     -- Build the existential of `IsPolyApp`.
@@ -5152,8 +5149,7 @@ theorem isPolyApp_of_hasType_specShaped
     -- The depth budget is `depth - 1`, because each argument comes from the generator at the smaller
     -- index.
     (hArgsComplete : List.Forall₂
-      (fun arg σ => (∃ m, σ ∈ SPMF.support (genLMonoTy (G := SPMF) tvars m)) ∧
-        emptyNames arg ∧ allVarsInCtx fctx octx arg ∧
+      (fun arg _ => emptyNames arg ∧ allVarsInCtx fctx octx arg ∧
         AllTypesSimple tvars (depth - 1) bctx arg ∧ termDepth bctx arg ≤ depth - 1)
       args concreteArgTys)
     (hgen : generableTypesFromCtx bctx fctx octx ≠ [])
@@ -5176,7 +5172,6 @@ theorem isPolyApp_of_hasType_specShaped
     each such expression, because the Indir rule changes the distribution and not the support. -/
 theorem genLExpr_complete (fctx : FVarCtx) (octx : OpCtx) (pctx : PolyOpCtx)
     (tvars : List TyIdentifier) (bctx : BVarCtx) (depth : Nat) (τ : LMonoTy)
-    (hτ : ∃ m, τ ∈ SPMF.support (genLMonoTy (G := SPMF) tvars m))
     (maxNumArgs : Nat)
     (e : LExpr')
     (he : (HasTypeA' bctx e τ ∧ emptyNames e ∧ allVarsInCtx fctx octx e ∧
@@ -5192,7 +5187,7 @@ theorem genLExpr_complete (fctx : FVarCtx) (octx : OpCtx) (pctx : PolyOpCtx)
   -- the `pick` between the two Indir rules has the weight 9.
   rcases he with ⟨hwt, hnames, hvars, hats, hdepth⟩ | ⟨sampledTys, name, concreteArgTys, args, hLen, hValid, hEntry, hArgs, rfl⟩
   · -- Case 1: route through genLExprBase (reachable in both dite branches)
-    have hbase := genLExprBase_complete fctx octx pctx tvars bctx depth τ hτ e hwt hnames hvars
+    have hbase := genLExprBase_complete fctx octx pctx tvars bctx depth τ e hwt hnames hvars
       hats hdepth
     by_cases hops : (findOpsInCtx octx τ).length > 0
     · refine Or.inl ⟨hops, ?_⟩
@@ -5247,7 +5242,6 @@ theorem genLExpr_complete (fctx : FVarCtx) (octx : OpCtx) (pctx : PolyOpCtx)
 theorem genLExpr_complete_poly_specShaped
     (fctx : FVarCtx) (octx : OpCtx) (pctx : PolyOpCtx)
     (tvars : List TyIdentifier) (bctx : BVarCtx) (depth : Nat) (τ : LMonoTy)
-    (hτ : ∃ m, τ ∈ SPMF.support (genLMonoTy (G := SPMF) tvars m))
     (name : String) (annot : LMonoTy) (args : List LExpr')
     (hwt : HasTypeA' bctx (mkApps (.op genLoc ⟨name, ()⟩ (some annot)) args) τ)
     (sampledTys : List LMonoTy) (concreteArgTys : List LMonoTy)
@@ -5264,14 +5258,13 @@ theorem genLExpr_complete_poly_specShaped
     -- The depth budget is `depth - 1`, because each argument comes from the generator at the smaller
     -- index.
     (hArgsComplete : List.Forall₂
-      (fun arg σ => (∃ m, σ ∈ SPMF.support (genLMonoTy (G := SPMF) tvars m)) ∧
-        emptyNames arg ∧ allVarsInCtx fctx octx arg ∧
+      (fun arg _ => emptyNames arg ∧ allVarsInCtx fctx octx arg ∧
         AllTypesSimple tvars (depth - 1) bctx arg ∧ termDepth bctx arg ≤ depth - 1)
       args concreteArgTys) :
     (mkApps (.op genLoc ⟨name, ()⟩ (some annot)) args)
       ∈ SPMF.support
         (genLExpr (G := SPMF) fctx octx pctx tvars bctx depth τ maxNumArgs) :=
-  genLExpr_complete fctx octx pctx tvars bctx depth τ hτ maxNumArgs _
+  genLExpr_complete fctx octx pctx tvars bctx depth τ maxNumArgs _
     (Or.inr (isPolyApp_of_hasType fctx octx pctx tvars bctx depth τ name annot args
       hwt sampledTys concreteArgTys hLen hValid hEntry hAnnot hArgLen hArgsComplete))
 
@@ -5315,7 +5308,6 @@ theorem genLExpr_complete_poly_specShaped
 theorem genLExpr_complete_poly_fullySpecShaped
     (fctx : FVarCtx) (octx : OpCtx) (pctx : PolyOpCtx)
     (tvars : List TyIdentifier) (bctx : BVarCtx) (depth : Nat) (τ : LMonoTy)
-    (hτ : ∃ m, τ ∈ SPMF.support (genLMonoTy (G := SPMF) tvars m))
     (name : String) (annot : LMonoTy) (args : List LExpr')
     (hwt : HasTypeA' bctx (mkApps (.op genLoc ⟨name, ()⟩ (some annot)) args) τ)
     (sampledTys : List LMonoTy) (concreteArgTys : List LMonoTy)
@@ -5330,8 +5322,7 @@ theorem genLExpr_complete_poly_fullySpecShaped
     -- The depth budget is `depth - 1`, because each argument comes from the generator at the smaller
     -- index.
     (hArgsComplete : List.Forall₂
-      (fun arg σ => (∃ m, σ ∈ SPMF.support (genLMonoTy (G := SPMF) tvars m)) ∧
-        emptyNames arg ∧ allVarsInCtx fctx octx arg ∧
+      (fun arg _ => emptyNames arg ∧ allVarsInCtx fctx octx arg ∧
         AllTypesSimple tvars (depth - 1) bctx arg ∧ termDepth bctx arg ≤ depth - 1)
       args concreteArgTys)
     (hgen : generableTypesFromCtx bctx fctx octx ≠ [])
@@ -5339,7 +5330,7 @@ theorem genLExpr_complete_poly_fullySpecShaped
     (mkApps (.op genLoc ⟨name, ()⟩ (some annot)) args)
       ∈ SPMF.support
         (genLExpr (G := SPMF) fctx octx pctx tvars bctx depth τ maxNumArgs) :=
-  genLExpr_complete fctx octx pctx tvars bctx depth τ hτ maxNumArgs _
+  genLExpr_complete fctx octx pctx tvars bctx depth τ maxNumArgs _
     (Or.inr (isPolyApp_of_hasType_specShaped fctx octx pctx tvars bctx depth τ
       name annot args hwt sampledTys concreteArgTys hLen hValid hAnnot hArgLen
       hArgsComplete hgen hInst))
@@ -5561,7 +5552,6 @@ theorem allTypesSimple_mono_le (tvars : List TyIdentifier) (m n : Nat) (bctx : B
     term, and `allTypesSimple_mono_le` makes it large enough for the index `m` of the annotations. -/
 theorem genLExprBase_complete_exists (fctx : FVarCtx) (octx : OpCtx) (pctx : PolyOpCtx)
     (tvars : List TyIdentifier) (bctx : BVarCtx) (τ : LMonoTy)
-    (hτ : ∃ m, τ ∈ SPMF.support (genLMonoTy (G := SPMF) tvars m))
     (e : LExpr')
     (hwt : HasTypeA' bctx e τ)
     (hnames : emptyNames e)
@@ -5571,7 +5561,7 @@ theorem genLExprBase_complete_exists (fctx : FVarCtx) (octx : OpCtx) (pctx : Pol
       (genLExprBase (G := SPMF) fctx octx pctx tvars bctx depth τ) := by
   obtain ⟨m, hm⟩ := hats
   refine ⟨max m (termDepth bctx e), ?_⟩
-  exact genLExprBase_complete fctx octx pctx tvars bctx (max m (termDepth bctx e)) τ hτ e hwt
+  exact genLExprBase_complete fctx octx pctx tvars bctx (max m (termDepth bctx e)) τ e hwt
     hnames hvars (allTypesSimple_mono_le tvars m _ bctx e (by omega) hm) (by omega)
 
 /-- **Completeness of `genLExpr` with an existential depth.** This corollary is the `genLExpr` form of
@@ -5587,7 +5577,6 @@ theorem genLExprBase_complete_exists (fctx : FVarCtx) (octx : OpCtx) (pctx : Pol
     each position of a subterm, or use one of the wrappers at the level of the specification. -/
 theorem genLExpr_complete_exists (fctx : FVarCtx) (octx : OpCtx) (pctx : PolyOpCtx)
     (tvars : List TyIdentifier) (bctx : BVarCtx) (τ : LMonoTy)
-    (hτ : ∃ m, τ ∈ SPMF.support (genLMonoTy (G := SPMF) tvars m))
     (maxNumArgs : Nat) (e : LExpr')
     (hwt : HasTypeA' bctx e τ)
     (hnames : emptyNames e)
@@ -5597,6 +5586,6 @@ theorem genLExpr_complete_exists (fctx : FVarCtx) (octx : OpCtx) (pctx : PolyOpC
       (genLExpr (G := SPMF) fctx octx pctx tvars bctx depth τ maxNumArgs) := by
   obtain ⟨m, hm⟩ := hats
   refine ⟨max m (termDepth bctx e), ?_⟩
-  exact genLExpr_complete fctx octx pctx tvars bctx (max m (termDepth bctx e)) τ hτ maxNumArgs e
+  exact genLExpr_complete fctx octx pctx tvars bctx (max m (termDepth bctx e)) τ maxNumArgs e
     (Or.inl ⟨hwt, hnames, hvars,
       allTypesSimple_mono_le tvars m _ bctx e (by omega) hm, by omega⟩)

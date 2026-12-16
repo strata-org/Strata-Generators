@@ -176,7 +176,7 @@ def mergeBy {α : Type} : List Bool → List α → List α → List α
 /-- Build the call arguments for a callee whose signature decomposes as `inputs = M ++ I`,
     `outputs = M ++ O` (`M` = in-out, `I` = input-only, `O` = output-only, the shared block `M`
     leading both). The in-out block leads (as `inoutArg` nodes, so each is a pass-by-reference
-    variable named exactly `M.keys[i]`, as the call rule's in-out premise requires). Then come the by-value
+    variable; the generator names it `M.keys[i]`, after the callee's formal). Then come the by-value
     inputs `exprs` (as `inArg` nodes) and the output-only *targets* `T` (as `outArg` nodes), merged
     under the mask `mask`. This layout makes the argument positions line up with the parameter
     positions the callee declares. Read `getIn_mkArgs` and `getLhs_mkArgs`.

@@ -66,7 +66,7 @@ def VarCtx.isFresh (ctx : VarCtx) (x : Identifier Unit) : Bool :=
 
 /-- The *mutable* part of the context: the entries of `ctx` whose key is **not** in the list of
     immutable names `immutableVars`. The generator draws the target of a `set` from this part. A
-    generated body can therefore *read* an immutable name, such as an input parameter of a
+    generated body can therefore *read* an immutable name, such as an input-only parameter of a
     procedure, but it can never *assign* to one. This is the `modRights` obligation. An input
     parameter is in the threaded `ctx` for freshness and for the typing of an expression. When
     `immutableVars` is empty, the mutable part is the whole of `ctx`. -/

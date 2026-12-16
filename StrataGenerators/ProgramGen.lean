@@ -89,9 +89,9 @@ structure GenState where
       The whole of `pctx` would give such a body the primitive schemes of Core, such as `Sequence.map`,
       `select` and `update`. That cost is high against its value. `IndirPoly` renames each bound type variable,
       it unifies at each split point, and it samples an instantiation for each candidate. Therefore a draw of a
-      procedure becomes much slower. This field keeps the primitives out and forwards the derived schemes only,
-      which gives a body exactly the reach that it needs. That reach is the constructors, the testers and the
-      accessors of a datatype that an earlier declaration gives, at a small part of the cost.
+      procedure becomes much slower. This field keeps the primitives out and forwards the derived
+      schemes only, which gives a body the constructors, testers and accessors of earlier
+      datatypes at a small part of the cost.
 
       It meets the same conditions as `pctx`. -/
   derivedPctx : PolyOpCtx

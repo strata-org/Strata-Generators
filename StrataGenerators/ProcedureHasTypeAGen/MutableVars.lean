@@ -30,7 +30,7 @@ which the auxiliary fact ties back to `ctx.keys ++ definedVars`.
 
 - The one command that *modifies* a variable is `set`. `elements` draws its target from the *mutable* part of
   the scope, which is `ctx.writable immutableVars`, so that target is always a key of that part. Therefore no
-  command modifies an immutable name, which is an input of the procedure.
+  command modifies an immutable name, such as an input-only parameter of the procedure.
 - The only command that *grows* the context is `init`, which both defines the
   new name (`definedVars = [name]`) and adds it as a mutable key.
 - The nesting statements (`block`, `ite`, `loop`) are lexically scoped: their
@@ -46,10 +46,11 @@ which the auxiliary fact ties back to `ctx.keys ++ definedVars`.
   no block holds them,
   and the names it adds are exactly its `definedVars`.
 
-The modified keys and the tracked keys are the keys of the *mutable* part of the scope. Therefore, at the top
-level, where the scope is the inputs and the outputs and the immutable names are the keys of the inputs, the
-set becomes the keys of the outputs. That set is exactly the obligation `ProcHasType'.modRights`, and no input
-key enters it, because `writable` removes each of them.
+The modified keys and the tracked keys are the keys of the *mutable* part of the scope. Therefore,
+at the top level, where the scope is the inputs, the outputs and the old bindings, and the immutable
+names are the keys of the input-only parameters and of the old bindings, the set becomes the keys of
+the outputs. That set is exactly the obligation `ProcHasType'.modRights`, and no immutable key
+enters it, because `writable` removes each of them.
 
 ## Statement lists
 

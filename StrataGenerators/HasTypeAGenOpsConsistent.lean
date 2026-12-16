@@ -1406,7 +1406,7 @@ theorem mkApps_opsConsistentR_inv (F : @Factory LExprParams') (base : LExpr')
 theorem genLExpr_complete_poly_opsConsistentR
     (F : @Factory LExprParams') (fctx : FVarCtx) (octx : OpCtx) (pctx : PolyOpCtx)
     (tvars : List TyIdentifier) (bctx : BVarCtx) (depth : Nat) (τ : LMonoTy)
-    (hτ : ∃ m, τ ∈ SPMF.support (genLMonoTy (G := SPMF) tvars m)) (maxNumArgs : Nat)
+    (maxNumArgs : Nat)
     (name : String) (annot : LMonoTy) (args : List LExpr')
     (concreteArgTys : List LMonoTy)
     (boundVars : List TyIdentifier) (monoTy : LMonoTy)
@@ -1422,8 +1422,7 @@ theorem genLExpr_complete_poly_opsConsistentR
     (hAnnot : annot = concreteArgTys.foldr (fun σ acc => LMonoTy.arrow σ acc) τ)
     (hArgLen : args.length = concreteArgTys.length)
     (hArgsComplete : List.Forall₂
-      (fun arg σ => (∃ m, σ ∈ SPMF.support (genLMonoTy (G := SPMF) tvars m)) ∧
-        emptyNames arg ∧ allVarsInCtx fctx octx arg ∧
+      (fun arg _ => emptyNames arg ∧ allVarsInCtx fctx octx arg ∧
         AllTypesSimple tvars (depth - 1) bctx arg ∧ termDepth bctx arg ≤ depth - 1)
       args concreteArgTys)
     (hgen : generableTypesFromCtx bctx fctx octx ≠ [])
@@ -1439,7 +1438,7 @@ theorem genLExpr_complete_poly_opsConsistentR
     (mkApps (.op genLoc ⟨name, ()⟩ (some annot)) args)
       ∈ SPMF.support
         (genLExpr (G := SPMF) fctx octx pctx tvars bctx depth τ maxNumArgs) :=
-  genLExpr_complete_poly_fullySpecShaped fctx octx pctx tvars bctx depth τ hτ name annot args
+  genLExpr_complete_poly_fullySpecShaped fctx octx pctx tvars bctx depth τ name annot args
     hwt sampledTys concreteArgTys hLen hValid hAnnot hArgLen hArgsComplete hgen
     (schemeInstAt_of_opsConsistentR F fctx octx pctx bctx τ name annot concreteArgTys
       maxNumArgs boundVars monoTy hPctx hmem
