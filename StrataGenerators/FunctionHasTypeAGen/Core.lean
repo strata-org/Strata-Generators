@@ -362,14 +362,19 @@ def attrParamIdx : Strata.DL.Util.FuncAttr → Option Nat
   | _ => none
 
 /-- Makes one function attribute whose parameter index, if any, is at most `depth`. One time in
-    seven it is a monomorphization copy of a generated base name. -/
+    eight it is a monomorphization copy of a generated base name, and one time in eight it marks
+    the function as an operation of SMT-LIB's array theory. The typing specification admits
+    either mark on any function, and Strata removes both from the functions a program
+    declares. -/
 def genFuncAttr [Gen G] (depth : Nat) : G Strata.DL.Util.FuncAttr :=
   frequency
     [ (6, fun () => do
         let i ← elements (List.range (depth + 1)) (by simp)
         elements [.inline, .inlineIfConstr i, .evalIfConstr i, .evalIfValue i,
           .inlineIfAllValues, .shortCircuit] (by simp)),
-      (1, fun () => .monoCopyOf <$> genIdentName) ]
+      (1, fun () => .monoCopyOf <$> genIdentName),
+      (1, fun () => .smtArrayOp <$>
+        elements [.select, .store, .storeBool false, .storeBool true] (by simp)) ]
     (by simp)
 
 -- ── The filters that keep a generated function well typed ──────────────
