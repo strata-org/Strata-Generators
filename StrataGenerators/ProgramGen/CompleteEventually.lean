@@ -28,8 +28,7 @@ open StrataGenerators StrataGenerators.Procedure StrataGenerators.Stmt.SpecCompl
 
 namespace ProgramGen
 
-/-- The `Bounds` value whose numeric fields are all `N`, with the derived-operator families `fam`,
-    and whose bodies draw on every polymorphic operator of the state. -/
+/-- The `Bounds` value whose numeric fields are all `N`, with the derived-operator families `fam`. -/
 def Bounds.uniform (N : Nat) (fam : DerivedOpFamilies) : Bounds where
   maxTyConArity := N
   maxAliasTyParams := N
@@ -48,7 +47,6 @@ def Bounds.uniform (N : Nat) (fam : DerivedOpFamilies) : Bounds where
   procLen := N
   maxStmtSeqLen := N
   derivedFamilies := fam
-  allBodyPolyOps := true
 
 -- ── Declaration-extension lemmas, at every large enough uniform bound ───────
 
@@ -154,7 +152,7 @@ theorem extendDatatype_eventually {block : MutualDatatype Unit} {C' : LContext C
 
 theorem extendProcedure_eventually {proc : Procedure} {nm : String}
     (hproc : Eventually fun N => proc ∈ SPMF.support
-      (StrataGenerators.Procedure.genProcedure (G := SPMF) s.octx s.procs s.C s.Γ N N s.pctx
+      (StrataGenerators.Procedure.genProcedure (G := SPMF) s.octx s.procs s.C s.Γ N N s.derivedPctx
         (maxStmtSeqLen := N)))
     (hname : proc.header.name = ⟨nm, ()⟩)
     (hnm : nm ∈ SPMF.support (DatatypeGen.genFreshName (G := SPMF) s.reserved))
@@ -166,7 +164,7 @@ theorem extendProcedure_eventually {proc : Procedure} {nm : String}
 
 theorem extendFunction_eventually {nm : String} {func : Function} {s' : GenState}
     (hfunc : Eventually fun d => func ∈ SPMF.support (genFunction (G := SPMF) [] s.octx d
-      s.pctx (fun _ => false) s.dtCons))
+      s.derivedPctx (fun _ => false) s.dtCons))
     (hname : func.name = ⟨nm, ()⟩) (hnonrec : func.isRecursive = false)
     (hmeasure : func.measure = none)
     (hnm : nm ∈ SPMF.support (DatatypeGen.genFreshName (G := SPMF) s.reserved))
@@ -188,7 +186,7 @@ theorem extendRecFuncBlock_eventually {names : List String} {funcs : List Functi
       s.dtCons))
     (hstub : s.registerFuncs (funcs.map funcStub) = some sStub)
     (hparts : ∀ f ∈ funcs, Eventually fun d => f ∈ SPMF.support (genFuncParts (G := SPMF)
-      (pure true) [] sStub.octx d ((funcs.map funcStub).filterMap funcPolyOpEntry ++ s.pctx)
+      (pure true) [] sStub.octx d ((funcs.map funcStub).filterMap funcPolyOpEntry ++ s.derivedPctx)
       s.dtCons (funcStub f)))
     (hnoInline : ∀ f ∈ funcs, ∀ a ∈ f.attr, a ≠ .inline)
     (hreg : s.registerFuncs funcs = some s₁) :

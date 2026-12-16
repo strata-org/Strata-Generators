@@ -256,17 +256,17 @@ theorem genDeclProcedure_sound (P : Program) {s : GenState} {b : Bounds}
   obtain ⟨proc₀, hproc₀, nm, _, hds, hs'⟩ := h
   subst hds hs'
   -- The body can hold a `call` to a procedure of the context, so this step uses `hProcs`.
-  -- The body draws on the operators of `s.octx` and the body schemes, which agree with `s.C`.
-  have hops : ExprCtxOk s.C [] [] s.octx (s.bodyPctx b) :=
+  -- The body draws on the operators of `s.octx` and the derived schemes, which agree with `s.C`.
+  have hops : ExprCtxOk s.C [] [] s.octx s.derivedPctx :=
     hinv.exprCtx.restrict (fun _ hp => absurd hp List.not_mem_nil) (fun _ hp => hp)
-      (fun _ hp => GenState.mem_bodyPctx hp)
-  have hpolys : ∀ nm bvs body, (nm, LTy.forAll bvs body) ∈ s.bodyPctx b →
+      (fun _ hp => List.mem_append_right _ hp)
+  have hpolys : ∀ nm bvs body, (nm, LTy.forAll bvs body) ∈ s.derivedPctx →
       ∀ v ∈ LMonoTy.freeVars body, v ∈ bvs := by
     intro nm bvs body hm
-    exact hinv.polysClosed nm bvs body (GenState.mem_bodyPctx hm)
+    exact hinv.polysClosed nm bvs body (List.mem_append_right _ hm)
   have hpt : ProcWellTyped P s.C [] proc₀ :=
     genProcedure_sound_ambient P s.octx s.procs hProcs b.procSize b.procLen s.C s.Γ
-      (wellKindedAmbient_of_inv hinv) hinv.sigsTyVars (s.bodyPctx b) hpolys hops proc₀ hproc₀
+      (wellKindedAmbient_of_inv hinv) hinv.sigsTyVars s.derivedPctx hpolys hops proc₀ hproc₀
   have hpt' : ProcWellTyped P s.C []
       { proc₀ with header := { proc₀.header with name := ⟨nm, ()⟩ } } :=
     procWellTyped_rename hpt
@@ -495,14 +495,14 @@ theorem genDeclFunction_sound (P : Program) {s : GenState} {b : Bounds}
   simp only [genDeclFunction, mem_support_bind_iff] at h
   obtain ⟨func₀, hfunc₀, nm, _, hmatch⟩ := h
   let func : Function := { func₀ with name := ⟨nm, ()⟩, isRecursive := false, measure := none }
-  have hctx₀ : ExprCtxOk s.C [] [] s.octx (s.bodyPctx b) :=
+  have hctx₀ : ExprCtxOk s.C [] [] s.octx s.derivedPctx :=
     hinv.exprCtx.restrict (fun _ hp => absurd hp List.not_mem_nil) (fun _ hp => hp)
-      (fun _ hp => GenState.mem_bodyPctx hp)
+      (fun _ hp => List.mem_append_right _ hp)
   have hwt : FuncWellTyped s.C [] func :=
     funcWellTyped_rename_nonrec
-      (StrataGenerators.Function.genFunction_sound [] s.octx b.funcDepth s.C [] (s.bodyPctx b) _
+      (StrataGenerators.Function.genFunction_sound [] s.octx b.funcDepth s.C [] s.derivedPctx _
         s.dtCons hctx₀
-        (fun nm' bvs body hmem => hinv.polysClosed nm' bvs body (GenState.mem_bodyPctx hmem))
+        (fun nm' bvs body hmem => hinv.polysClosed nm' bvs body (List.mem_append_right _ hmem))
         (dtCons_registered hinv) func₀ hfunc₀)
   have hnonrec : ¬ func.isRecursive := Bool.false_ne_true
   split at hmatch
@@ -660,20 +660,18 @@ theorem genDeclRecFuncBlock_sound (P : Program) {s : GenState} {b : Bounds}
       congrArg (·.toLFunc) (StrataGenerators.Function.genFuncSig_stub hmem).2⟩
   obtain ⟨hinvStub, hextStub, _⟩ :=
     registerFuncs_sound hinv hstub (fun st hst => (hstubOk st hst).1)
-  obtain ⟨_, _, hderStub, hpctxStub, hpolyStub⟩ := registerFuncs_fields hstub
-  -- The bodies draw on the stubs' operators and on the stubs' and the state's schemes.
-  have hpoolMem : ∀ p ∈ stubs.filterMap funcPolyOpEntry ++ s.bodyPctx b,
+  obtain ⟨_, _, hderStub, _, hpolyStub⟩ := registerFuncs_fields hstub
+  -- The bodies draw on the stubs' operators and on the stubs' and the derived schemes.
+  have hpoolMem : ∀ p ∈ stubs.filterMap funcPolyOpEntry ++ s.derivedPctx,
       p ∈ sStub.pctx ++ sStub.derivedPctx := by
     intro p hp
     rcases List.mem_append.mp hp with hp | hp
     · obtain ⟨st, hst, hent⟩ := List.mem_filterMap.mp hp
       exact List.mem_append_left _ (hpolyStub st hst p hent)
-    · rcases List.mem_append.mp (GenState.mem_bodyPctx hp) with hp | hp
-      · exact List.mem_append_left _ (hpctxStub p hp)
-      · rw [hderStub]
-        exact List.mem_append_right _ hp
+    · rw [hderStub]
+      exact List.mem_append_right _ hp
   have hctxB : ExprCtxOk sStub.C [] [] sStub.octx
-      (stubs.filterMap funcPolyOpEntry ++ s.bodyPctx b) :=
+      (stubs.filterMap funcPolyOpEntry ++ s.derivedPctx) :=
     hinvStub.exprCtx.restrict (fun _ hp => absurd hp List.not_mem_nil) (fun _ hp => hp) hpoolMem
   have hdtsStub : ∀ kc ∈ s.dtCons, (sStub.C.datatypes.getType kc.1).isSome :=
     fun kc hkc => hextStub.datatypes_eq ▸ (dtCons_registered hinv kc hkc).1

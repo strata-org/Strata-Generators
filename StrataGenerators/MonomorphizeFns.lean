@@ -96,9 +96,9 @@ Two things follow for a caller that registers these properties. First, report th
 reached the pass. `monoReachedPass` is the same measurement as a `Bool`. Second, a draw that reaches the
 pass needs a *tuned* generator, and not the default one. A larger number of declarations, through
 `TestDecl.forAll` with an explicit `PropertyRunner`, raises the chance of a draw that holds an axiom and a
-polymorphic function together. The option `Bounds.allBodyPolyOps` (off by default) makes function
-and procedure bodies draw from the full polymorphic context, and not from the derived schemes only,
-which makes a call to a declared polymorphic function an ordinary event.
+polymorphic function together. The durable correction is outside this module: a body of a procedure that
+draws from the full polymorphic context, and not from the derived schemes only, would make a call to a
+declared polymorphic function an ordinary event.
 
 ## What each group of predicates claims
 
