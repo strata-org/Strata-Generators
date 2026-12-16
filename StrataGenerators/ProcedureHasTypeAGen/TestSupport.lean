@@ -369,7 +369,8 @@ private def filterPhase (targets : List String) : Core.PipelinePhase :=
     procedures removed. Decided with Lean's `Decidable (List.Sublist ..)` instance
     on `Decl` directly (`Decl` derives `DecidableEq`), so this is the spec's own
     statement, and not a substitute over a sequence of names. Therefore it also gives the two claims that
-    each body stays and that each declaration which is not a procedure stays. -/
+    each body stays and that each declaration which is not a procedure stays. Strata proves
+    this for every input: it follows from `Core.Specification.Analysis.WPPipeline.filter_runs`. -/
 def checkFilterDeclsSublist (ps : List Procedure) : Bool :=
   let prog := mkProgram ps
   match runPhase (filterPhase (callerTargets ps)) prog with
@@ -377,7 +378,8 @@ def checkFilterDeclsSublist (ps : List Procedure) : Bool :=
   | none => true
 
 /-- **`targetsRetained`.** Every target procedure that exists in the
-    input appears in the output. -/
+    input appears in the output. Strata proves this for every input:
+    `Core.Specification.Analysis.WPPipeline.filterKeepsListed_holds`. -/
 def checkFilterTargetsRetained (ps : List Procedure) : Bool :=
   let prog := mkProgram ps
   let targets := callerTargets ps
@@ -408,7 +410,10 @@ def checkFilterCalleeClosureRetained (ps : List Procedure) : Bool :=
 
 /-- **`onlyProcsRemoved`.** No non-procedure declaration is ever
     dropped. Run on `mkMixedProgram` so that non-procedure declarations are
-    actually present (on the pure-procedure shape the field is vacuous). -/
+    actually present (on the pure-procedure shape the field is vacuous). Strata proves this
+    for every input with no lemma declaration: it follows from
+    `Core.Specification.Analysis.WPPipeline.filter_runs` and
+    `Core.Specification.Analysis.WPPipeline.filterKeepDecl_drops`. -/
 def checkFilterOnlyProcsRemoved (ps : List Procedure) : Bool :=
   let prog := mkMixedProgram ps
   let targets := (programProcNames prog).take 1

@@ -27,6 +27,18 @@ theorem genFuncAttr_complete (depth : Nat) (a : Strata.DL.Util.FuncAttr)
   · obtain ⟨b, rfl⟩ := hmono
     exact ⟨1, fun () => .monoCopyOf <$> genIdentName, by simp, by omega,
       mem_support_map_iff.mpr ⟨b, hBase b rfl, rfl⟩⟩
+  by_cases harray : ∃ op, a = .smtArrayOp op
+  · obtain ⟨op, rfl⟩ := harray
+    have hop : op ∈ SPMF.support (elements (G := SPMF)
+        [.select, .store, .storeBool false, .storeBool true] (by simp)) := by
+      rw [mem_support_elements_iff]
+      rcases op with _ | _ | b
+      · simp
+      · simp
+      · cases b <;> simp
+    exact ⟨1, fun () => .smtArrayOp <$> elements
+        [.select, .store, .storeBool false, .storeBool true] (by simp), by simp, by omega,
+      mem_support_map_iff.mpr ⟨op, hop, rfl⟩⟩
   · refine ⟨6, _, List.mem_cons_self, by omega, ?_⟩
     rw [SPMF.mem_support_iff_may]; walk
     cases a with
@@ -37,6 +49,7 @@ theorem genFuncAttr_complete (depth : Nat) (a : Strata.DL.Util.FuncAttr)
     | inlineIfAllValues => exact ⟨0, hzero, by simp⟩
     | shortCircuit => exact ⟨0, hzero, by simp⟩
     | monoCopyOf b => exact absurd ⟨b, rfl⟩ hmono
+    | smtArrayOp op => exact absurd ⟨op, rfl⟩ harray
 
 /-- **Completeness of `genFuncSig`.** It reaches the signature of each function whose type
     arguments are distinct reachable names that all occur in the signature, whose formals have
