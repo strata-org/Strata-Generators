@@ -446,17 +446,17 @@ def genAndCheckFunctionFvarsAnnotated (depth : Nat := 0) : IO FunctionFvarsAnnot
 
 -- ── The soundness of `Function.typeCheck` ────────────────────────────
 --
--- This panel covers a theorem of Strata that has no proof: when `Function.typeCheck` accepts a generated
--- function that satisfies the specification, its output satisfies the declarative specification
--- `FuncHasTypeA`. The context of the free variables is *empty*, so each body is closed and depends on no
--- context. `funcCheckContext` and `checkFuncHasTypeA` come from `FunctionHasTypeAGen.TestSupport`, so this
--- panel scores the property in the same way as the other harness.
+-- When `Function.typeCheck` accepts a generated function that satisfies the specification, its
+-- output passes the typing check `checkFuncHasTypeA`. The context of the free variables is
+-- *empty*, so each body is closed and depends on no context. `funcCheckContext` and
+-- `checkFuncHasTypeA` come from `FunctionHasTypeAGen.TestSupport`, so this panel scores the
+-- property in the same way as the other harness.
 
 structure FunctionTypeCheckSoundResult where
   func : Function
   /-- Whether `Function.typeCheck` accepted the function. -/
   accepted : Bool
-  /-- Whether the output satisfies `FuncHasTypeA`, when the typechecker accepted the function. -/
+  /-- Whether the output passes `checkFuncHasTypeA`, when the typechecker accepted the function. -/
   specHolds : Bool
   generatorSize : Nat
 
@@ -482,7 +482,7 @@ instance : Tyche.TycheSample FunctionTypeCheckSoundResult where
       ] }
 
 /-- Generate a closed function, with an empty context of free variables, run `Function.typeCheck`, and
-    record whether the typechecker accepted it and whether the output satisfies `FuncHasTypeA`. -/
+    record whether the typechecker accepted it and whether the output passes `checkFuncHasTypeA`. -/
 def genAndCheckFunctionTypeCheckSound (depth : Nat := 0) : IO FunctionTypeCheckSoundResult := do
   let d ← if depth == 0 then randomDepth else pure depth
   let func ← genFunctionIO [] coreMonoOps d
@@ -715,11 +715,11 @@ def genAndCheckIdentProbe : IO IdentProbeResult := do
 
 -- ── The panels for a statement ───────────────────────────────────────
 --
--- These panels visualize the six properties about a statement transform and about the typechecker. Each
--- one runs on a well-typed statement list from `genProgramStmts`, which has a proof of soundness and of
--- completeness against `StatementsHasTypeA`. The `check*` predicates and the measurements come from
--- `StrataGenerators.StmtHasTypeAGen.TestSupport`, and the property that scores each claim uses the same
--- definitions.
+-- These panels visualize the six properties about a statement transform and about the typechecker.
+-- Each one runs on a well-typed statement list from `genProgramStmts`, which has a proof of
+-- soundness and of completeness against `StatementsWellTyped`. The `check*` predicates and the
+-- measurements come from `StrataGenerators.StmtHasTypeAGen.TestSupport`, and the property that
+-- scores each claim uses the same definitions.
 
 open StrataGenerators.Stmt.TestSupport
 

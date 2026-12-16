@@ -45,8 +45,8 @@ namespace StrataGenerators.Test
     code under test falsifies:
 
     ```lean
-    ("lift: the output typechecks", fun gp => checkLiftOutputTypechecks gp.prog,
-     .knownFailure "a minted snapshot name escapes its scope")
+    ("cse: the output typechecks", fun gp => checkCseOutputTypechecks gp.prog,
+     .knownFailure "<the defect, and a link to the upstream issue>")
     ```
 
     The other option is to move such a member out of the family into its own declaration, and

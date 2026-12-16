@@ -20,7 +20,7 @@ the merged `TestMain` driver) for property-based testing of `genStmt` / `genStmt
 (defined in `StmtHasTypeAGen/Core.lean`), which
 generate random well-typed Strata Core statements
 (`Statement = Imperative.Stmt Core.Expression Core.Command`) satisfying the
-`StatementHasTypeA` / `StatementsHasTypeA` typing relations. The generator is proven both
+`StatementWellTyped` / `StatementsWellTyped` typing relations. The generator is proven both
 **soundness** and a proof of **completeness** against those relations, in `StmtHasTypeAGen.lean`. Therefore
 each generated statement is a certified well-typed input, and it is a good input for the typechecker of a
 statement and for each transform of Strata Core at the level of a statement.
@@ -522,7 +522,8 @@ def checkKleeneDefinedIff (ss : List Statement) : Bool :=
     defined == !unsupported
 
 /-- **The identity of `mapExprs`.** The statement `Statements.mapExprs id = id` says that a map of the identity
-    function over each expression of a statement list gives that list again. -/
+    function over each expression of a statement list gives that list again. Strata proves this
+    for every input: `Core.Statements.mapExprs_id`. -/
 def checkMapExprsId (ss : List Statement) : Bool :=
   stmtsEq (Statements.mapExprs id ss) ss
 

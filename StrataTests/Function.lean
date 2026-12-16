@@ -25,13 +25,12 @@ def fnFvarsAnnotated : TestDecl :=
     genAndCheckFunctionFvarsAnnotated
 
 /-- Soundness of the type checker for a function: if `Function.typeCheck C Env func`
-    returns `.ok (func', _)`, then `func'` satisfies the type relation `FuncHasTypeA C Γ`
-    for every `Γ`. Upstream states this claim as `Function.typeCheck_annotated_sound`, and
-    its proof there is a `sorry`. -/
+    returns `.ok (func', _)`, then `func'` passes the executable typing check
+    `checkFuncHasTypeA`. -/
 @[strata_property]
 def fnTypeCheckSound : TestDecl :=
   (TestDecl.property
-    "function: typeCheck output satisfies FuncHasTypeA (typeCheck_annotated_sound)"
+    "function: typeCheck output passes the typing check"
     (fun (gf : ClosedGenFunction) => checkTypeCheckAnnotatedSound gf.func)).withPanel
     genAndCheckFunctionTypeCheckSound
 

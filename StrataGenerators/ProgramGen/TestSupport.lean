@@ -94,9 +94,10 @@ def calledDerivedNames (P : Program) : List String :=
 
 /-! ## Checks -/
 
-/-- **Each declared name of the program is distinct.** `ProgramHasType'` needs that fact, in one flat namespace
-    over each kind of declaration. The generator establishes it by construction, because it threads one set of
-    the reserved names across the whole fold. This predicate is the executable form of that fact. -/
+/-- **Each declared name of the program is distinct.** `ProgramHasType` needs that fact, in one
+    flat namespace over each kind of declaration. The generator establishes it by construction,
+    because it threads one set of the reserved names across the whole fold. This predicate is the
+    executable form of that fact. -/
 def checkNamesNodup (P : Program) : Bool :=
   (P.getNames.map (·.name)).eraseDups.length == P.getNames.length
 

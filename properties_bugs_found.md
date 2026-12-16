@@ -59,14 +59,6 @@
   - (By the same, we mean that the path-condition expressions and the stores are the same after resolving the value of new variables that are created during CSE)
 - Declaration order is preserved after ANF encoding
 
-**`LiftInternalFuncDecls` transformation (Lambda lifting)**
-- Every hoisted function declaration is closed
-- After lambda lifting, no procedure body contains a local function declaration
-- Lambda lifting does not change a program that has no local function declarations
-- No hoisted functions have free type variables
-- Output of lambda lifting typechecks
-- Lambda lifting transformation is idempotent
-
 **Monomorphization of top-level functions**
 - A monomorphized program still typechecks
 - In monomorphized programs, there are no top-level functions / factory functions that are parameterized by type variables
@@ -107,8 +99,8 @@ the printer substitutes a syntactically valid placeholder rather than failing.
 
 **Whole programs**
 
-- Completeness of the whole-program typechecker (`Program.typeCheck`) with respect to the declarative typing spec `ProgramHasTypeA`
-- `getNames` of a well-typed program contains no duplicates (the first conjunct of `ProgramHasType'`, checked directly against the flat namespace rather than via the checker's incremental fold)
+- Completeness of the whole-program typechecker (`Program.typeCheck`) with respect to the declarative typing spec `ProgramWellTyped`
+- `getNames` of a well-typed program contains no duplicates (the first conjunct of `ProgramHasType`, checked directly against the flat namespace rather than via the checker's incremental fold)
 - If `Program.typeCheck` succeeds and produces an elaborated program, the elaborated program also typechecks
 - `stripMetaData` preserves typeability
 - `eraseTypes` preserves typeability 

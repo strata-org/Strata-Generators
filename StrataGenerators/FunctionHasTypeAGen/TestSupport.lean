@@ -113,7 +113,7 @@ def genFunctionIO (fctx : FVarCtx := defaultFCtx) (octx : OpCtx := coreMonoOps)
 
 -- ── The checks for a function, which both drivers share ───────────────────
 
-/-- A `Bool` copy of `FuncHasTypeA` for a function, through `LExpr.typeCheck`. The body, when it
+/-- A `Bool` typing check for a function, through `LExpr.typeCheck`. The body, when it
     exists, has the declared output type. The measure, when it exists, has the type `int`. The list
     of inputs and the list of type arguments each hold no duplicate. -/
 def checkFuncHasTypeA (func : Function) : Bool :=
@@ -125,11 +125,11 @@ def checkFuncHasTypeA (func : Function) : Bool :=
     | none => true
   bodyOk && measureOk && decide (func.inputs.keys.Nodup) && decide (func.typeArgs.Nodup)
 
-/-- Soundness of `Function.typeCheck`, which upstream states as `typeCheck_annotated_sound`. When
-    `typeCheck` accepts a function, its output satisfies the declarative specification
-    `FuncHasTypeA`. When `typeCheck` rejects a function, the check is a vacuous pass. A function
-    with a measure and no body is one such case, because the specification allows it and the
-    algorithm rejects it. The property states soundness and not completeness. -/
+/-- Soundness of `Function.typeCheck`. When `typeCheck` accepts a function, its output passes
+    `checkFuncHasTypeA`. When `typeCheck` rejects a function, the check is a vacuous pass. A
+    function with a measure and no body is one such case, because the declarative typing
+    specification allows it and the algorithm rejects it. The property states soundness and not
+    completeness. -/
 def checkTypeCheckAnnotatedSound (func : Function) : Bool :=
   match Function.typeCheck funcCheckContext TEnv.default func with
   | .ok (func', _) => checkFuncHasTypeA func'

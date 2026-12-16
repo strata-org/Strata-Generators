@@ -31,24 +31,22 @@ open StrataGenerators.Procedure.TestSupport
 open StrataGenerators.Stmt.TestSupport
 
 /-!
-# The properties for the Core transform passes that have no correctness proof
+# The properties for the Core transform passes
 
-This module holds the check predicates for the passes of `Strata/Transform/` that carry no
-machine-checked correctness argument. Each predicate takes a **whole generated program**, which is a
-`Core.Program` from `ProgramGen.genProgram` with a proof of soundness against `ProgramHasTypeA`, and it
-gives a `Bool`. Both harnesses evaluate the same predicate, and the whole-program shrinker minimizes a
-counterexample.
+This module holds the check predicates for passes of `Strata/Transform/`. Each predicate takes a
+**whole generated program**, which is a `Core.Program` from `ProgramGen.genProgram` with a proof of
+soundness against `ProgramWellTyped`, and it gives a `Bool`. Both harnesses evaluate the same
+predicate, and the whole-program shrinker minimizes a counterexample.
 
 ## The passes that this module covers
 
-Only four passes of `Strata/Transform/` have a companion file with a correctness proof. These eight
-passes have no such file, and no theorem in the file of the pass itself:
-
-`StructuredToUnstructured`, `LoopElim`, `InsertLoopInvariantAsserts`, `CommonSubexprElim`,
-`FunctionInlining`, `ProcedureInlining`, `TerminationCheck` and `IrrelevantAxioms`.
-
-Two more passes, which are `NondetElim` and `LoopInitHoist`, prove lemmas about syntactic preservation.
-Neither of them proves its own main postcondition, so this module also covers both of them.
+This module covers `StructuredToUnstructured`, `LoopElim`, `InsertLoopInvariantAsserts`,
+`CommonSubexprElim`, `FunctionInlining`, `ProcedureInlining`, `IrrelevantAxioms`, `NondetElim` and
+`LoopInitHoist`. Strata proves a trace or failure correspondence, under conditions on the input such
+as call-free or loop-free bodies, for each of them except `IrrelevantAxioms`, `FunctionInlining` and
+`ProcedureInlining`. For `IrrelevantAxioms` it proves that the pass keeps every procedure, in order,
+and keeps only declarations of its input. It proves no semantic result for the two inlining passes.
+Most predicates here check facts that those theorems do not state.
 
 This module does **not** cover `TerminationCheck`. A property about that pass needs a recursive
 function, and the generator cannot make one. Each such property would therefore say nothing about the
@@ -118,8 +116,8 @@ chain of two functions, where the results at the fuel 1 and at the fuel 4 differ
   freedom from capture.
 * **ProcedureInlining.** Labels that are different in pairs after two call sites, the count of the
   `assert` labels, the counters for the statistics, and a well-formed call graph.
-* **NondetElim and LoopInitHoist.** The main postcondition of each pass, which neither file proves. No
-  `.nondet` guard stays, and each loop body holds no `init`.
+* **NondetElim and LoopInitHoist.** The main postcondition of each pass: no `.nondet` guard stays,
+  and each loop body holds no `init`.
 * **The three loop passes under the symbolic evaluator.** Whether `InsertLoopInvariantAsserts`,
   `NondetElim` and `LoopInitHoist` change the proof obligations that reach SMT. The two families above
   state their claims about the syntax. These three properties go through the executable evaluator of
@@ -497,10 +495,8 @@ def checkAxiomsObligationsUnchanged (p : Program) : Bool :=
 
 `stmtsToBlocks` (`StructuredToUnstructured.lean`) threads a continuation label
 `k` and an `exitConts` association list by hand across eight statement cases, and
-mints labels from a `StringGenState`. It has no theorem at all. The seven
-properties below are the structural claims that need no CFG interpreter: Strata
-has no executable one (`CFGSemantics.lean` gives only the relation `StepCFG`), so a
-differential test against `Statement.eval` is out of scope here.
+mints labels from a `StringGenState`. The seven properties below are structural
+claims about the CFG, and none of them runs it.
 
 Each property applies `stmtsToCFG` to each procedure body of the program. The
 `CmdExt` wrapper is kept, since `stmtsToCFG` is generic in the command type and
@@ -1524,11 +1520,9 @@ def checkInlineProcSymbolicAgreement (p : Program) : Bool :=
              let lb := ((programBodies after).flatMap stmtsAssertLabels).map baseObligationLabel
              la.all lb.contains)))
 
-/-! ## `NondetElim` and `LoopInitHoist`: the postconditions with no proof
+/-! ## `NondetElim` and `LoopInitHoist`: the postconditions
 
-Both files prove syntactic *preservation* lemmas (such as
-`noMeasureLoops`), but neither proves its own headline postcondition. Each
-postcondition is stated in the module doc of the pass and is decidable, so each
+Each postcondition is stated in the module doc of the pass and is decidable, so each
 one becomes a property directly.
 
 Both passes act on `Stmt P (Cmd P)`, and the generator makes
@@ -1585,12 +1579,10 @@ def cmdStmtsInitNames (ss : List (Stmt Expression (Cmd Expression))) : List Stri
   | s :: rest => cmdStmtInitNames s ++ cmdStmtsInitNames rest
 end
 
-/-- **`NondetElim` leaves no nondeterministic guard.** "After the pass, no `.ite`
-    or `.loop` carries a `.nondet` guard" is the module doc of `NondetElim`, and
-    the file proves no such theorem: its 19 theorems are all preservation lemmas
-    about other predicates (`noMeasureLoops`, and the projections of
-    the pass's own step function). The postcondition is decidable, so it becomes
-    this property. -/
+/-- **`NondetElim` leaves no nondeterministic guard.** After the pass, no `.ite`
+    or `.loop` carries a `.nondet` guard. Strata proves this for every input:
+    `Imperative.nondetElim_noNondetGuards`. `stmtsHaveNondetGuard` is the negation of
+    Strata's `Block.noNondetGuards`. -/
 def checkNondetElimNoNondetGuard (p : Program) : Bool :=
   (cmdShapedBodies p).all fun ss => !stmtsHaveNondetGuard (Imperative.Block.nondetElim ss)
 
@@ -1608,12 +1600,9 @@ def checkNondetElimFreshNames (p : Program) : Bool :=
       n.startsWith Imperative.NondetElim.prefixIte || n.startsWith Imperative.NondetElim.prefixLoop
     nodup minted && minted.all fun n => !inputNames.contains n
 
-/-- **`LoopInitHoist` leaves no `init` in a loop body.** "The output satisfies
-    `Block.loopBodyNoInits = true`" is the module doc of `LoopInitHoist`, and the
-    file proves no such theorem: its eight lemmas distribute the structural
-    walkers over `++` and are consumed by downstream proof files.
-    `Block.loopBodyNoInits` is Strata's own decidable predicate, so the
-    postcondition becomes this property directly. -/
+/-- **`LoopInitHoist` leaves no `init` in a loop body.** The output satisfies Strata's
+    decidable predicate `Block.loopBodyNoInits`. Strata proves this for every input:
+    `Imperative.LoopInitHoistProducerProps.Block.hoistP_loopBodyNoInits`. -/
 def checkHoistNoLoopBodyInits (p : Program) : Bool :=
   (cmdShapedBodies p).all fun ss =>
     Imperative.Block.loopBodyNoInits (Imperative.Block.hoistLoopPrefixInits ss)
@@ -1636,7 +1625,8 @@ def uniqueInitsB (ss : List (Stmt Expression (Cmd Expression))) : Bool :=
     (two sibling blocks may each declare `x`), and the property is then vacuous:
     the pass makes no promise there. What the property catches is
     a pass that *breaks* uniqueness on input that had it, which is exactly the
-    collision the doc warns about. -/
+    collision the doc warns about. Strata proves this for every input: the pass permutes
+    the init names (`Imperative.LoopInitHoistProducerProps.Block.hoistP_initVars_perm`). -/
 def checkHoistPreservesUniqueInits (p : Program) : Bool :=
   (cmdShapedBodies p).all fun ss =>
     !uniqueInitsB ss || uniqueInitsB (Imperative.Block.hoistLoopPrefixInits ss)
@@ -2588,7 +2578,7 @@ private def axiomRelevanceProgram : Program :=
 #guard checkAxiomsObligationsUnchanged
   (guardProg [.loop .nondet none [] [guardAssert "a"] .empty])
 
--- ── The two unproven postconditions ───────────────────────────────────────
+-- ── The two postconditions ────────────────────────────────────────────────
 
 -- `NondetElim` leaves no nondeterministic guard, on a body that holds both a
 -- nondet `ite` and a nondet `loop`.

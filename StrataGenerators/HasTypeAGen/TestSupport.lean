@@ -151,7 +151,9 @@ def checkProgress (expr : LExpr') : Bool :=
   isValue expr || !(expr == eval 100 expr)
 
 /-- Fvar preservation: evaluation introduces no free variables that were not
-    already present in the input term. -/
+    already present in the input term. Strata proves this for every input:
+    `Lambda.eval_getVars_subset`, whose premises hold for `Core.Factory` and the empty
+    environment used here. -/
 def checkFvarsPreserved (expr : LExpr') : Bool :=
   let inputFvars := LExpr.collectFvarNames expr
   (LExpr.collectFvarNames (eval 100 expr)).all (· ∈ inputFvars)
@@ -216,9 +218,8 @@ def isInstanceOf (target inferred : LMonoTy) : Bool :=
   | .ok _ => true
   | .error _ => false
 
-/-- Infer the type of `expr` again, after an erasure of each annotation. The result is `none` when `resolve`
-    gives an error. One such case is a quantifier after a full erasure, whose body has the type of the bound
-    variable. That case is a gap in the completeness of `resolve`, and not a defect in its soundness. -/
+/-- Infer the type of `expr` again, after an erasure of each annotation. The result is `none` when
+    `resolve` gives an error. -/
 def resolveErasedTy (expr : LExpr') : Option LMonoTy :=
   match LExpr.resolve resolveLContext Lambda.TEnv.default (eraseAllTypes expr) with
   | .ok (resolved, _) => some resolved.toLMonoTy

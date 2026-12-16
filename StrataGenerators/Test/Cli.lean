@@ -29,7 +29,7 @@ inputs, and the cost of one draw grows faster than the bound does.
   It has an effect only with `--tyche`.
 * `--smt` enables the `smt` gate. That gate admits each property whose oracle is a live `cvc5` or `z3`. It is
   off by default, so the suite needs no solver.
-* `--seed=N` fixes a particular seed for a property.
+* `--seed=N` gives each property without its own seed the seed `N`.
 * `--only=SUBSTRING` runs only the properties whose name holds `SUBSTRING`. You can give the flag more than
   one time, and a property that matches one of them runs. The report holds no other property, and that is
   what makes work on one new property cheap.
@@ -43,8 +43,8 @@ inputs, and the cost of one draw grows faster than the bound does.
   takes a **whole property name**, and not a substring. A substring would claim that each property of a group
   must fail, and the report would then give a failure for each property of the group that holds.
 
-There is no `--suite=` flag. A report group *is* a prefix of a name, so `--only="lift:"` selects
-the `lift` group exactly.
+There is no `--suite=` flag. A report group *is* a prefix of a name, so `--only="cse:"` selects
+the `cse` group exactly.
 -/
 
 namespace StrataGenerators.Test
@@ -62,7 +62,7 @@ structure Cli where
   knownFailures : List String
   /-- Print the registry and stop. -/
   listOnly     : Bool
-  /-- CLI arguments that the driver was unable to parse -/
+  /-- The arguments that the driver cannot read. -/
   errors       : List String := []
 
 /-- The number of trials that `--quick` selects. -/
@@ -175,9 +175,10 @@ private def pad (s : String) (n : Nat) : String :=
   s ++ "".pushn ' ' (n - min n s.length)
 
 /-- Prints the registry: each registered property, its report group, the gate that holds it
-    back, and whether it is expected to fail. The author of a property reads this output to make
-    sure that the harness found the file, and no run is necessary. The output also says which
-    properties are known to fail, because the registry records that. -/
+    back, its own seed if it has one, and whether it is expected to fail. The author of a
+    property reads this output to make sure that the harness found the file, and no run is
+    necessary. The output also says which properties are known to fail, because the registry
+    records that. -/
 def listRegistry (ds : List TestDecl) : IO Unit := do
   IO.println s!"{ds.length} propert{if ds.length == 1 then "y" else "ies"} registered"
   for d in ds do

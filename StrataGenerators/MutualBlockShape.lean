@@ -206,8 +206,9 @@ def unboundDerivedTyVars (block : MutualDatatype Unit) : List (String × List St
 
     A comment in `elimFuncs` states the assumption next to
     `let typeArgs := block[0].typeArgs`, and it says that each datatype must have the same type
-    variables. `validateMutualBlock`, which `addMutualBlock` runs, enforces the assumption, so a
-    block that the checker accepts has the correct scope. -/
+    variables. Strata proves this for every block that passes `validateMutualBlock` and
+    `checkConstructorArgVarsScoped`, two of the checks that `addMutualBlock` runs:
+    `Lambda.genBlockFactory_wf`. -/
 def checkDerivedFuncsWellScoped (block : MutualDatatype Unit) : Bool :=
   (unboundDerivedTyVars block).isEmpty
 

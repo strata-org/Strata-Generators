@@ -30,8 +30,7 @@ end Lambda
 # Generator definitions for random well-typed Strata Core *programs*
 
 This module holds the **code of the generator** for a random Strata Core `Program` that is well typed against
-`Core.TypeSpec.ProgramHasType'`, at the annotated specification, which gives `ProgramHasTypeA`. The proofs are
-in `StrataGenerators.ProgramGen`.
+`Core.TypeSpec.ProgramWellTyped`. The proofs are in `StrataGenerators.ProgramGen`.
 
 A `Program` is a list of declarations. This module uses the existing generator for each declaration body that
 has one. `DatatypeGen.genMutuallyRecursiveDatatypes` gives a block of algebraic datatypes, and `genFunction`
@@ -65,9 +64,10 @@ alias well-formedness, so no gating is needed there.
 
 ## Global name freshness
 
-`ProgramHasType'` also needs each name of the program to be different from each other name, in one flat
-namespace over each kind of declaration. The fold threads one set of the reserved names, and it adds each
-declared name as it goes. Therefore the names of a generated program are distinct by construction.
+`ProgramHasType` also needs each name of the program to be different from each other name, in one
+flat namespace over each kind of declaration. The fold threads one set of the reserved names, and it
+adds each declared name as it goes. Therefore the names of a generated program are distinct by
+construction.
 -/
 
 namespace ProgramGen

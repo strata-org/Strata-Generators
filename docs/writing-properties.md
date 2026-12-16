@@ -422,10 +422,9 @@ prefix cannot address one entry of a list, and lifting the member out would cost
 family its shape — so the member stays where its neighbours can be read in order:
 
 ```lean
-      ("lift: the minted snapshot names are fresh",
-       fun gp => checkLiftFreshSnapshotNames gp.prog,
-       .knownFailure "reported upstream: `StringGenState.gen` is a bare counter, so a \
-minted snapshot name can collide with a name already in the program"),
+      ("cse: no fresh name is declared twice",
+       fun gp => checkCseFreshNamesFresh gp.prog,
+       .knownFailure "<the defect, and a link to the upstream issue>"),
 ```
 
 Put the upstream issue in the reason. It replaces the counterexample on the report line,
@@ -444,7 +443,6 @@ tree — it needs two field names differing by a trailing `!`, which a draw almo
 produces, so `AdtLaws.bangFieldWitness` is the real pin and the property is a net around
 it.
 
-
 ### Marking one for a single run
 
 ```bash
@@ -462,14 +460,17 @@ known to fail?".
 
 ## Fixing the seed
 
-To ensure that a fixed set of random inputs are used for a particular property, 
-specify the `seed`, `numTrials` and `size` for it, like so:
+To ensure that a fixed set of random inputs is used for a particular property,
+specify the `seed`, `numTrials` and `maxSize` for it, like so:
 
 ```lean
 @[strata_property (seed := 8021, numTrials := 1000, maxSize := 5)]
 def myPassOutputTypechecks : TestDecl :=
   knownFailure "strata-org/Strata#123: …" <| …
 ```
+
+A seed on the declaration also fixes the trial count and the max size, and it overrides
+`--seed=` and the positional trial count and max size.
 
 ## Tyche panels
 
@@ -530,8 +531,8 @@ divisor is a statement about the flag, and it will be wrong the moment the flag 
 | flag | effect |
 |---|---|
 | `--quick` | 100 trials for each property, max size 2. A positional argument takes precedence, so `--quick 500` runs 500 trials and keeps the rest. |
-| `--seed=N` | give each property the seed `N`, and report the seed of each property that fails. The same command line then gets the same inputs. See [Fixing the seed](#fixing-the-seed). |
-| `--only=SUBSTRING` | run only properties whose name contains it. Repeatable. `--only="lift:"` selects the `lift` group. |
+| `--seed=N` | give each property without its own seed the seed `N`, and report the seed of each property that fails. The same command line then gets the same inputs. See [Fixing the seed](#fixing-the-seed). |
+| `--only=SUBSTRING` | run only properties whose name contains it. Repeatable. `--only="cse:"` selects the `cse` group. |
 | `--list` | print the registry, with the seed and the expectation of each property, and exit. The answer to "did my property get picked up?" |
 | `--known-failure=NAME` | treat the property called `NAME` as known to fail for this run. Repeatable; whole name, not a substring. |
 | `--smt` | test properties related to Strata's SMT encoding (needs `cvc5` or `z3` on `PATH`). |

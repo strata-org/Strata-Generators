@@ -63,14 +63,8 @@ def exprFvarsPreserved : TestDecl :=
     gives the type `?a -> ?a` to a fully erased `λx. x`, and `int -> int` is an instance
     of that type. Therefore the check is the instance relation and not syntactic equality.
 
-    `resolve` can also fail on a fully erased quantifier whose body type is the bound
-    variable itself, such as `∃x. x`. Without the annotation on the binder, `resolve`
-    gives the variable a fresh type variable `?a` and infers `?a` as the type of the body.
-    It then rejects the quantifier, because the rule for a quantifier checks that the body
-    type is literally `bool` and does not unify the body type with `bool`. This is an
-    incompleteness of `resolve` and not a violation of soundness. Therefore a failure of
-    `resolve` counts as a vacuous pass. The `expr: resolve` diagnostic prints the error
-    messages of the counterexamples. -/
+    A failure of `resolve` counts as a counterexample. The `expr: resolve` diagnostic prints
+    the error messages of the counterexamples. -/
 @[strata_property]
 def exprResolveAfterErase : TestDecl :=
   (TestDecl.property "expr: resolve after type erasure"

@@ -5,7 +5,7 @@ import StrataGenerators.Test
 
 `genProgram` makes a complete and well-typed Core `Program`. It emits every kind of
 declaration, and it threads the ambient context through the fold over the declarations. It is
-sound against the declarative specification `ProgramHasTypeA`. It also covers abstract types,
+sound against the declarative specification `ProgramWellTyped`. It also covers abstract types,
 aliases, axioms, `distinct`, datatype blocks and functions, which the shape of a list of
 procedures does not.
 
