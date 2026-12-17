@@ -28,13 +28,15 @@ open Elab Term in
     tell the two attributes apart.
 
     The `(seed := N, …)` argument of an attribute becomes a `withSeed` around the
-    declaration, or around each member of a list. The seed is applied here, so a driver
-    folds a plain `List TestDecl` whose `seed` fields already hold what the attributes
-    asked for. The run needs no second idea of what the seed of a property is. -/
+    declaration, or around each member of a list, and `(maxTrials := N)` a `withTrialCap`.
+    The seed is applied here, so a driver folds a plain `List TestDecl` whose `seed` fields
+    already hold what the attributes asked for. The run needs no second idea of what the seed
+    of a property is. -/
 elab "strata_registry%" : term => do
-  let pinFn : Option SeedPin → TermElabM Term
+  let pinFn : Option RunPin → TermElabM Term
     | none   => `(id)
-    | some p => `(withSeed $(quote p.seed) $(quote p.numTrials) $(quote p.maxSize))
+    | some (.seed p) => `(withSeed $(quote p.seed) $(quote p.numTrials) $(quote p.maxSize))
+    | some (.cap n) => `(withTrialCap $(quote n))
   let chunks ← (registryEntries (← getEnv)).mapM fun
     | .single n p => do `(term| [$(← pinFn p) ($(mkIdent n) : TestDecl)])
     | .many n p   => do `(term| (($(mkIdent n) : List TestDecl).map $(← pinFn p)))
