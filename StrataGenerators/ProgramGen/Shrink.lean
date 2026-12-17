@@ -286,11 +286,11 @@ def shrinkDecl : Decl → List Decl
 
 mutual
 /-- Whether an expression mentions a free variable. A top-level `distinct` element
-    of the form `.fvar genLoc ⟨v, ()⟩ (some τ)` names a variable no legal Core program
+    of the form `.read genLoc ⟨v, ()⟩ (some τ)` names a variable no legal Core program
     can bind, which is what the algorithm rejects. (`genDistinctAssertion` does not
     produce this shape.) -/
 def exprHasFvar : Expression.Expr → Bool
-  | .fvar _ _ _ => true
+  | .read _ _ _ => true
   | .op _ _ _ | .const _ _ | .bvar _ _ => false
   | .app _ a b | .eq _ a b => exprHasFvar a || exprHasFvar b
   | .ite _ a b c => exprHasFvar a || exprHasFvar b || exprHasFvar c
@@ -304,7 +304,7 @@ def exprHasFvar : Expression.Expr → Bool
     false `unknown-op` on every such program. -/
 def exprHasUnknownOp (declared : List String) : Expression.Expr → Bool
   | .op _ o _ => !(o.name ∈ stmtCheckContext.functions) && !(declared.contains o.name)
-  | .const _ _ | .bvar _ _ | .fvar _ _ _ => false
+  | .const _ _ | .bvar _ _ | .read _ _ _ => false
   | .app _ a b | .eq _ a b => exprHasUnknownOp declared a || exprHasUnknownOp declared b
   | .ite _ a b c =>
     exprHasUnknownOp declared a || exprHasUnknownOp declared b || exprHasUnknownOp declared c
@@ -736,7 +736,7 @@ private def argDT : LDatatype Unit :=
 private def precondFunc : Function :=
   { name := ⟨"f0", ()⟩, typeArgs := [], inputs := [(⟨"y", ()⟩, .int)], output := .bool,
     body := some trueExpr,
-    preconditions := [{ expr := .eq genLoc (.fvar genLoc ⟨"y", ()⟩ (some .int))
+    preconditions := [{ expr := .eq genLoc (.read genLoc ⟨"y", ()⟩ (some .int))
                                        (.const genLoc (.intConst 0)), md := genLoc }] }
 /-- The same function with the input removed, so its `requires` clause names a variable that nothing
     declares. -/
@@ -764,7 +764,7 @@ def precondFuncDanglingRejected : Bool :=
 -- `requires (y == 0) == true` reduces to `requires y == 0`.
 private def nestedPrecondFunc : Function :=
   { precondFunc with
-    preconditions := [{ expr := .eq genLoc (.eq genLoc (.fvar genLoc ⟨"y", ()⟩ (some .int))
+    preconditions := [{ expr := .eq genLoc (.eq genLoc (.read genLoc ⟨"y", ()⟩ (some .int))
                                                (.const genLoc (.intConst 0)))
                                        trueExpr, md := genLoc }] }
 #guard funcWellFormed nestedPrecondFunc == true
@@ -809,7 +809,7 @@ private def nestedPrecondFunc : Function :=
 -- A checker that enforces recursion for a measure rejects a `decreases` clause on a function that
 -- is not recursive, so a non-recursive function with a measure is rejected whatever its inputs.
 private def measureFunc : Function :=
-  { precondFunc with preconditions := [], measure := some (.fvar genLoc ⟨"y", ()⟩ (some .int)) }
+  { precondFunc with preconditions := [], measure := some (.read genLoc ⟨"y", ()⟩ (some .int)) }
 def measureFuncRejected : Bool := progTypeChecks (prog [.func measureFunc .empty]) == false
 def measureFuncNoInputsRejected : Bool :=
   progTypeChecks (prog [.func { measureFunc with inputs := [] } .empty]) == false
@@ -832,7 +832,7 @@ private def recBlock : Decl :=
     algorithm-rejected. Hand-built here, since `genDistinctAssertion` emits `.op`s
     at declared constants instead. -/
 private def fvarDistinctDecl : Decl :=
-  .distinct ⟨"d1", ()⟩ [.fvar genLoc ⟨"v", ()⟩ (some .int)] .empty
+  .distinct ⟨"d1", ()⟩ [.read genLoc ⟨"v", ()⟩ (some .int)] .empty
 
 /-- A top-level function with a `decreases` clause and no body, which is the gap about a measure with no
     body. -/
@@ -869,7 +869,7 @@ private def unknownOpDecl : Decl :=
 /-- The `distinct` shape the generator emits: `.op` elements at 0-ary constants
     (Core's constants) that the same step declares just before the `distinct`.
     Hand-built here in the same style as `fvarDistinctDecl`: this program is
-    ACCEPTED where the `.fvar` version is rejected. -/
+    ACCEPTED where the `.read` version is rejected. -/
 private def opDistinctDecls : List Decl :=
   [ .func { name := ⟨"c0", ()⟩, typeArgs := [], inputs := [], output := .int } .empty,
     .func { name := ⟨"c1", ()⟩, typeArgs := [], inputs := [], output := .int } .empty,

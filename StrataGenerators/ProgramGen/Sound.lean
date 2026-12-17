@@ -166,13 +166,13 @@ theorem declsWellTyped_append {P : Program} {C C' C'' : LContext CoreLParams} {t
 
 /-! ## Bridge lemmas -/
 
-/-- Membership in a pushed factory, proved by unfolding `Factory.push`'s effect
+/-- Membership in a pushed factory, proved by unfolding `FactoryG.push`'s effect
     on the `nameMap` inside it, which is a hash map. The corresponding lemma of Strata is private to its own
     `module`, so this file proves the fact again. -/
 theorem mem_push_iff (F : Factory CoreLParams) (fn : LFunc CoreLParams)
     (h : ¬ fn.name.name ∈ F) (name : String) :
     name ∈ F.push fn h ↔ name = fn.name.name ∨ name ∈ F := by
-  simp +instances only [Lambda.Factory.instMem, Lambda.Factory.mem, Lambda.Factory.push]
+  simp +instances only [Lambda.FactoryG.instMem, Lambda.FactoryG.mem, Lambda.FactoryG.push]
   simp only [Std.HashMap.mem_insert]
   constructor <;> intro hm <;> grind
 
@@ -181,21 +181,21 @@ theorem mem_push_iff (F : Factory CoreLParams) (fn : LFunc CoreLParams)
 theorem getElem?_push (F : Factory CoreLParams) (fn : LFunc CoreLParams)
     (h : ¬ fn.name.name ∈ F) (name : String) :
     (F.push fn h)[name]? = if name = fn.name.name then some fn else F[name]? := by
-  simp +instances only [Lambda.Factory.push, Lambda.Factory.instGetElem?, Lambda.Factory.get?]
+  simp +instances only [Lambda.FactoryG.push, Lambda.FactoryG.instGetElem?, Lambda.FactoryG.get?]
   grind
 
 /-- A name with a factory entry is a member of the factory. -/
 theorem mem_of_getElem?_eq_some {F : Factory CoreLParams} {name : String}
     {g : LFunc CoreLParams} (h : F[name]? = some g) : name ∈ F := by
-  simp +instances only [Lambda.Factory.instGetElem?, Lambda.Factory.get?,
-    Lambda.Factory.instMem, Lambda.Factory.mem] at h ⊢
+  simp +instances only [Lambda.FactoryG.instGetElem?, Lambda.FactoryG.get?,
+    Lambda.FactoryG.instMem, Lambda.FactoryG.mem] at h ⊢
   grind
 
 /-- A member of a factory has an entry. -/
 theorem exists_getElem?_of_mem {F : Factory CoreLParams} {name : String} (h : name ∈ F) :
     ∃ g, F[name]? = some g := by
-  simp +instances only [Lambda.Factory.instGetElem?, Lambda.Factory.get?,
-    Lambda.Factory.instMem, Lambda.Factory.mem] at h ⊢
+  simp +instances only [Lambda.FactoryG.instGetElem?, Lambda.FactoryG.get?,
+    Lambda.FactoryG.instMem, Lambda.FactoryG.mem] at h ⊢
   split
   · rename_i hnone
     have hsome := Std.HashMap.mem_iff_isSome_getElem?.mp h
@@ -211,7 +211,7 @@ theorem factoryExtendedBy_of_addFactory
     FactoryExtendedBy (fun f g => g = f) C C' [fn] := by
   unfold LContext.addFactoryFunctionWithError at h
   -- `tryPush` unfolds to a `dite` on `fn.name.name ∈ C.functions`.
-  unfold Lambda.Factory.tryPush at h
+  unfold Lambda.FactoryG.tryPush at h
   by_cases hmem : fn.name.name ∈ C.functions
   · rw [dite_eq_left hmem] at h
     simp only [bind, Except.bind] at h
@@ -275,7 +275,7 @@ theorem registerFuncs_isSome {s : GenState} {fs : List Function}
       exact hfresh f List.mem_cons_self
     have hadd : s.C.addFactoryFunctionWithError f.toLFunc =
         .ok { s.C with functions := s.C.functions.push f.toLFunc hfmem } := by
-      unfold LContext.addFactoryFunctionWithError Lambda.Factory.tryPush
+      unfold LContext.addFactoryFunctionWithError Lambda.FactoryG.tryPush
       rw [dite_eq_right hfmem]
       rfl
     have hext := factoryExtendedBy_of_addFactory hadd
@@ -294,7 +294,7 @@ theorem registerFuncs_isSome {s : GenState} {fs : List Function}
 theorem addFactory_name_fresh {C C' : LContext CoreLParams} {fn : LFunc CoreLParams}
     (h : C.addFactoryFunctionWithError fn = .ok C') : fn.name.name ∉ C.functions := by
   intro hmem
-  unfold LContext.addFactoryFunctionWithError Lambda.Factory.tryPush at h
+  unfold LContext.addFactoryFunctionWithError Lambda.FactoryG.tryPush at h
   rw [dite_eq_left hmem] at h
   simp only [bind, Except.bind] at h
   exact absurd h (by simp)
@@ -821,14 +821,14 @@ theorem distinctElems_typed {τ : LMonoTy} {names : List String} {C : LContext C
   have hfind := hlook c hc
   refine ⟨LExpr.HasTypeA.op, ⟨?_, ?_⟩, ⟨?_, ?_, ?_, LExpr.ctorsIn_op⟩⟩
   · intro t ht
-    simp [LExpr.binderAnnotations] at ht
+    simp at ht
   · intro o t ht
     simp only [LExpr.opAnnots, Option.toList_some, List.map_cons, List.map_nil,
       List.mem_singleton, Prod.mk.injEq] at ht
     obtain ⟨-, rfl⟩ := ht
     exact hτ
   · intro x ann hx
-    simp [LExpr.freeVars] at hx
+    simp at hx
   · intro o ty ho
     simp only [LExpr.opAnnots, Option.toList_some, List.map_cons, List.map_nil,
       List.mem_singleton, Prod.mk.injEq] at ho
@@ -846,7 +846,7 @@ theorem distinctElems_annots {τ : LMonoTy} {names : List String} (hτ : LMonoTy
   intro e he
   simp only [distinctElems, List.mem_map] at he
   obtain ⟨c, _, rfl⟩ := he
-  simp [annotTyVars, exprAnnotTys, hτ]
+  simp [annotTyVars, hτ]
 
 /-- The element type a `genDistinctAssertion` draw produces is **ground**: it is drawn
     over `tyParams := []`, so `genArgTy_freeVars` (at the vacuous
@@ -1657,7 +1657,7 @@ theorem inputs_keys_nodup_of_wf {f : LFunc CoreLParams} (hwf : LFuncWF f) :
 theorem foldlM_tryPush_lookup {i₁ : Inhabited CoreLParams.Metadata}
     {i₂ : Std.ToFormat CoreLParams.IDMeta} :
     ∀ (l : List (LFunc CoreLParams)) (F F' : Factory CoreLParams),
-      l.foldlM (fun F fn => @Lambda.Factory.tryPush CoreLParams i₁ i₂ F fn) F = .ok F' →
+      l.foldlM (fun F fn => @Lambda.FactoryG.tryPush CoreLParams i₁ i₂ F fn) F = .ok F' →
       (∀ (nm : String) (g : LFunc CoreLParams), F[nm]? = some g → F'[nm]? = some g) ∧
       (∀ fn ∈ l, F'[fn.name.name]? = some fn) ∧
       (∀ (nm : String) (g : LFunc CoreLParams), F'[nm]? = some g → F[nm]? = some g ∨ g ∈ l)
@@ -1666,7 +1666,7 @@ theorem foldlM_tryPush_lookup {i₁ : Inhabited CoreLParams.Metadata}
     subst h
     exact ⟨fun _ _ hg => hg, fun _ hfn => absurd hfn List.not_mem_nil, fun _ _ hg => Or.inl hg⟩
   | fn :: rest, F, F', h => by
-    unfold Lambda.Factory.tryPush at h
+    unfold Lambda.FactoryG.tryPush at h
     by_cases hmem : fn.name.name ∈ F
     · simp only [List.foldlM_cons, dite_eq_left hmem, bind, Except.bind] at h
       exact absurd h (by simp)
@@ -1701,11 +1701,11 @@ theorem foldlM_tryPush_ok_of_names_sub {i₁ : Inhabited CoreLParams.Metadata}
     {i₂ : Std.ToFormat CoreLParams.IDMeta} :
     ∀ (l : List (LFunc CoreLParams)) (F G F' : Factory CoreLParams),
       (∀ name, name ∈ G → name ∈ F) →
-      l.foldlM (fun F fn => @Lambda.Factory.tryPush CoreLParams i₁ i₂ F fn) F = .ok F' →
-      ∃ G', l.foldlM (fun F fn => @Lambda.Factory.tryPush CoreLParams i₁ i₂ F fn) G = .ok G'
+      l.foldlM (fun F fn => @Lambda.FactoryG.tryPush CoreLParams i₁ i₂ F fn) F = .ok F' →
+      ∃ G', l.foldlM (fun F fn => @Lambda.FactoryG.tryPush CoreLParams i₁ i₂ F fn) G = .ok G'
   | [], _, G, _, _, _ => ⟨G, rfl⟩
   | fn :: rest, F, G, F', hsub, h => by
-    unfold Lambda.Factory.tryPush at h ⊢
+    unfold Lambda.FactoryG.tryPush at h ⊢
     by_cases hmem : fn.name.name ∈ F
     · simp only [List.foldlM_cons, dite_eq_left hmem, bind, Except.bind] at h
       exact absurd h (by simp)
@@ -1738,25 +1738,25 @@ theorem genBlockFactory_sigsKnown_of_addMutualBlock {C C' : LContext CoreLParams
     @LContext.addMutualBlock_ok_eq CoreLParams _ instInhabitedPUnit _
       _ C _ block h
   obtain rfl : fgen = fgen' := Except.ok.inj (hfgen.symm.trans hfgen')
-  simp only [Lambda.Factory.addFactory, Lambda.Factory.tryAddAll] at hfs
+  simp only [Lambda.FactoryG.addFactory, Lambda.FactoryG.tryAddAll] at hfs
   rw [← Array.foldlM_toList] at hfs
-  obtain ⟨fs₀, hfs₀⟩ := foldlM_tryPush_ok_of_names_sub _ C.functions Lambda.Factory.default fs
-    (fun name hname => absurd hname (Lambda.Factory.default_empty name)) hfs
+  obtain ⟨fs₀, hfs₀⟩ := foldlM_tryPush_ok_of_names_sub _ C.functions Lambda.FactoryG.default fs
+    (fun name hname => absurd hname (Lambda.FactoryG.default_empty name)) hfs
   -- The same registration with an empty function table.
   have h₀ : @LContext.addMutualBlock CoreLParams _ instInhabitedPUnit _
-      _ { C with functions := Lambda.Factory.default } block =
+      _ { C with functions := Lambda.FactoryG.default } block =
       .ok { C with datatypes := ds, functions := fs₀, knownTypes := ks } := by
     simp only [LContext.addMutualBlock, bind, Except.bind] at h' ⊢
     split at h'
     · exact absurd h' (by simp)
     · rename_i hloop
       rw [hloop]
-      simp only [hds, hfgen, Lambda.Factory.addFactory, Lambda.Factory.tryAddAll]
+      simp only [hds, hfgen, Lambda.FactoryG.addFactory, Lambda.FactoryG.tryAddAll]
       rw [← Array.foldlM_toList, hfs₀]
       simp only [hks]
-  have hsig₀ : FactorySigsKnown C.knownTypes (Lambda.Factory.default : Factory CoreLParams) :=
-    ⟨harrow, fun f hf => absurd hf (by simp [Lambda.Factory.default])⟩
-  have hk₀ := FactorySigsKnown.addMutualBlock (C := { C with functions := Lambda.Factory.default })
+  have hsig₀ : FactorySigsKnown C.knownTypes (Lambda.FactoryG.default : Factory CoreLParams) :=
+    ⟨harrow, fun f hf => absurd hf (by simp [Lambda.FactoryG.default])⟩
+  have hk₀ := FactorySigsKnown.addMutualBlock (C := { C with functions := Lambda.FactoryG.default })
     hsig₀ hbool hdk h₀
   obtain ⟨-, hnew, -⟩ := foldlM_tryPush_lookup _ _ fs₀ hfs₀
   intro f hf
@@ -1792,7 +1792,7 @@ theorem blockFunctionsAdded_of_addMutualBlock {C C' : LContext CoreLParams}
     @LContext.addMutualBlock_ok_eq CoreLParams _ instInhabitedPUnit _
       _ C _ block h
   have hdec := TypeFactory.addMutualBlock_ok_inv _ _ block _ hds
-  simp only [Lambda.Factory.addFactory, Lambda.Factory.tryAddAll] at hfs
+  simp only [Lambda.FactoryG.addFactory, Lambda.FactoryG.tryAddAll] at hfs
   rw [← Array.foldlM_toList] at hfs
   obtain ⟨hold, hnew, hall⟩ := foldlM_tryPush_lookup _ C.functions fs hfs
   refine ⟨fgen,

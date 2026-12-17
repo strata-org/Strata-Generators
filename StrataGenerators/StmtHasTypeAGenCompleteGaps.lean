@@ -315,7 +315,7 @@ A hypothesis of the form `∀ d (ctx : VarCtx), GenLExprComplete ctx.toFVarCtx o
 `GenLExprComplete fctx octx tvars d` asks that *each* expression that `HasTypeA` accepts at a type is in the
 support of `genLExpr` at the depth `d` and at that type.
 That is false, and the reason has nothing to do with the depth: with an empty `fctx`
-nothing in the support has a free variable, while `HasTypeA.fvar` accepts an
+nothing in the support has a free variable, while `HasTypeA.read` accepts an
 *annotated* free variable against the empty context, since it reads the type off the
 annotation. The two sides already disagree at a leaf.
 
@@ -330,9 +330,10 @@ obstruction alone is enough, and that is why an existential in place of the `∀
 theorem not_GenLExprComplete (d : Nat) :
     ¬ GenLExprComplete [] octx tvars d := by
   intro h
-  have hmem := h .int (LExpr.fvar genLoc ⟨"zzz", ()⟩ (some .int)) HasTypeA.fvar
-  have := Lambda.LExpr.genLExpr_no_fvars octx [] tvars [] d .int _ hmem
-  simp [LExpr.getVars] at this
+  have hmem := h .int (LExpr.read genLoc ⟨"zzz", ()⟩ (some .int))
+    (HasTypeA.read (by simp))
+  have hnoFv := Lambda.LExpr.genLExpr_no_fvars octx [] tvars [] d .int _ hmem
+  simp at hnoFv
 
 /-- **An existential over the depth does not help.** The predicate fails at each depth, so
     `∃ d, GenLExprComplete …` is false too. Only a form with the quantifier *inside* can be satisfiable, which
@@ -427,7 +428,7 @@ theorem otherTargetCall_mem_genCallStmtMatch (C : LContext CoreLParams) (pctx : 
         (show @LMonoTySignature Unit from [(⟨"z", ()⟩, LMonoTy.int)])).keys.Nodup := by decide
     have hannots : ([LExpr.const genLoc (.intConst 1)] : List LExpr').all
         (annotsKnownIn C.knownTypes) = true := by
-      simp [annotsKnownIn, LExpr.binderAnnotations, LExpr.opAnnots]
+      simp [annotsKnownIn]
     exact genCallTail_mem (octx := octx) (tvars := tvars) (immutableVars := [])
       (pctx := pctx) (C := C) (ctx := callerCtx) (d := d) (s := sigP) (σ := [])
       (T := [(⟨"z", ()⟩, LMonoTy.int)]) hMusable hNodup

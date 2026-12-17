@@ -20,9 +20,9 @@ The predicate under test is `Lambda.fvars_annotated_by` of Strata:
 
 ```
 def fvars_annotated_by [DecidableEq T.IDMeta]
-    (tyMap : Map T.Identifier LMonoTy) : LExpr T.mono → Prop
-  | .fvar _ name (some ty) => ∀ ty', Map.find? tyMap name = some ty' → ty = ty'
-  | .fvar _ _ none         => False
+    (tyMap : Map T.Identifier LMonoTy) : LExprM T → Prop
+  | .read _ name (some ty) => ∀ ty', Map.find? tyMap name = some ty' → ty = ty'
+  | .read _ _ none         => False
   | .const _ _ | .bvar _ _ | .op _ _ _ => True
   | .app _ fn arg          => fvars_annotated_by tyMap fn ∧ fvars_annotated_by tyMap arg
   | .abs _ _ _ body        => fvars_annotated_by tyMap body
@@ -39,7 +39,7 @@ decidable `Bool` function that follows the `Prop` clause by clause. The harness 
 does the same for `storeWellTyped` and for the type check, and it imports no `Prop` of Strata
 for them.
 
-One clause needs care, and that is the case of an `fvar` with an annotation. The claim
+One clause needs care, and that is the case of a `read` node with an annotation. The claim
 `∀ ty', find? tyMap name = some ty' → ty = ty'` holds exactly when `find? tyMap name` is
 `none`, or when it is `some ty'` and `ty` equals `ty'`. One lookup with `Map.find?` decides
 both cases.
@@ -52,14 +52,14 @@ both cases.
 
     Each free variable with an annotation, `(name : ty)`, must agree with `tyMap`. If `tyMap` binds
     `name`, then the type in `tyMap` must equal `ty`. A free variable with *no* annotation, which is
-    `.fvar _ _ none`, always fails, and this follows the `False` clause of the `Prop`. Each other
+    `.read _ _ none`, always fails, and this follows the `False` clause of the `Prop`. Each other
     leaf passes, and a compound node recurses into each of its subexpressions. -/
 def fvarsAnnotatedBy (tyMap : Map (Identifier Unit) LMonoTy) : LExpr' → Bool
-  | .fvar _ name (some ty) =>
+  | .read _ name (some ty) =>
     match Map.find? tyMap name with
     | some ty' => ty == ty'
     | none => true
-  | .fvar _ _ none => false
+  | .read _ _ none => false
   | .const _ _ => true
   | .bvar _ _ => true
   | .op _ _ _ => true
@@ -170,7 +170,7 @@ def IdentPosition.label : IdentPosition → String
 def minimalFuncWithName (pos : IdentPosition) (name : String) : Function :=
   let ident : Identifier Unit := ⟨name, ()⟩
   -- `Function` is an alias for the decidable base type `LFuncDefined`, which has no `concreteEval`
-  -- field. The code therefore builds the record directly, and it does not call `LFunc.mk`, which
+  -- field. The code therefore builds the record directly, and it does not call `LFuncG.mk`, which
   -- builds the larger `LFunc`.
   match pos with
   | .funcName => { name := ident, inputs := [], output := .int }

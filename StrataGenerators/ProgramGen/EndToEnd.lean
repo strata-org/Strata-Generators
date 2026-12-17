@@ -69,7 +69,7 @@ def exprAnnots : Expression.Expr → List LMonoTy
   | .const _ _ => []
   | .bvar _ _ => []
   | .op _ _ ty => ty.toList
-  | .fvar _ _ ty => ty.toList
+  | .read _ _ ty => ty.toList
   | .abs _ _ ty e => ty.toList ++ exprAnnots e
   | .quant _ _ _ ty tr e => ty.toList ++ exprAnnots tr ++ exprAnnots e
   | .app _ f a => exprAnnots f ++ exprAnnots a
@@ -94,7 +94,7 @@ def exprAllSub (p : Expression.Expr → Prop) : Expression.Expr → Prop
   | e@(.const _ _) => p e
   | e@(.bvar _ _) => p e
   | e@(.op _ _ _) => p e
-  | e@(.fvar _ _ _) => p e
+  | e@(.read _ _ _) => p e
   | e@(.abs _ _ _ b) => p e ∧ exprAllSub p b
   | e@(.quant _ _ _ _ tr b) => p e ∧ exprAllSub p tr ∧ exprAllSub p b
   | e@(.app _ f a) => p e ∧ exprAllSub p f ∧ exprAllSub p a
@@ -107,7 +107,7 @@ theorem exprAllSub_mono {p q : Expression.Expr → Prop} (h : ∀ s, p s → q s
   | .const _ _, hp => h _ hp
   | .bvar _ _, hp => h _ hp
   | .op _ _ _, hp => h _ hp
-  | .fvar _ _ _, hp => h _ hp
+  | .read _ _ _, hp => h _ hp
   | .abs _ _ _ b, ⟨hp, hb⟩ => ⟨h _ hp, exprAllSub_mono h b hb⟩
   | .quant _ _ _ _ tr b, ⟨hp, htr, hb⟩ =>
     ⟨h _ hp, exprAllSub_mono h tr htr, exprAllSub_mono h b hb⟩
@@ -978,7 +978,7 @@ theorem StepSetup.fresh_name {P : Program} {done : List (List Decl)} {d : Decl}
 /-- The type parameters of the scheme of a function are the type parameters of the function. -/
 theorem lfunc_type_typeArgs {f : LFunc CoreLParams} {xs : List TyIdentifier} {body : LMonoTy}
     (h : f.type = .ok (.forAll xs body)) : xs = f.typeArgs := by
-  simp only [LFunc.type, LFuncDefined.type, bind, Except.bind] at h
+  simp only [LFuncG.type, LFuncDefined.type, bind, Except.bind] at h
   split at h
   · simp only [reduceCtorEq] at h
   · split at h
@@ -1543,7 +1543,7 @@ theorem StepSetup.derivedName_unclashed {P : Program} {done : List (List Decl)} 
   · cases hlook : Core.Factory[n.name]? with
     | none => rfl
     | some fn =>
-      exact absurd (Lambda.Factory.getElem?_some_implies_mem hlook) hfresh
+      exact absurd (Lambda.FactoryG.getElem?_some_implies_mem hlook) hfresh
   · obtain ⟨d', hd', hfd⟩ := List.mem_flatMap.mp hf
     have hfnames : f.name ∈ d'.funcNames := by
       cases d' with
@@ -1653,7 +1653,7 @@ theorem allVarsInCtxP_of_scope {C : LContext CoreLParams} {ts : TypeScopes} {fct
     rename_i x ann
     have hdecl : ts.find? x = some (.forAll [] ann) := by
       apply hfv x ann
-      simp only [LExpr.freeVars, List.mem_singleton]
+      simp only [LExpr.freeVars_read_identifier, List.mem_singleton]
     exact hag.fvars x ann hdecl
   | op =>
     intro hfv hops hoff hpoly d hd
@@ -1680,8 +1680,8 @@ theorem allVarsInCtxP_of_scope {C : LContext CoreLParams} {ts : TypeScopes} {fct
   | abs hty hbody ih =>
     intro hfv hops hoff hpoly d hd
     simp only [termDepth] at hd
-    exact ih (fun x ann h => hfv x ann h) (fun o ty h => hops o ty h) hoff.2 hpoly.2 (d - 1)
-      (by omega)
+    exact ih (fun x ann h => hfv x ann (by rwa [LExpr.freeVars_abs]))
+      (fun o ty h => hops o ty (by rwa [LExpr.opAnnots_abs])) hoff.2 hpoly.2 (d - 1) (by omega)
   | ite hc ht he ih1 ih2 ih3 =>
     intro hfv hops hoff hpoly d hd
     simp only [termDepth] at hd
@@ -2846,7 +2846,7 @@ theorem call_wellTyped_inv {Cs : LContext CoreLParams} {P : Program} {ts ts' : T
       (∀ i (hi : i < (CallArg.getInputExprs args).length)
            (hj : i < proc.header.inputs.values.length),
         match (CallArg.getInputExprs args)[i] with
-        | .fvar _ x none => ts.find? x =
+        | .read _ x none => ts.find? x =
             some (.forAll [] (LMonoTy.subst (Strata.Util.HMaps.ofScopes [σ])
               (proc.header.inputs.values[i])))
         | e => ExprWellTyped Cs ts e
@@ -2901,7 +2901,7 @@ theorem generatedProcSig_of_blocks {p : Procedure} {M I O : @LMonoTySignature Un
 /-- A generated expression is not a variable without an annotation. -/
 theorem not_fvar_none_of_shaped {tv : List TyIdentifier} {e : Expression.Expr}
     (h : ExprShaped tv e) (m : Core.ExpressionMetadata) (x : Expression.Ident) :
-    e ≠ .fvar m x none := by
+    e ≠ .read m x none := by
   intro heq
   obtain ⟨-, n, hn⟩ := h
   subst heq
@@ -3039,7 +3039,7 @@ theorem callLeafMFree_of_call {P : Program} {done : List (List Decl)}
   set Il : List (Identifier Unit × LMonoTy) := I.toList with hIl
   set Ol : List (Identifier Unit × LMonoTy) := O.toList with hOl
   have hgi : CallArg.getInputExprs args =
-      Ml.map (fun q => LExpr.fvar genLoc q.1 none) ++ exprs := by
+      Ml.map (fun q => LExpr.read genLoc q.1 none) ++ exprs := by
     rw [hTargs]
     exact StrataGenerators.Stmt.getIn_mkArgs M T exprs mask
   have hgl : CallArg.getLhs args = Ml.map Prod.fst ++ outs := by
@@ -3063,7 +3063,7 @@ theorem callLeafMFree_of_call {P : Program} {done : List (List Decl)}
       simp only [hvalIn, List.length_append, List.length_map]
       omega
     have hty := hin i hi1 hj1
-    have hg : (CallArg.getInputExprs args)[i]'hi1 = LExpr.fvar genLoc (Ml[i]'hi).1 none := by
+    have hg : (CallArg.getInputExprs args)[i]'hi1 = LExpr.read genLoc (Ml[i]'hi).1 none := by
       rw [List.getElem_of_eq hgi hi1,
         List.getElem_append_left (by simpa only [List.length_map] using hi), List.getElem_map]
     have hv : proc.header.inputs.values[i]'hj1 = (Ml[i]'hi).2 := by
@@ -3210,7 +3210,7 @@ theorem callLeafMFree_of_call {P : Program} {done : List (List Decl)}
       have hwt : ExprWellTyped Cs ts (exprs[i]'hi') (LMonoTy.subst S (Il[i]'hiI).2) := by
         generalize exprs[i]'hi' = e at hty hne
         cases e with
-        | fvar m x ann =>
+        | read m x ann =>
           cases ann with
           | none => exact absurd rfl (hne m x)
           | some t => exact hty
@@ -3637,20 +3637,20 @@ theorem exprInScope_of_func {P : Program} (hscope : InGeneratorScope P) {f : Fun
 /-- The body of a function is one of its expressions. -/
 theorem body_mem_exprs {f : Function} {b : Expression.Expr} (h : f.body = some b) :
     b ∈ f.toLFunc.exprs := by
-  simp only [LFunc.exprs, LFuncDefined.toLFunc, Strata.DL.Util.Func.exprs, h, List.mem_append,
+  simp only [LFuncG.exprs, LFuncDefined.toLFunc, Strata.DL.Util.Func.exprs, h, List.mem_append,
     Option.toList_some, List.mem_singleton, true_or]
 
 /-- The expression of a precondition of a function is one of its expressions. -/
 theorem precondition_mem_exprs {f : Function} {p}
     (h : p ∈ f.preconditions) : p.expr ∈ f.toLFunc.exprs := by
-  simp only [LFunc.exprs, LFuncDefined.toLFunc, Strata.DL.Util.Func.exprs, List.mem_append,
+  simp only [LFuncG.exprs, LFuncDefined.toLFunc, Strata.DL.Util.Func.exprs, List.mem_append,
     List.mem_map]
   exact Or.inl (Or.inr ⟨p, h, rfl⟩)
 
 /-- An axiom of a function is one of its expressions. -/
 theorem axiom_mem_exprs {f : Function} {a : Expression.Expr} (h : a ∈ f.axioms) :
     a ∈ f.toLFunc.exprs := by
-  simp only [LFunc.exprs, LFuncDefined.toLFunc, Strata.DL.Util.Func.exprs, List.mem_append]
+  simp only [LFuncG.exprs, LFuncDefined.toLFunc, Strata.DL.Util.Func.exprs, List.mem_append]
   exact Or.inl (Or.inl (Or.inr h))
 
 /-- The declaration `d` is a function or a block of recursive functions. -/
@@ -3725,11 +3725,11 @@ theorem stateAgrees_funcsGroupStep {done : List (List Decl)} {C C' : LContext Co
         obtain ⟨f, hf, rfl⟩ := List.mem_map.mp hg
         exact List.mem_map.mpr ⟨f, hf, rfl⟩
     · rintro (h | h)
-      · exact Lambda.Factory.getElem?_some_implies_mem
-          (hext.preserves_old n _ (Lambda.Factory.getElem?_of_mem h))
+      · exact Lambda.FactoryG.getElem?_some_implies_mem
+          (hext.preserves_old n _ (Lambda.FactoryG.getElem?_of_mem h))
       · obtain ⟨f, hf, rfl⟩ := List.mem_map.mp h
         obtain ⟨g, hg, -⟩ := hext.contains_new f.toLFunc (List.mem_map_of_mem hf)
-        exact Lambda.Factory.getElem?_some_implies_mem hg
+        exact Lambda.FactoryG.getElem?_some_implies_mem hg
   refine
     { ctx := hctx
       reserved := ?_
@@ -4168,7 +4168,7 @@ theorem StepSetup.genCtxAgrees_recFunc {P : Program} {done : List (List Decl)}
         · rcases hoff with hder | ⟨_, _, hblock, g, hg, -, hgname⟩
           · exact List.mem_append_right _ (hs.derivedPctx_of_lookup hold hty hxs hder)
           · cases hblock
-            exact absurd (hgname ▸ Lambda.Factory.getElem?_some_implies_mem hold) (hfresh0 g hg)
+            exact absurd (hgname ▸ Lambda.FactoryG.getElem?_some_implies_mem hold) (hfresh0 g hg)
         · obtain ⟨hsig, -⟩ := sigSane_of_funcWellTyped (hfw0 g hg) harrow0 hta hin hout
           rw [hsig] at hty
           simp only [Except.ok.injEq, LTy.forAll.injEq] at hty
@@ -4246,7 +4246,7 @@ theorem StepSetup.stored_datatypes {P : Program} {done : List (List Decl)} {g : 
 /-- The measure of a function is one of its expressions. -/
 theorem measure_mem_exprs {f : Function} {m : Expression.Expr} (h : f.measure = some m) :
     m ∈ f.toLFunc.exprs := by
-  simp only [LFunc.exprs, LFuncDefined.toLFunc, Strata.DL.Util.Func.exprs, h, List.mem_append,
+  simp only [LFuncG.exprs, LFuncDefined.toLFunc, Strata.DL.Util.Func.exprs, h, List.mem_append,
     Option.toList_some, List.mem_singleton, or_true]
 
 /-- The measure of a member of a block of recursive functions has the generator's form: an `int`
@@ -4262,7 +4262,7 @@ theorem eventually_measure_of_recFuncInScope {P : Program} {done : List (List De
     Eventually fun N => ∀ m, f.measure = some m → m ∈ SPMF.support
       (genLExpr (G := SPMF) (funcFctx [] f.inputs f.typeArgs) (opsOver f.typeArgs sStub.octx)
         ((fs.map funcStub).filterMap funcPolyOpEntry ++ s.derivedPctx) f.typeArgs [] N .int) ∨
-      ∃ p ∈ datatypeFormals s.dtCons f.inputs, m = .fvar genLoc p.1 (some p.2) := by
+      ∃ p ∈ datatypeFormals s.dtCons f.inputs, m = .read genLoc p.1 (some p.2) := by
   have hmem : Decl.recFuncBlock fs md ∈ P.decls :=
     hs.mem_program (List.mem_append_right _ (List.mem_singleton_self _))
   cases hmeas : f.measure with
@@ -4271,7 +4271,7 @@ theorem eventually_measure_of_recFuncInScope {P : Program} {done : List (List De
     have hinscope : ExprInScopeWith P (recBlockPoly (.recFuncBlock fs md)) f.typeArgs m0 :=
       exprInScope_of_declFunc hs.scope hmem hf (measure_mem_exprs hmeas)
     have hmt := hfw.measureTyped m0 hmeas
-    by_cases hfv : ∃ l x a, m0 = .fvar l x a
+    by_cases hfv : ∃ l x a, m0 = .read l x a
     · obtain ⟨l, x, a, rfl⟩ := hfv
       simp only at hmt
       obtain ⟨ty, hfind, hcase⟩ := hmt
@@ -4280,12 +4280,12 @@ theorem eventually_measure_of_recFuncInScope {P : Program} {done : List (List De
           hinscope).mono fun N h m hm =>
             Or.inl (by rw [← Option.some.inj hm]; exact h)
       · refine Eventually.of_forall fun N m hm => Or.inr ?_
-        have hm0 : (LExpr.fvar l x a : Expression.Expr) = m := Option.some.inj hm
+        have hm0 : (LExpr.read l x a : Expression.Expr) = m := Option.some.inj hm
         subst hm0
         obtain ⟨-, k, hats⟩ := hinscope.1
         cases hats
         rename_i τ
-        have hdecl := hwt.2.2.fvarsDeclared x τ (List.mem_singleton_self _)
+        have hdecl := hwt.2.2.fvarsDeclared x τ (by simp)
         have hxmem := mem_toList_of_find?_some hfind
         rw [StrataGenerators.Function.funcScopes_find?_formal [] f hfw.inputsNodup hxmem] at hdecl
         simp only [Option.some.injEq, LTy.forAll.injEq, true_and] at hdecl
@@ -4303,7 +4303,7 @@ theorem eventually_measure_of_recFuncInScope {P : Program} {done : List (List De
         exact ⟨_, hkc, by simpa only [beq_iff_eq] using hdname⟩
     · have hint : ExprWellTyped Cstub (funcScopes [] f) m0 .int := by
         cases m0 with
-        | fvar l x a => exact absurd ⟨l, x, a, rfl⟩ hfv
+        | read l x a => exact absurd ⟨l, x, a, rfl⟩ hfv
         | _ => exact hmt
       exact (eventually_genLExpr_of_recFuncInScope hs hstubExt hstub hf hfw hint
         hinscope).mono fun N h m hm =>

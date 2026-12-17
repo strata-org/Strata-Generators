@@ -99,7 +99,8 @@ private theorem set_modified {ctx : VarCtx} {iv : List (Identifier Unit)} {r : I
     {v e md} {D : List _} (hr : List.Mem r (ctx.writable iv))
     (hv : v ∈ HasVarsImp.modifiedVars (P := Expression) (Cmd.set (P := Expression) r.1 e md)) :
     v ∈ Map.keys (ctx.writable iv) ++ D := by
-  simp only [HasVarsImp.modifiedVars, Cmd.modifiedVars, List.mem_singleton] at hv
+  simp only [HasVarsImp.modifiedVars, Cmd.modifiedVars, PureExpr.locVars,
+    Option.toList_some, List.mem_singleton] at hv
   exact List.mem_append_left _ (hv ▸ Map.keys_eq_map_fst _ ▸ List.mem_map_of_mem hr)
 
 /-- **Per-command modification-rights invariant.** For any command in `genCmd`'s

@@ -43,8 +43,8 @@ theorem LookupEquiv.trans {C D E : LContext CoreLParams} (h₁ : LookupEquiv C D
 /-- A name is in a factory exactly when it has an entry. -/
 theorem mem_factory_iff_lookup {F : Lambda.Factory CoreLParams} {nm : String} :
     nm ∈ F ↔ ∃ g, F[nm]? = some g :=
-  ⟨fun hmem => ⟨_, Lambda.Factory.getElem?_of_mem hmem⟩,
-    fun ⟨_, hg⟩ => Lambda.Factory.getElem?_some_implies_mem hg⟩
+  ⟨fun hmem => ⟨_, Lambda.FactoryG.getElem?_of_mem hmem⟩,
+    fun ⟨_, hg⟩ => Lambda.FactoryG.getElem?_some_implies_mem hg⟩
 
 /-- Lookup-equivalent contexts hold the same function names. -/
 theorem LookupEquiv.mem_functions {C D : LContext CoreLParams} (h : LookupEquiv C D)
@@ -70,7 +70,7 @@ theorem LookupEquiv.of_extended {C C' D D' : LContext CoreLParams}
           E'.functions[nm]? = some g → E.functions[nm]? = some g := by
         intro E E' hE g hg
         have hmem : nm ∈ E.functions :=
-          (hE.no_other nm (Lambda.Factory.getElem?_some_implies_mem hg)).resolve_right hnew
+          (hE.no_other nm (Lambda.FactoryG.getElem?_some_implies_mem hg)).resolve_right hnew
         obtain ⟨g₀, hg₀⟩ := mem_factory_iff_lookup.mp hmem
         have hg₀' := hE.preserves_old nm g₀ hg₀
         rw [hg] at hg₀'
@@ -141,7 +141,7 @@ theorem ScopesAnnotAgree.of_functions {C D : LContext CoreLParams} {ts : TypeSco
   · intro o hmem
     simp only [← h]
     exact hagree.opsKnown o hmem
-  · refine LExpr.ctorsIn_mono (Factory.isGroundConstr_mono fun nm f hf => ?_) hagree.ctorsKnown
+  · refine LExpr.ctorsIn_mono (FactoryG.isGroundConstr_mono fun nm f hf => ?_) hagree.ctorsKnown
     rw [← h nm]
     exact hf
 
@@ -248,7 +248,7 @@ theorem ProcBodyWellTyped.transport {P : Program} {C D : LContext CoreLParams} {
   · rename_i hcfg
     have hkt : KnownTypesExtends C.knownTypes D.knownTypes :=
       h.knownTypes ▸ KnownTypesExtends.refl _
-    have hctor := Factory.isGroundConstr_mono fun nm f hf => (h.functions nm).symm.trans hf
+    have hctor := FactoryG.isGroundConstr_mono fun nm f hf => (h.functions nm).symm.trans hf
     exact .cfg _ _ _ _ (hcfg.map (fun _ _ _ _ _ _ _ hc => CmdExtWellTyped.transport h hc)
       (fun _ _ he => ExprWellTyped.transport h he) hkt hctor)
   · exact .abstract
@@ -308,7 +308,7 @@ theorem LookupEquiv.exists_extended {C C' D : LContext CoreLParams}
     (hC : FactoryExtendedBy (fun f g => g = f) C C' fs) :
     ∃ D', FactoryExtendedBy (fun f g => g = f) D D' fs ∧ LookupEquiv C' D' := by
   let D' : LContext CoreLParams :=
-    { D with functions := fs.foldl Lambda.Factory.pushIfNew D.functions }
+    { D with functions := fs.foldl Lambda.FactoryG.pushIfNew D.functions }
   have hlookup : ∀ n : String, D'.functions[n]? = (D.functions[n]?).or
       (fs.find? (fun f => f.name.name == n)) :=
     fun n => Lambda.Factory.getElem?_foldl_pushIfNew_eq fs D.functions n

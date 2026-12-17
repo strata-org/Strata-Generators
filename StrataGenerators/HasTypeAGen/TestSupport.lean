@@ -54,7 +54,7 @@ def ppExpr (e : LExpr') (prec : Nat := 0) : String :=
   | .const _ (.dataConst ..) => "dataConst"
   | .op _ o _ => s!"{o.name}"
   | .bvar _ i => s!"%{i}"
-  | .fvar _ x ty => match ty with
+  | .read _ x ty => match ty with
     | some t => s!"{x.name} : {ppType t}"
     | none => s!"{x.name}"
   | .abs _ _ ty body => wrap 1 <| match ty with
@@ -74,7 +74,7 @@ def ppExpr (e : LExpr') (prec : Nat := 0) : String :=
 
 /-- A fixed free-variable context providing variables of common types.
     Used by both the Plausible and Tyche test harnesses to exercise the
-    `fvar` generation path. -/
+    `read` generation path. -/
 def defaultFCtx : FVarCtx :=
   [ ("x", .bool), ("f", .arrow .int .bool), ("n", .int)
   , ("s", .string), ("r", .regex), ("m", .map .int .bool)
@@ -199,7 +199,7 @@ def coreOpCtx : OpCtx := factoryOps coreFactory
 def eraseAllTypes : LExpr' → LExpr'
   | .const m c => .const m c
   | .op m o _ => .op m o none
-  | .fvar m x _ => .fvar m x none
+  | .read m x _ => .read m x none
   | .bvar m i => .bvar m i
   | .abs m name _ e => .abs m name none (eraseAllTypes e)
   | .quant m qk name _ tr e => .quant m qk name none (eraseAllTypes tr) (eraseAllTypes e)

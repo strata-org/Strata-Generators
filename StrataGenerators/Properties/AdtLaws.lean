@@ -273,7 +273,7 @@ def blockIsSmtSafe (block : MutualDatatype Unit) : Bool :=
 /-! ## How the module builds the assertion program -/
 
 /-- A free variable at a known type. -/
-private def fv (n : String) (τ : LMonoTy) : Expression.Expr := .fvar genLoc ⟨n, ()⟩ (some τ)
+private def fv (n : String) (τ : LMonoTy) : Expression.Expr := .read genLoc ⟨n, ()⟩ (some τ)
 
 /-- `f a₁ … a_n` for an operator `f` that the factory names. Here `f` is always a datatype
     constructor, and `genBlockFactory` inside `addMutualBlock` registered it. The type
@@ -515,7 +515,7 @@ def derivedNameCollisions (d : LDatatype Unit) : List String :=
 
     A field named `f!` and a field named `f` in one datatype both derive the name `d..f!`. The
     first derives it as its *safe* destructor, and the second as its *unsafe* one.
-    `Factory.tryAddAll` then rejects the whole block with the message "A function of name
+    `FactoryG.tryAddAll` then rejects the whole block with the message "A function of name
     `d..f!` already exists!". Both field names are legal Core identifiers, because `!` is in
     the identifier alphabet and the lexer of Core accepts it. This is therefore a legal
     datatype that no one can declare:

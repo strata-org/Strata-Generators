@@ -289,7 +289,7 @@ def printableBvWidths : List Nat := [1, 8, 16, 32, 64]
     *type* position, because the width is the type of the input and the type of the output. -/
 def bvIdentityFunc (w : Nat) : Function :=
   { name := ⟨"f", ()⟩, typeArgs := [], inputs := [("x", .bitvec w)],
-    output := .bitvec w, body := some (.fvar genLoc ⟨"x", ()⟩ (some (.bitvec w))) }
+    output := .bitvec w, body := some (.read genLoc ⟨"x", ()⟩ (some (.bitvec w))) }
 
 /-- Whether `Function.typeCheck` accepts the identity function at `bitvec w`. The result is `true`
     for each `w` from 0 to 199. -/

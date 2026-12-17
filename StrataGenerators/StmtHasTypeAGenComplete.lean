@@ -87,10 +87,10 @@ A hypothesis of the form "each expression that the specification accepts at a ty
 `genLExpr` at a fixed depth" is **unsatisfiable**, and `Gaps.hExprC_unsatisfiable` machine-checks that
 fact. It fails twice over, at a leaf:
 
-* **The scope.** The rule `HasTypeA.fvar` accepts an *annotated* free variable against the empty context,
-  because it reads the type from the annotation. With an empty context of free variables, nothing in the
-  support holds a free variable, which `genLExpr_no_fvars` proves. That obstruction does not depend on the
-  depth.
+* **The scope.** The rule `HasTypeA.read` accepts an *annotated* free variable against the empty
+  context, because it reads the type from the annotation. With an empty context of free variables,
+  nothing in the support holds a free variable, which `genLExpr_no_fvars` proves. That obstruction
+  does not depend on the depth.
 * **The depth.** `genLExpr` recurses structurally on the depth, so its support at a fixed depth has a
   bounded depth, and the specification accepts a term of each depth.
 
@@ -456,8 +456,7 @@ theorem exprOk_assert_true (n : Nat) :
       (.cmd (CmdExt.cmd (.assert "l" (LExpr.const genLoc (LConst.boolConst true)) default))) := by
   simp only [ExprOk]
   exact exprOk_assert_of_syntactic [] n "l" _ default
-    ((HasTypeA_iff_typeCheck (T := LExprParams') []
-      (LExpr.const genLoc (LConst.boolConst true)) LMonoTy.bool).mpr rfl)
+    (LExpr.HasTypeA.const rfl)
     (by simp [emptyNames]) (by simp [allVarsInCtx]) AllTypesSimple.boolConst
     (by simp [termDepth])
 
@@ -622,7 +621,7 @@ theorem callInputs_annotsKnown {C : LContext CoreLParams} {P : Program} {ts : Ty
     (hin : ∀ i (hi : i < (CallArg.getInputExprs callArgs).length)
            (hj : i < proc.header.inputs.values.length),
         match (CallArg.getInputExprs callArgs)[i] with
-        | .fvar _ x none => ts.find? x = some (.forAll []
+        | .read _ x none => ts.find? x = some (.forAll []
             (LMonoTy.subst (Strata.Util.HMaps.ofScopes [σ]) (proc.header.inputs.values[i])))
         | e => ExprWellTyped C ts e
             (LMonoTy.subst (Strata.Util.HMaps.ofScopes [σ]) (proc.header.inputs.values[i]))) :
@@ -636,9 +635,9 @@ theorem callInputs_annotsKnown {C : LContext CoreLParams} {P : Program} {ts : Ty
     exact hi
   have hty := hin i hi hj
   cases hcase : (CallArg.getInputExprs callArgs)[i] with
-  | fvar _ _ ann =>
+  | read _ _ ann =>
     cases ann with
-    | none => simp [annotsKnownIn, LExpr.binderAnnotations, LExpr.opAnnots]
+    | none => simp [annotsKnownIn]
     | some t =>
       rw [hcase] at hty
       exact annotsKnownIn_iff.mpr hty.2.1

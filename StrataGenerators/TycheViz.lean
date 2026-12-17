@@ -90,7 +90,7 @@ def exprSize (e : LExpr') : Nat := LExpr.size LExprParamsT' e
 /-- The name of the constructor at the top of an expression. -/
 def exprKind : LExpr' → String
   | .bvar _ _ => "bvar"
-  | .fvar _ _ _ => "fvar"
+  | .read _ _ _ => "fvar"
   | .op _ _ _ => "op"
   | .abs _ _ _ _ => "abs"
   | .app _ _ _ => "app"

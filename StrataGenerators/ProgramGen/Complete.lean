@@ -30,7 +30,7 @@ whole-program theorem for some `Bounds`.
 The lemmas for four of the eight kinds have a useful property: their generators never call
 `genLExpr`, so they do not depend on the completeness of the expression generator
 at all. The `distinct` step does contain expressions, but `genDistinct` builds each of them
-directly, as an annotated `.fvar` node, and a datatype block holds types only. The lemmas for an
+directly, as an annotated `.read` node, and a datatype block holds types only. The lemmas for an
 axiom, a function and a recursive function block take a hypothesis that the axiom body, the
 function, or each member's parts, are reachable, and the caller discharges it from the completeness
 of the expression generator (for a function, `genFunction_complete`). The procedure step takes a

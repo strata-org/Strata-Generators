@@ -99,7 +99,7 @@ def envFromVarCtx (ctx : VarCtx) : Core.Env :=
     the *start* is well-typed and a failure therefore comes from the evaluation of the command. -/
 def envFromVarCtxWellTyped (ctx : VarCtx) : Core.Env :=
   ctx.foldl (fun env (name, mty) =>
-    CmdEval.update env name (.forAll [] mty) (.fvar genLoc name (some mty)))
+    CmdEval.update env name (.forAll [] mty) (.read genLoc name (some mty)))
     Core.Env.init
 
 -- ── The properties that use evaluation ────────────────────────────────

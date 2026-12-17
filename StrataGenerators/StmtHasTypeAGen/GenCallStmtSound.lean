@@ -256,19 +256,19 @@ private abbrev GcaArgs := List (CallArg Expression)
 end
 
 /-- `getInputExprs (mkArgs M T exprs mask)` is the in-out block turned into bare
-    unannotated `fvar`s, followed by the by-value inputs. The out-argument targets
+    unannotated variables, followed by the by-value inputs. The out-argument targets
     contribute nothing to the input positions, at every mask. -/
 theorem getIn_mkArgs (M T : @LMonoTySignature Unit) (exprs : List Expression.Expr)
     (mask : List Bool) :
     CallArg.getInputExprs (mkArgs M T exprs mask)
-      = M.map (fun p => LExpr.fvar genLoc p.1 none) ++ exprs := by
+      = M.map (fun p => LExpr.read genLoc p.1 none) ++ exprs := by
   rw [mkArgs, CallArg.getInputExprs, Calls.getInputExprs, List.filterMap_append,
     filterMap_mergeBy_left _ mask _ _
       (by rintro a ha; obtain ⟨p, _, rfl⟩ := List.mem_map.mp ha; rfl)]
   congr 1
   · induction M with
     | nil => rfl
-    | cons hd tl ih => exact congrArg (LExpr.fvar genLoc hd.1 none :: ·) ih
+    | cons hd tl ih => exact congrArg (LExpr.read genLoc hd.1 none :: ·) ih
   · simp only [List.filterMap_map, Function.comp_def, List.filterMap_some]
 
 /-- `getLhs (mkArgs M T exprs mask)` is the LHS (assignable) positions: the in-out
@@ -603,7 +603,7 @@ theorem argsMatch_mkArgs {proc : Procedure} (M I O T : @LMonoTySignature Unit)
   have hkM : M.keys.length = (M.map (fun p => CallArg.inoutArg (P := Expression) p.1)).length := by
     rw [ListMap.keys.length]
     exact (List.length_map ..).symm
-  have hfvM : (M.map (fun p => (LExpr.fvar genLoc p.1 none : Expression.Expr))).length = M.length :=
+  have hfvM : (M.map (fun p => (LExpr.read genLoc p.1 none : Expression.Expr))).length = M.length :=
     List.length_map ..
   refine ⟨?_, ?_, ?_, ?_⟩
   · rw [getIn_mkArgs, hInputs, List.length_append, hfvM, hExLen, lm_length_append]
@@ -646,7 +646,7 @@ theorem argsMatch_mkArgs {proc : Procedure} (M I O T : @LMonoTySignature Unit)
     an in-out or output-only name and no in-out name is an output-only name, out-argument targets
     `T` positionally as long as `O`, every `M` name and every `T` name in scope at its
     instantiated declared type (`M.values[i]` resp. `O.values[i]`), by-value inputs `exprs` that
-    are well-typed at the instantiated input types and are not bare unannotated `fvar`s, and
+    are well-typed at the instantiated input types and are not bare unannotated variables, and
     written-to names `M.keys ++ T.keys` that are distinct, and a well-kinded instantiation `σ`,
     the call `CmdExt.call pname (mkArgs M T exprs mask) md` is well-typed and keeps the scopes.
 
@@ -678,7 +678,7 @@ theorem call_recipe_inout_sound
     (hExTy : ∀ i (hi : i < exprs.length) (hj : i < I.values.length),
       ExprWellTyped C ts (exprs[i]'hi)
         (LMonoTy.subst (Strata.Util.HMaps.ofScopes [σ]) (I.values[i]'hj)))
-    (hExNoFvar : ∀ i (hi : i < exprs.length) m x, (exprs[i]'hi) ≠ LExpr.fvar m x none)
+    (hExNoFvar : ∀ i (hi : i < exprs.length) m x, (exprs[i]'hi) ≠ LExpr.read m x none)
     (hIdisjOut : ∀ i (hi : i < I.keys.length),
       (M ++ O).keys.contains (I.keys[i]'(by simpa using hi)) = false)
     (hMnotO : ∀ k ∈ M.keys, k ∉ O.keys)
@@ -725,17 +725,17 @@ theorem call_recipe_inout_sound
     intro i hi hj
     simp only [hgetIn] at hi ⊢
     simp only [hInputs, lm_values_append] at hj ⊢
-    have hmaplen : (List.map (fun p => (LExpr.fvar genLoc p.1 none : Expression.Expr)) M).length
+    have hmaplen : (List.map (fun p => (LExpr.read genLoc p.1 none : Expression.Expr)) M).length
         = M.length := List.length_map ..
     by_cases hlt : i < M.length
-    · -- in-out block: the argument is the bare fvar `fvar genLoc M[i].1 none`.
+    · -- in-out block: the argument is the bare variable `.read genLoc M[i].1 none`.
       have hidxM : i < M.values.length := by rw [hvalsM]; exact hlt
       have hidxK : i < M.keys.length := by rw [hkeysM]; exact hlt
-      have harg : (List.map (fun p => LExpr.fvar genLoc p.1 none) M ++ exprs)[i]
-          = LExpr.fvar genLoc (M.keys[i]'hidxK) none := by
+      have harg : (List.map (fun p => LExpr.read genLoc p.1 none) M ++ exprs)[i]
+          = LExpr.read genLoc (M.keys[i]'hidxK) none := by
         simp only [List.getElem_append_left (by rw [hmaplen]; exact hlt), ListMap.keys_eq_map_fst]
         exact (List.getElem_map _).trans
-          (congrArg (fun x => (LExpr.fvar genLoc x none : Expression.Expr))
+          (congrArg (fun x => (LExpr.read genLoc x none : Expression.Expr))
             (List.getElem_map _).symm)
       have hval : (M.values ++ I.values)[i]'hj = M.values[i]'hidxM :=
         List.getElem_append_left hidxM
@@ -745,7 +745,7 @@ theorem call_recipe_inout_sound
       have hge : M.length ≤ i := Nat.le_of_not_lt hlt
       have hiex : i - M.length < exprs.length := by
         rw [List.length_append, hmaplen] at hi; omega
-      have harg : (List.map (fun p => LExpr.fvar genLoc p.1 none) M ++ exprs)[i]
+      have harg : (List.map (fun p => LExpr.read genLoc p.1 none) M ++ exprs)[i]
           = exprs[i - M.length]'hiex := by
         rw [List.getElem_append_right (by rw [hmaplen]; exact hge)]
         congr 1
@@ -757,12 +757,12 @@ theorem call_recipe_inout_sound
         congr 1
         rw [hvalsM]
       rw [harg, hval]
-      -- The by-value argument is not a bare unannotated `fvar`, so the match takes its
+      -- The by-value argument is not a bare unannotated variable, so the match takes its
       -- expression branch.
       have hne := hExNoFvar (i - M.length) hiex
       have hExTyi := hExTy (i - M.length) hiex hjI
       cases hcase : exprs[i - M.length]'hiex with
-      | fvar m x ty =>
+      | read m x ty =>
         cases ty with
         | none => exact absurd hcase (hne m x)
         | some t =>
@@ -886,7 +886,7 @@ theorem cmdExtWellTyped_equiv_congr {C : LContext CoreLParams} {P : Program}
     · intro i hi hj
       have hty := hargs i hi hj
       cases hcase : (CallArg.getInputExprs callArgs)[i] with
-      | fvar m x ann =>
+      | read m x ann =>
         cases ann with
         | none =>
           rw [hcase] at hty
@@ -1082,7 +1082,7 @@ theorem call_mixed_body_sound
           (callTyArgs proc.header.typeArgs σ)
           (mkArgs M T exprs mask) default])
       (insertAll ts (missingIn ts (substSig σ M ++ T))) := by
-  have hExNoFvar : ∀ i (hi : i < exprs.length) m x, (exprs[i]'hi) ≠ LExpr.fvar m x none := by
+  have hExNoFvar : ∀ i (hi : i < exprs.length) m x, (exprs[i]'hi) ≠ LExpr.read m x none := by
     intro i hi m x heq
     have hlen : i < I.values.length := by rw [lm_values_length, ← hExLen]; exact hi
     have hty := (hExTy i hi hlen).1

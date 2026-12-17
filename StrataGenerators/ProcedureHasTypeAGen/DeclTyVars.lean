@@ -252,7 +252,7 @@ theorem annot_knownOrTrue {kt : Lambda.KnownTypes} {e : LExpr'}
   split
   · exact h
   · intro v hv
-    simp [annotTyVars, exprAnnotTys] at hv
+    simp [annotTyVars] at hv
 
 /-- A generated command mentions only type variables of `tvars`: the type of an `init` comes from
     `genLMonoTy tvars`, and each expression is drawn in a scope over `tvars`. -/
@@ -352,7 +352,7 @@ ProcSig}
     rw [getIn_mkArgs] at he
     rcases List.mem_append.mp he with he | he
     · obtain ⟨p, _, rfl⟩ := List.mem_map.mp he
-      simp [annotTyVars, exprAnnotTys] at hv
+      simp [annotTyVars] at hv
     · obtain ⟨τ, hτ, hrel⟩ := forall₂_mem_left hF₂ e he
       exact annot_of_genLExpr hsc hctx (hIσ τ hτ) hrel v hv
   refine And.intro ?_ ?_
