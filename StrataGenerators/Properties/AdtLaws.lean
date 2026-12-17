@@ -1,5 +1,5 @@
 import StrataGenerators.DatatypeGen
-import StrataGenerators.ProgramGen.TestSupport
+import StrataGenerators.Properties.ProgramChecks
 import StrataGenerators.StmtHasTypeAGen.TestSupport
 import Strata.Languages.Core.Verifier
 import Strata.Languages.Core.SMTEncoder

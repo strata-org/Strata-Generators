@@ -1,5 +1,5 @@
 import StrataGenerators.Test
-import StrataGenerators.AdtLawsSmt
+import StrataGenerators.Properties.AdtLawsSmt
 
 /-!
 # The two laws of an algebraic datatype: injectivity and disjointness

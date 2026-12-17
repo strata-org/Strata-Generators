@@ -9,11 +9,11 @@ import StrataGenerators.StmtHasTypeAGen.TestSupport
 -- counterexample, and not the raw draw.
 -- The two properties about the boundary between a `Rat` and a `Decimal`, and the property about the
 -- escape function for SMT.
-import StrataGenerators.HasTypeAGen.DecimalAgreement
-import StrataGenerators.HasTypeAGen.SmtStringEscaping
-import StrataGenerators.AdtLaws
-import StrataGenerators.MutualBlockShape
-import StrataGenerators.AliasResolution
+import StrataGenerators.Properties.DecimalAgreement
+import StrataGenerators.Properties.SmtStringEscaping
+import StrataGenerators.Properties.AdtLaws
+import StrataGenerators.Properties.MutualBlockShape
+import StrataGenerators.Properties.AliasResolution
 import StrataGenerators.ProcedureHasTypeAGen.Shrink
 -- The whole-program generator, and `minimizeProgramCounterexample`, so that a panel for a program
 -- reports the smallest well-typed counterexample and not the raw draw.
@@ -22,8 +22,8 @@ import StrataGenerators.ProgramGen.Shrink
 -- The checks for the sweep over the phases and their helpers for a report, and the oracle for the
 -- printer with its checks for each width and for each operator. `Properties` also imports both of
 -- them. They are named here because the panels below use them directly.
-import StrataGenerators.PhaseChangedFlag
-import StrataGenerators.PrinterCoverage
+import StrataGenerators.Properties.PhaseChangedFlag
+import StrataGenerators.Properties.PrinterCoverage
 import Basalt.IO
 -- `Basalt.PlausibleGen` gives the `[Gen Plausible.Gen]` instance that the panels for a list of
 -- procedures use. Those panels run the `genProcedure` generator, which backtracks, through

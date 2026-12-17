@@ -25,7 +25,7 @@ Two limits apply to these results:
 
 * `CommonSubexprElim` acts only on a subexpression that occurs two or more times, and a
   generated body rarely holds one. The four `cse:` properties are therefore silent on most
-  runs, and the `#guard`s in `ProgramGen/UnprovenTransforms` are what cover the pass on each
+  runs, and the `#guard`s in `Properties/UnprovenTransforms` are what cover the pass on each
   build. A `cse:` property that holds means that the run did not reach the pass, and it does
   not mean that the pass is correct. The pass also hoists a subexpression that it extracts
   above the declaration of a local variable that the subexpression mentions.

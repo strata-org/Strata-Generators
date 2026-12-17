@@ -1,5 +1,5 @@
 import StrataGenerators.Test
-import StrataGenerators.MonomorphizeFns
+import StrataGenerators.Properties.MonomorphizeFns
 
 open Core
 open StrataGenerators.Test

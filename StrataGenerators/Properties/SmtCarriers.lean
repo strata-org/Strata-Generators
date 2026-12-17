@@ -1,4 +1,4 @@
-import StrataGenerators.HasTypeAGen.SmtEval
+import StrataGenerators.Properties.SmtEval
 import Strata.Transform.StringsToSmt
 
 /-!

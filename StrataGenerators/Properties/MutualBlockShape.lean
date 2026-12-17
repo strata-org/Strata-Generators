@@ -1,5 +1,5 @@
-import StrataGenerators.AdtLaws
-import StrataGenerators.PrinterCoverage
+import StrataGenerators.Properties.AdtLaws
+import StrataGenerators.Properties.PrinterCoverage
 
 /-!
 # A `mutual … end` block whose datatypes are *not* mutually recursive

@@ -4,7 +4,7 @@
 -- eight passes under test. `PrinterCoverage` supplies the printer oracle for a
 -- `.cfg` body.
 import StrataGenerators.ProgramGen.Shrink
-import StrataGenerators.PrinterCoverage
+import StrataGenerators.Properties.PrinterCoverage
 import Strata.Transform.IrrelevantAxioms
 import Strata.Transform.StructuredToUnstructured
 import Strata.Transform.InsertLoopInvariantAsserts

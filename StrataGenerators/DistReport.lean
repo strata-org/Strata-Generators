@@ -1,6 +1,6 @@
 import StrataGenerators.TuningProfiles
 import StrataGenerators.ProgramTuning
-import StrataGenerators.MonomorphizeFns
+import StrataGenerators.Properties.MonomorphizeFns
 import StrataGenerators.ProcedureHasTypeAGen.Shrink
 import StrataGenerators.RetryGen
 import Basalt.PlausibleGen

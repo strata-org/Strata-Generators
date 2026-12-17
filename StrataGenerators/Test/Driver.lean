@@ -2,7 +2,7 @@ import StrataGenerators.Test.Report
 import StrataGenerators.Test.TycheReport
 import StrataGenerators.Test.Cli
 import StrataGenerators.Test.ImportRoot
-import StrataGenerators.HasTypeAGen.SmtEval
+import StrataGenerators.Properties.SmtEval
 
 /-!
 # The work that each driver does around the suite
