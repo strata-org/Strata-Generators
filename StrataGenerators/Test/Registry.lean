@@ -13,8 +13,10 @@ def myPassIdempotent : TestDecl :=
   .property "mypass: the pass is idempotent" "mypass" Generators.program checkMyPass
 ```
 
-`lake test` then runs it. An optional argument gives the property its own seed, so it gets
-the same inputs on each run:
+`lake test` then runs it. An optional argument `(maxTrials := N)` caps its trial count and keeps
+the run's seed, for a property whose trials are slow, as in
+`@[strata_property (maxTrials := 300)]`. Another optional argument gives the property its own
+seed, so it gets the same inputs on each run:
 
 ```lean
 @[strata_property (seed := 8021, numTrials := 1000, maxSize := 5)]
@@ -60,6 +62,14 @@ open Lean
 
 namespace StrataGenerators.Test
 
+/-- What the argument of a registration attribute fixes about the runs of a property: a seed with
+    its trial count and maximum size (`(seed := N, …)`), or a cap on the trial count
+    (`(maxTrials := N)`). -/
+inductive RunPin where
+  | seed (p : SeedPin)
+  | cap (maxTrials : Nat)
+  deriving Inhabited, Repr, BEq
+
 /-- What a registration records: the declaration, and whether the declaration holds one
     `TestDecl` or a `List TestDecl`.
 
@@ -69,10 +79,10 @@ namespace StrataGenerators.Test
     as a random order. -/
 inductive Entry where
   /-- A `def _ : TestDecl`. -/
-  | single (decl : Name) (seed : Option SeedPin)
-  /-- A `def _ : List TestDecl`. The collector splices the list in place. `seed` applies to
+  | single (decl : Name) (pin : Option RunPin)
+  /-- A `def _ : List TestDecl`. The collector splices the list in place. `pin` applies to
       each member. -/
-  | many (decl : Name) (seed : Option SeedPin)
+  | many (decl : Name) (pin : Option RunPin)
   deriving Inhabited, Repr, BEq
 
 /-- The registry. It holds the entries of one module in declaration order, and it holds the
@@ -155,8 +165,16 @@ syntax tuningSpec :=
 syntax seedArg := " (" &"seed" " := " num (atomic(", " &"numTrials") " := " num)?
   (atomic(", " &"maxSize") " := " num)? ")"
 
-syntax (name := strataPropertyAttr) "strata_property" (tuningSpec)? (seedArg)? : attr
-syntax (name := strataPropertiesAttr) "strata_properties" (tuningSpec)? (seedArg)? : attr
+/-- The other optional argument of the 2 registration attributes: `(maxTrials := 300)` caps the
+    trial count of the property, and leaves the seed and the other settings to the run, so the
+    inputs still change from run to run. It expands to `StrataGenerators.Test.withTrialCap`. It
+    takes the place of a `seedArg`: a pin fixes the trial count already. Its opening is `atomic`
+    and it is tried first, because a `seedArg` also starts with `(`. -/
+syntax capArg := atomic(" (" &"maxTrials") " := " num ")"
+
+syntax (name := strataPropertyAttr) "strata_property" (tuningSpec)? (capArg <|> seedArg)? : attr
+syntax (name := strataPropertiesAttr) "strata_properties" (tuningSpec)? (capArg <|> seedArg)? :
+  attr
 
 /-- Which of the two forms was written, and the weighting term. -/
 private inductive TuningArg where
@@ -177,14 +195,21 @@ private def parseTuningArg? (stx : Syntax) : Option TuningArg := do
   | some "tunings" => some (.many t)
   | _              => none
 
-/-- Read the `(seed := N, …)` argument of an attribute, if the attribute has one. An argument
-    that parses but has no numeral is an error. A seed that does not take effect leaves the
-    property with new inputs on each run, and the author expects 1 input. -/
-private def seedOf? (stx : Syntax) : AttrM (Option SeedPin) := do
+/-- Read the `(seed := N, …)` or `(maxTrials := N)` argument of an attribute, if the attribute has
+    one. An argument that parses but has no numeral is an error. A seed that does not take effect
+    leaves the property with new inputs on each run, and the author expects 1 input. A trial count
+    or a cap of 0 is an error too, since the property then draws nothing. -/
+private def pinOf? (stx : Syntax) : AttrM (Option RunPin) := do
   let some arg := stx[2].getOptional? | return none
   let num (s : Syntax) : AttrM Nat := do
     let some n := s.isNatLit? | throwErrorAt s "expected a numeral"
     return n
+  if arg[1].getAtomVal == "maxTrials" then
+    let n ← num arg[3]
+    if n == 0 then
+      throwErrorAt arg[3] "`maxTrials := 0` draws no inputs, so the property tests nothing. \
+        Give at least 1 trial."
+    return some (.cap n)
   -- An optional part is a null node: empty, or `", " kw " := " num`.
   let part (i : Nat) (default : Nat) : AttrM Nat :=
     if arg[i].getNumArgs == 0 then pure default else num arg[i][3]
@@ -192,7 +217,7 @@ private def seedOf? (stx : Syntax) : AttrM (Option SeedPin) := do
   if numTrials == 0 then
     throwErrorAt arg[4] "`numTrials := 0` draws no inputs, so the property tests nothing. \
       Give at least 1 trial."
-  return some { seed := ← num arg[3], numTrials, maxSize := ← part 5 defaultMaxSize }
+  return some (.seed { seed := ← num arg[3], numTrials, maxSize := ← part 5 defaultMaxSize })
 
 /-- The input type of a `TestDecl.property` application, when the value is recognisably one. It
     reads through a `withPanel`, through a `List.map`, and through the elements of a list literal,
@@ -296,13 +321,13 @@ private def registerRegistryAttr (name userName : Name) (descr : String) (single
       unless ((← getEnv).getModuleIdxFor? decl).isNone do
         throwAttrDeclInImportedModule userName decl
       validate decl
-      let seed? ← seedOf? stx
+      let pin? ← pinOf? stx
       let entry ← match parseTuningArg? stx with
-        | none => pure (if single then Entry.single decl seed? else Entry.many decl seed?)
+        | none => pure (if single then Entry.single decl pin? else Entry.many decl pin?)
         | some arg =>
           checkTunable userName decl
           let (tunedName, isList) ← emitTuned decl arg single
-          pure (if isList then Entry.many tunedName seed? else Entry.single tunedName seed?)
+          pure (if isList then Entry.many tunedName pin? else Entry.single tunedName pin?)
       modifyEnv fun env => registryExt.addEntry env entry
   }
 
@@ -321,12 +346,13 @@ private def expectHead (attrName : Name) (expected : Name) (decl : Name) :
 /-- The attribute for one property. Attach it to a `def _ : TestDecl`. It also takes an optional
     `(tuning := θ)` or `(tunings := [(label, θ), …])`, which the syntax section above covers.
 
-    `@[strata_property (seed := 42)]` also gives the property its own seed. -/
+    `@[strata_property (seed := 42)]` also gives the property its own seed, and
+    `@[strata_property (maxTrials := 300)]` caps its trial count. -/
 initialize
   registerRegistryAttr `strataPropertyAttr `strata_property
     "Register a `TestDecl` with the Strata property-test harness. Optionally \
      `(tuning := θ)` or `(tunings := [(label, θ), …])`, and `(seed := N)` to set the seed \
-     for its inputs."
+     for its inputs or `(maxTrials := N)` to cap its trial count."
     (single := true) (expectHead `strata_property ``TestDecl)
 
 /-- The attribute for a family of properties. Attach it to a `def _ : List TestDecl`. Use it
@@ -336,7 +362,8 @@ initialize
 initialize
   registerRegistryAttr `strataPropertiesAttr `strata_properties
     "Register a `List TestDecl` with the Strata property-test harness. Optionally \
-     `(tuning := θ)`, applied to every member, and `(seed := N)`, set on each member."
+     `(tuning := θ)`, applied to every member, and `(seed := N)` or `(maxTrials := N)`, set \
+     on each member."
     (single := false) (expectHead `strata_properties ``List)
 
 /-- The registry of the diagnostics. It is separate from the property registry, because a

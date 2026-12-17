@@ -220,7 +220,8 @@ lake exe write-test-imports
 Then, run the following:
 
 ```
-# This lists all properties in the test suite, to confirm your new property was registered
+# This lists all properties in the test suite, with each one's seed or trial cap and
+# expectation, to confirm your new property was registered
 lake test -- --list    
 
 # Test only properties whose names begin with the substring "mypass:"
@@ -313,6 +314,9 @@ specify the `seed`, `numTrials` and `maxSize` for it, like so:
 def myPassOutputTypechecks : TestDecl :=
   knownFailure "strata-org/Strata#123: …" <| …
 ```
+
+To make a slow property run fewer trials without fixing its inputs, use `(maxTrials := N)`; see
+"Capping the trial count" in `docs/writing-properties.md`.
 
 ## Tyche visualization
 

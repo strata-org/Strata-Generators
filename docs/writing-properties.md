@@ -472,6 +472,24 @@ def myPassOutputTypechecks : TestDecl :=
 A seed on the declaration also fixes the trial count and the max size, and it overrides
 `--seed=` and the positional trial count and max size.
 
+## Capping the trial count
+
+A property whose trials are slow can run fewer of them without fixing its inputs:
+
+```lean
+@[strata_property (maxTrials := 300)]
+def mySlowProperty : TestDecl := …
+```
+
+The property runs at most 300 trials, and otherwise at the settings of the run: the run's seed
+(`--seed=`) and maximum size, `--quick` and a positional trial count still apply, and a run with
+fewer trials runs that many. Its inputs therefore still change from run to run. `withTrialCap 300`
+is the term form, for a `family` member or a property built in a term.
+
+Use a cap to keep the run time of a slow property down. Use a seed only to keep one input, for a
+defect that only some inputs show: a seed fixes the inputs forever and stops the search for new
+defects. The two do not combine, since a seed fixes the trial count already.
+
 ## Tyche panels
 
 A registered property gets a panel automatically, built from its `PropertyRunner` —
@@ -533,7 +551,7 @@ divisor is a statement about the flag, and it will be wrong the moment the flag 
 | `--quick` | 100 trials for each property, max size 2. A positional argument takes precedence, so `--quick 500` runs 500 trials and keeps the rest. |
 | `--seed=N` | give each property without its own seed the seed `N`, and report the seed of each property that fails. The same command line then gets the same inputs. See [Fixing the seed](#fixing-the-seed). |
 | `--only=SUBSTRING` | run only properties whose name contains it. Repeatable. `--only="cse:"` selects the `cse` group. |
-| `--list` | print the registry, with the seed and the expectation of each property, and exit. The answer to "did my property get picked up?" |
+| `--list` | print the registry, with the seed or trial cap and the expectation of each property, and exit. The answer to "did my property get picked up?" |
 | `--known-failure=NAME` | treat the property called `NAME` as known to fail for this run. Repeatable; whole name, not a substring. |
 | `--smt` | test properties related to Strata's SMT encoding (needs `cvc5` or `z3` on `PATH`). |
 | `--tyche` | after all tests finish, run a second pass that writes the data for the Tyche visualizations. Off by default, because this pass takes a long time. |

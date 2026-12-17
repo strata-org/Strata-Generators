@@ -33,9 +33,9 @@ inputs, and the cost of one draw grows faster than the bound does.
 * `--only=SUBSTRING` runs only the properties whose name holds `SUBSTRING`. You can give the flag more than
   one time, and a property that matches one of them runs. The report holds no other property, and that is
   what makes work on one new property cheap.
-* `--list` prints the registry, with the name, the group, the gate, the seed and the expectation of
-  each property. The driver then stops, and it runs nothing. Use it to make sure that the harness
-  found your property.
+* `--list` prints the registry, with the name, the group, the gate, the seed or trial cap and the
+  expectation of each property. The driver then stops, and it runs nothing. Use it to make sure
+  that the harness found your property.
 * `--known-failure=NAME` marks `NAME` as known to fail for this run. The report hides its counterexample, and
   the property stops gating the exit code. You can give the flag more than one time. The permanent form is
   `knownFailure` at the property, which also carries a reason. Use this flag for a short cycle of work, when
@@ -183,9 +183,10 @@ def listRegistry (ds : List TestDecl) : IO Unit := do
   IO.println s!"{ds.length} propert{if ds.length == 1 then "y" else "ies"} registered"
   for d in ds do
     let gate := match d.gate with | some g => s!"  [--{g}]" | none => ""
-    let seed := match d.seed with
-      | some p => s!"  [seed {p.seed}, {p.numTrials} trials, max size {p.maxSize}]"
-      | none => ""
+    let seed := match d.seed, d.trialCap with
+      | some p, _ => s!"  [seed {p.seed}, {p.numTrials} trials, max size {p.maxSize}]"
+      | none, some n => s!"  [at most {n} trials]"
+      | none, none => ""
     let expect := match d.expect with
       | .mustHold => ""
       | .knownFailure r => s!"\n{pad "" 15}known failure: {r}"

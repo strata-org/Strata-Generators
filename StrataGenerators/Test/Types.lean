@@ -304,6 +304,11 @@ structure TestDecl where
       `@[strata_property (seed := 42, numTrials := 1000, maxSize := 5)]`, or
       `withSeed 42 1000 5` in a term. See `SeedPin`. -/
   seed : Option SeedPin := none
+  /-- The most trials this property runs. A run with more trials runs this many; a run with
+      fewer runs its own number. Unlike a seed, the cap keeps the run's seed and its other
+      settings, so the inputs still change from run to run. Write
+      `@[strata_property (maxTrials := 300)]`, or `withTrialCap 300` in a term. -/
+  trialCap : Option Nat := none
   /-- Whether the run emits a Tyche panel. A sampled property and a property over a set of
       witnesses get a panel by default. A `witness` body and an `action` body have nothing to
       sample, so the smart constructors below set this field to `false` for them. -/
@@ -533,17 +538,28 @@ def withSeed (seed : Nat) (numTrials := defaultNumTrials) (maxSize := defaultMax
     (d : TestDecl) : TestDecl :=
   { d with seed := some { seed, numTrials, maxSize } }
 
+/-- **Cap the number of trials of this property**, for a property whose trials are slow. The
+    property runs at most `n` trials, and otherwise at the settings of the run, so its inputs
+    still change from run to run and `--seed=` and `--quick` still apply. A prefix, as
+    `withSeed` is. The attribute `@[strata_property (maxTrials := n)]` expands to this.
+
+    Use a cap to keep a slow property's run time down, and a seed to keep one input. -/
+def withTrialCap (n : Nat) (d : TestDecl) : TestDecl :=
+  { d with trialCap := some n }
+
 /-- The settings that this property runs at: the settings of the run, with the pin of the
-    property in place of the seed, the trial count and the maximum size.
+    property in place of the seed, the trial count and the maximum size, or with the trial count
+    capped by `trialCap`.
 
     A pin at the declaration wins over the command line. This is the opposite of the usual
     precedence, and it is deliberate: the pin is what makes a rare failure reliable. If the
     command line replaced a part of it, the property becomes unreliable again. Its
     `knownFailure` mark then fails the run on each input that does not show the defect. -/
 def TestDecl.runConfig (d : TestDecl) (cfg : RunConfig) : RunConfig :=
-  match d.seed with
-  | some p => { cfg with seed := some p.seed, numTrials := p.numTrials, maxSize := p.maxSize }
-  | none   => cfg
+  match d.seed, d.trialCap with
+  | some p, _ => { cfg with seed := some p.seed, numTrials := p.numTrials, maxSize := p.maxSize }
+  | none, some n => { cfg with numTrials := min cfg.numTrials n }
+  | none, none => cfg
 
 /-- Whether the body of this property draws random inputs. Only such a body reads the seed,
     the trial count and the maximum size. A `witness` body and a `witnesses` body do not. -/
@@ -673,15 +689,23 @@ def Outcome.noteSeed (o : Outcome) (d : TestDecl) (eff : RunConfig) : Outcome :=
       let gate := match d.gate with | some g => s!" --{g}" | none => ""
       let only := s!" --only={shellQuote d.name}{gate}"
       let settings := s!"seed {s}, {t} trials, max size {m}"
+      let pinArg := s!"(seed := {s}, numTrials := {t}, maxSize := {m})"
+      let place :=
+        if d.trialCap.isSome then
+          s!"put `{pinArg}` in place of the `(maxTrials := …)` of the `@[strata_property]` \
+            attribute of the property, since the two do not combine. For a member of a \
+            `@[strata_properties]` list, put `withSeed {s} {t} {m} <|` in front of the member, \
+            in place of its `withTrialCap`."
+        else
+          s!"add `{pinArg}` to the `@[strata_property]` attribute of the property, after its \
+            `(tuning := …)` if it has one. For a member of a `@[strata_properties]` list, put \
+            `withSeed {s} {t} {m} <|` in front of the member."
       let note :=
         if d.seed.isSome then
           s!"{settings} (set at the declaration). Replay with `lake test --{only}`"
         else
           s!"{settings}. Replay with `lake test -- {t} {m} --seed={s}{only}`. To keep this \
-            input, add `(seed := {s}, numTrials := {t}, maxSize := {m})` to the \
-            `@[strata_property]` attribute of the property, after its `(tuning := …)` if it \
-            has one. For a member of a `@[strata_properties]` list, put \
-            `withSeed {s} {t} {m} <|` in front of the member."
+            input, {place}"
       { o with message := some ((o.message.map (· ++ "\n    ")).getD "" ++ note) }
 
 /-- Set the 2 process-wide generators to `seed`.

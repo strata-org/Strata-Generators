@@ -94,16 +94,18 @@ def setup (cli : Cli) (registry : List TestDecl) : IO (Option UInt32) := do
     IO.eprintln "Each `TestDecl.name` must be unique; rename one of them."
     return some 1
 
-  -- A seed on a property that draws no inputs does nothing, but the run header would still count
-  -- it as a seed, and the author would think that the property is repeatable. `--list` returns
-  -- before this check, so it shows such a seed without an error.
-  let idlePins := selected.filter fun d => d.seed.isSome && !d.drawsInputs
+  -- A seed or a trial cap on a property that draws no inputs does nothing, but the run header
+  -- would still count it, and the author would think that the property is repeatable or that its
+  -- run time is capped. `--list` returns before this check, so it shows such a seed or cap
+  -- without an error.
+  let idlePins := selected.filter fun d => (d.seed.isSome || d.trialCap.isSome) && !d.drawsInputs
   unless idlePins.isEmpty do
-    IO.eprintln s!"error: {idlePins.length} property(ies) set a seed but draw no inputs, so \
-      the seed does nothing:"
+    IO.eprintln s!"error: {idlePins.length} property(ies) set a seed or a trial cap but draw no \
+      inputs, so it does nothing:"
     for d in idlePins do
       IO.eprintln s!"  {d.name}"
-    IO.eprintln "Remove the `(seed := …)` argument or the `withSeed`."
+    IO.eprintln "Remove the `(seed := …)` or `(maxTrials := …)` argument, or the `withSeed` or \
+      `withTrialCap`."
     return some 1
 
   if cli.run.gates.contains "smt" then
@@ -135,6 +137,13 @@ def setup (cli : Cli) (registry : List TestDecl) : IO (Option UInt32) := do
     let ignores := if cli.run.seed.isSome then "--seed=, " else ""
     IO.println s!"{pinned.length} of them set their own seed, trials and max size, and so \
       ignore {ignores}the trials and the max size above (--list shows which)."
+
+  -- A capped property runs fewer trials than the header says. Count those that do.
+  let capped := selected.filter fun d =>
+    d.seed.isNone && d.enabled cli.run && d.trialCap.any (· < cli.run.numTrials)
+  unless capped.isEmpty do
+    IO.println s!"{capped.length} of them cap their trials below {cli.run.numTrials} \
+      (--list shows which)."
 
   -- This line is here and not in one of the two reporters, so both drivers print it. The LSpec
   -- driver collects its results through `lspecIO` and never sees an `Outcome`, so it cannot
