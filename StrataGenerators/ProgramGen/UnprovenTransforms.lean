@@ -234,23 +234,11 @@ def symbolicObligations (p : Program) : Option Program :=
 Counters over a statement list that more than one family needs. Each one walks
 the tree at every depth, since every pass here can act at any depth. -/
 
-mutual
 /-- Each `assert` label of a statement, at any depth. -/
-def stmtAssertLabels (s : Statement) : List String :=
-  match s with
-  | .cmd (.cmd (.assert l _ _)) => [l]
-  | .cmd _ => []
-  | .block _ b _ => stmtsAssertLabels b
-  | .ite _ t e _ => stmtsAssertLabels t ++ stmtsAssertLabels e
-  | .loop _ _ _ b _ => stmtsAssertLabels b
-  | .exit _ _ => []
+def stmtAssertLabels (s : Statement) : List String := (stmtAsserts s).map (·.1)
 
 /-- Each `assert` label of a statement list, at any depth. -/
-def stmtsAssertLabels (ss : List Statement) : List String :=
-  match ss with
-  | [] => []
-  | s :: rest => stmtAssertLabels s ++ stmtsAssertLabels rest
-end
+def stmtsAssertLabels (ss : List Statement) : List String := (stmtsAsserts ss).map (·.1)
 
 mutual
 /-- Each `assume` label of a statement, at any depth. -/

@@ -142,12 +142,12 @@ def parseCli (args : List String) : Cli :=
     errors        := cliErrors flags positional }
 
 /-- Whether `needle` occurs in `hay`. -/
-private def contains (hay needle : String) : Bool :=
+def holdsSubstring (hay needle : String) : Bool :=
   (hay.splitOn needle).length > 1
 
 /-- Applies `--only` to the registry. An empty filter keeps each property. -/
 def Cli.select (cli : Cli) (ds : List TestDecl) : List TestDecl :=
-  ds.filter fun d => cli.only.isEmpty || cli.only.any (contains d.name)
+  ds.filter fun d => cli.only.isEmpty || cli.only.any (holdsSubstring d.name)
 
 /-- Applies `--known-failure=` to the registry. It replaces the `expect` field of each property
     that the flag names. The match is on the whole name, and the documentation of this module

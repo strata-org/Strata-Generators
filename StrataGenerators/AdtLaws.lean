@@ -1,5 +1,6 @@
 import StrataGenerators.DatatypeGen
 import StrataGenerators.ProgramGen.TestSupport
+import StrataGenerators.StmtHasTypeAGen.TestSupport
 import Strata.Languages.Core.Verifier
 import Strata.Languages.Core.SMTEncoder
 
@@ -94,6 +95,8 @@ because that is what the pipeline must handle.
 open Lambda Core Imperative
 
 namespace StrataGenerators.AdtLaws
+
+open StrataGenerators.Stmt.TestSupport (stmtsAsserts)
 
 /-! ## How the module instantiates a monotype -/
 
@@ -528,6 +531,9 @@ def derivedNameCollisions (d : LDatatype Unit) : List String :=
     unsafe name from a character that the identifier alphabet does not hold, or it checks for
     the collision where the code makes the pair.
 
+    A constructor named `isC` collides in the same way with the default tester name of a
+    constructor `C` (`testerClashWitness`).
+
     The property speaks about one *datatype* and not about a block, so a collision across two
     datatypes cannot make it fail for another reason. `blockAccepted` describes that other
     collision. -/
@@ -564,6 +570,19 @@ def bangFieldWitness : MutualDatatype Unit :=
                      testerName := "AdtBang..isMkBang" } ],
       constrs_ne := by decide } ]
 
+/-- The smallest witness for the collision between a constructor and a tester: constructors
+    `isH` and `H`, with the default tester names. The default tester name of `H` is `"is" ++ "H"`,
+    the name of the other constructor, so Strata refuses the legal datatype with "A function of
+    name isH already exists!", a message that does not say that the second `isH` is the tester of
+    `H`. -/
+def testerClashWitness : MutualDatatype Unit :=
+  [ { name := "AdtIs", typeArgs := []
+      constrs := [ { name := ⟨"isH", ()⟩, args := [] }, { name := ⟨"H", ()⟩, args := [] } ]
+      constrs_ne := by decide } ]
+
+#guard derivedNameCollisions testerClashWitness[0]! == ["isH"]
+#guard !blockAccepted testerClashWitness
+
 /-! ## The second companion that needs no solver: the evaluator decides disjointness in
 constructor form by itself
 
@@ -587,24 +606,6 @@ def symbolicObligations (p : Program) : Option Program :=
   match Core.toCoreProofObligationProgram Core.VerifyOptions.quiet p with
   | .ok (out, _) => some out
   | .error _ => none
-
-mutual
-/-- Each pair of a label and an expression from an `assert` in a statement, at any depth. -/
-def stmtAsserts (s : Statement) : List (String × Expression.Expr) :=
-  match s with
-  | .cmd (.cmd (.assert l e _)) => [(l, e)]
-  | .cmd _ => []
-  | .block _ b _ => stmtsAsserts b
-  | .ite _ t e _ => stmtsAsserts t ++ stmtsAsserts e
-  | .loop _ _ _ b _ => stmtsAsserts b
-  | .exit _ _ => []
-
-/-- `stmtAsserts` over a list of statements. -/
-def stmtsAsserts (ss : List Statement) : List (String × Expression.Expr) :=
-  match ss with
-  | [] => []
-  | s :: rest => stmtAsserts s ++ stmtsAsserts rest
-end
 
 /-- Each pair of a label and an expression from an `assert` in a procedure body of `p`. -/
 def programAsserts (p : Program) : List (String × Expression.Expr) :=

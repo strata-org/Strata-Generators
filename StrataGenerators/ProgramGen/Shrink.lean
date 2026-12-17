@@ -108,10 +108,13 @@ def progTypeChecks (p : Program) : Bool :=
   | .error _ => false
 
 /-- The typechecker's diagnostic for a rejected program, newlines flattened
-    (`none` when it is accepted). For harness reporting: when a counterexample
-    cannot be shrunk because the oracle rejects every candidate, this says why. -/
-def progTypeCheckError (p : Program) : Option String :=
-  match Program.typeCheck stmtCheckContext TEnv.default p with
+    (`none` when it is accepted), with the functions of the factory `F` in scope. For harness
+    reporting: when a counterexample cannot be shrunk because the oracle rejects every
+    candidate, this says why. A pipeline phase may add functions to its factory, such as the
+    copies monomorphization makes, so a later program is checked against that factory. -/
+def progTypeCheckError (p : Program) (F : Lambda.Factory CoreLParams := Core.Factory) :
+    Option String :=
+  match Program.typeCheck { stmtCheckContext with functions := F } TEnv.default p with
   | .ok _ => none
   | .error e => some ((toString e.message).replace "\n" " ")
 

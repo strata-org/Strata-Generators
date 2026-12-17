@@ -45,7 +45,8 @@ def adtBlockChecks : List TestDecl :=
       -- identifiers. The collision needs two field names that differ only by a trailing
       -- `!`, and a random draw often gives such a pair. The deterministic pin is
       -- `AdtLaws.bangFieldWitness`, which a `#guard` holds, and this property is the net
-      -- around that witness.
+      -- around that witness. A constructor `isC` next to a constructor `C` with the default
+      -- tester name `isC` collides the same way (`AdtLaws.testerClashWitness`).
       ("adt: no datatype derives the same function name twice",
        fun gb => checkNoDerivedNameCollisions gb.block),
       -- The partial evaluator decides disjointness in constructor form without a solver.
