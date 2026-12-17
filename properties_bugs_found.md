@@ -192,6 +192,34 @@ the printer substitutes a syntactically valid placeholder rather than failing.
 - The derived functions produced by a block `mutual t1, ..., tk end` where all the `ti` are *not* mutually-recursive are the same as the functions
 produced by `k` individual blocks `mutual t1 end; mutual t2 end; ..., mutual tk end` 
 
+**The default verification pipeline, phase by phase** (`pipeline:`)
+(Most properties run the default phase order under `--vcgen symbolic`, `wp` and `symexec`,
+keeping every intermediate program)
+- Every fact the phase contracts say holds after a phase, and that has an executable check, holds on
+  the output; every checkable fact a phase requires holds on its input
+- A phase whose input type-checks has an output that type-checks (except the phases that produce
+  proof obligations), and distinct declared names stay distinct
+  - `lambdaLift` breaks the first: counterexample found, previously unknown (see below)
+- Each generated (`$__`) name a phase declares is new to its input; a phase run again on its own
+  output, and the program-to-program phases run twice, keep these claims
+- `callElim` adds one assertion per asserted callee precondition at each call, under labels that
+  are distinct and new
+- The expression rewriters (`foldConnectives`, `seqTotalize`, the simplify fold, the
+  equality-simplification fold) keep the type and value of a closed expression
+- Phases that keep behavior keep the concrete runs of a procedure (`runCoreEval`); phases that add
+  checks may only add failed or undecided checks
+- Opt-in (`--smt`): the VC generators (`wp`, `symbolic`, `symexec`, `usp`, `uwp`), the incremental
+  back end, parallel workers, the array theory, the solver and axiom pruning do not change a verdict
+
+**Whole programs** (`program:`)
+- Round trip: a well-typed program that prints without a conversion error parses back, gives
+  bodies to the same functions, prints to the same text and type-checks
+  - Counterexamples found, previously unknown (see below)
+
+**String carriers** (`expr:`, opt-in `--smt`)
+- `stringsToSmt` translates a closed term of a non-SMT string carrier to the translation of its
+  value, by the evaluator and by each solver
+
 ## Implementation bugs caught
 
 - **(FIXED)** `LExpr` type inference is incomplete (if we erase type annotations on a well-typed term, if the resultant term contains an unannotated quantified free variable e.g. `\forall x. x`, type inference fails to reconstruct a type)
@@ -201,9 +229,9 @@ produced by `k` individual blocks `mutual t1 end; mutual t2 end; ..., mutual tk 
   - Unapplied unary operators can't be pretty-printed (e.g. `Bool.Not` can't be printed if it's not applied to an argument)
   - **(FIXED)** `Pretty-printer misses parentheses around arrow / type constructors, so `Map int (int -> int)` is printed as `Map int int -> int`, which is mis-parsed as `(Map int int) -> int` (since type application binds tighter than `->`)
   - Pipe-escaping identifiers for types (wrapping identifiers with `|...|` to handle SMTLib names) is not done uniformly (only done for type annotations but not the return type for functions)
-  - **(FIXED)** Periods are allowed in the grammar for identifiers but not accepted by the parser (which uses them to resolve namespaces)
+  - Periods are allowed in the grammar for identifiers but not accepted by the parser (which uses them to resolve namespaces)
   - **(FIXED)** `Applying the factory function `Real.Neg` on a negative real number literal fails the round-trip property due to missing parenthesization (`Real.Neg (-3.0)` is printed as `--3.0`, which re-parses as `-(-3.0)`; note `Int.Neg (-3)` correctly prints as `-(-3)`)
-  - **(FIXED)** Typechecker accepts bit-vector types with non-power-of-2 lengths, but the printer only supports printing the types `bv{1, 8, 16, 32, 64} `-- unsupported bitvec types are printed as `$__unknown_type` instead
+  - Typechecker accepts bit-vector types with non-power-of-2 lengths, but the printer only supports printing the types `bv{1, 8, 16, 32, 64, 128} `-- unsupported bitvec types are printed as `$__unsupported_bv<n>`, with a conversion error, instead
   - **(FIXED)** `Bit-vector literals with some width `n`, where `n` is not a power of 2, are printed as `bv{64}(n) `(i.e. the width `n` becomes the value, and the actual value of the bit-vector is discarded), changing the meaning of the term
   - **(FIXED)** ``bv128` is registered in the Core factory & the DDM, but `bv128` literals are unprintable / unparseable 
   - **(FIXED)** Core contains factory functions `Bv{n}.ToInt` and `Int.ToBv{n}` for converting from bitvec <-> int, but these functions are unprintable, so each of these is rendered as a fresh type variable instead.
@@ -331,7 +359,21 @@ Note that we only have `assert [a]`, and `assert [b]` is missing.
 
 - The datatype `bitvec 0` is legal in Core and illegal in SMT-LIB: cvc5 emits the error `Parse Error: Illegal bitvector size: 0` and z3 emits the error `bit-vector size must be greater than zero`
 
-- **(FIXED)** Naming collisions for auto-derived ADT functions in Core: An ADT field named `f!` (which is legal, since `!` is a valid identifier character) collides with the name of the automatically derived unsafe field accessor for another field `f`
+- Naming collisions for auto-derived ADT functions in Core: An ADT field named `f!` (which is legal, since `!` is a valid identifier character) collides with the name of the automatically derived unsafe field accessor for another field `f`
+
+- A constructor named `isH` collides with the default tester name of a constructor `H` in the same
+  datatype (testers are named `"is"` followed by the constructor name), so Core rejects the whole
+  datatype with "A function of name isH already exists!", a message that does not say that the
+  second `isH` is the tester of `H`
+
+- `stringsToSmt` can write a program that does not type-check: it keeps some terms at their old
+  types while it changes the types of the declarations those terms read, so the checker rejects
+  the output ("Impossible to unify"). Two cases:
+  - `function f () : u8String -> int; function g () : u8String -> int; distinct [l]: [f, g];`:
+    `f` and `g` become `string -> int`, and the `distinct` keeps them at the old type
+  - `procedure K () { var x : cpString; assert [a]: forall k : Map cpString int ::
+    cpstr.in_smt(x); };`: the phase cannot translate a map with `cpString` keys, so it keeps the
+    assertion as it is, reading `x` as `cpString`, while `x` becomes a `string`
 
 - Type of auto-derived eliminators for Core ADTs contain free type variables. Consider these two Core datatype definitions which are put in the same mutual block (even though they are not actually mutually recursive):
 
@@ -388,6 +430,33 @@ Note that the hoisted variable `$__cse.0` comes before the declaration of `G`, s
 No free variables are allowed here! Free Variables: [G]
 ```
 
+
+- `lambdaLift` lifts a lambda to a function that carries the lambda's definition as an axiom
+  mentioning the function itself; Strata's type checker rejects that use ("Cannot infer the type
+  of this operation"), and the printer drops function axioms, so the printed output loses the
+  definition. Example: `function h () : real -> int { fun x : real => 1 }`
+- The printer writes the body `true` for a recursive function that has no body, with no conversion
+  error, so the parsed program gives the function a body (and, for a `bool` result, silently
+  changes its meaning)
+- A datatype built with the default tester names (`isJ`) prints a tester call the parser does not
+  read, since the parser names the tester `C..isJ`
+- The checker reads a recursive function's self-call at the function's own type parameters in a
+  precondition, and in a body when the call is applied to a further self-call, while it allows a
+  call at another instance elsewhere in a body. A program built with annotations type-checks, and
+  its printed text does not. Examples:
+  `rec function R<a> (k : int) : a requires u32str.le(R(3), R(0)); { R(k) };` and
+  `rec function e<L> (k : int) : L { e(1, e(1)) };`
+- A parameter or constructor field named like a type parameter of its declaration hides that type
+  parameter in the types of the binders after it: `function f<N> (N : int, x : N) : N;` does not
+  parse
+- The parser reads the name of a function without inputs, even written `I()`, as a variable of
+  that name when one is in scope, and the printer writes the call bare. So the round trip changes
+  what an expression reads, and an assertion that holds can fail afterwards: with
+  `function I () : int { 1 }` and a procedure that declares `var I : int := 0` and asserts that
+  the function `I` returns `1`, the printed assertion `I == 1` reads the variable and fails
+  - A call with arguments of a function whose name a variable in scope has does not parse
+    ("Expected function"): `function Z (b : bool) : regex;` and a procedure with a parameter
+    `inout Z : regex` whose body calls `Z(true)`
 
 ## Specification bugs caught during testing
 - **(FIXED)** `The function typing spec `FuncHasType'` permits a measure (a `decreases` clause) to exist without requiring the function body to also exist, even though the executable typechecker rejects a function if it has a measure but no body

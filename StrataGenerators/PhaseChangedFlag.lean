@@ -97,20 +97,28 @@ def phaseTargets : List String := ["P0"]
 def phaseTargetOptions : Core.VerifyOptions :=
   { phaseOptions with proceduresToVerify := some phaseTargets }
 
+/-- The VC generation modes whose default phase orders the sweeps cover. -/
+def sweptModes : List Core.VCGenMode := [.symbolic, .wp, .symexec Core.MergeMode.default]
+
+/-- The phases of `corePipelinePhases` under `opts` with the VC generation mode `mode`. -/
+def pipelinePhasesWith (opts : Core.VerifyOptions) (mode : Core.VCGenMode) :
+    List Core.PipelinePhase :=
+  Core.corePipelinePhases (options := { opts with vcgen := mode })
+
 /-- The phases of `corePipelinePhases` under one VC generation mode. -/
 def pipelinePhasesUnder (mode : Core.VCGenMode) : List Core.PipelinePhase :=
-  Core.corePipelinePhases (options := { phaseTargetOptions with vcgen := mode })
+  pipelinePhasesWith phaseTargetOptions mode
 
-/-- The phases of `corePipelinePhases` under each VC generation mode (`symbolic`, `wp` and
-    `symexec`), where the phases of a later mode are added when no earlier mode has a phase of
-    the same name. The VC generation phases differ by mode (`symbolicEval` runs only under
-    `symbolic`), so a single mode would miss some of them. -/
+/-- The phases of `corePipelinePhases` under each mode of `sweptModes`, where the phases of a
+    later mode are added when no earlier mode has a phase of the same name. The VC generation
+    phases differ by mode (`symbolicEval` runs only under `symbolic`), so a single mode would
+    miss some of them. -/
 def sweptPipelinePhases : List Core.PipelinePhase :=
-  [Core.VCGenMode.wp, .symexec Core.MergeMode.default].foldl
+  sweptModes.foldl
     (fun acc mode =>
       acc ++ (pipelinePhasesUnder mode).filter
         (fun ph => !acc.any (fun a => a.phase.name == ph.phase.name)))
-    (pipelinePhasesUnder .symbolic)
+    []
 
 /-- The swept phase whose name is `name`, or `none`.
 

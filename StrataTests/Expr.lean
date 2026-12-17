@@ -1,4 +1,5 @@
 import StrataGenerators.Test
+import StrataGenerators.SmtCarriers
 import StrataGenerators.TycheViz
 import StrataGenerators.HasTypeAGen.SmtStringEscaping
 import StrataGenerators.HasTypeAGen.DecimalAgreement
@@ -118,4 +119,14 @@ def exprSmtEvalAgreement : TestDecl :=
   TestDecl.action "expr: SMT/concrete eval agreement (closed)"
     (fun cfg => ActionResult.ofTuple <$>
       StrataGenerators.SmtEval.smtEvalAgreementAction cfg.numTrials cfg.maxSize)
+    (gate := some "smt")
+
+/-- The string carriers other than SMT-LIB's, which the encoder reads only after `stringsToSmt`
+    translates them: the translation of a closed term equals the translation of its value, by the
+    evaluator and by each solver. -/
+@[strata_property]
+def smtCarrierTranslation : TestDecl :=
+  .action "expr: stringsToSmt translates a closed carrier term to its value's translation"
+    (fun cfg => ActionResult.ofTuple <$>
+      StrataGenerators.SmtCarriers.carrierAgreementAction cfg.numTrials cfg.maxSize)
     (gate := some "smt")

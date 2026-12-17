@@ -92,20 +92,24 @@ def classify (r : Core.VCResult) : Verdict :=
   | .error _ => .refused (outcomeHead r)
   | .ok _ => if r.isSuccess then .proved else .refuted
 
-/-- Runs the whole Core verification pipeline on `p` with `solver`. The result holds one entry
-    for each obligation. The result is one cause of a refusal when the pipeline itself threw.
+/-- Runs the whole Core verification pipeline on `p` with the options `opts`. The result holds one
+    entry for each obligation. The result is one cause of a refusal when the pipeline itself threw.
     `emitDatatypes` raises an `IO.userError` for a field with an arrow type, and a type error
     arrives in the same way. -/
-def verifyLawProgram (solver : String) (p : Program) :
+def verifyWithOptions (opts : Core.VerifyOptions) (p : Program) :
     IO (Except String (Array Core.VCResult)) := do
   try
     IO.FS.withTempDir fun dir => do
-      let res ← (Core.verify p dir
-                  (options := { Core.VerifyOptions.quiet with solver })).toIO
+      let res ← (Core.verify p dir (options := opts)).toIO
                   (fun m => IO.userError (toString (m.format none)))
       return .ok res
   catch e =>
     return .error (e.toString.splitOn "\n").head!
+
+/-- `verifyWithOptions` with quiet options and `solver`. -/
+def verifyLawProgram (solver : String) (p : Program) :
+    IO (Except String (Array Core.VCResult)) :=
+  verifyWithOptions { Core.VerifyOptions.quiet with solver } p
 
 /-- The counts for one law: proved, refuted and refused. -/
 structure Tally where

@@ -405,6 +405,24 @@ def declWritesReservedType : Decl → Bool
     !block.all (·.constrs.all (·.args.all (mtyAllTyConsNames isAllowedName ·.2)))
   | .type (.con _) _ => false
 
+mutual
+/-- Each pair of a label and an expression from an `assert` in a statement, at any depth. -/
+def stmtAsserts (s : Statement) : List (String × Expression.Expr) :=
+  match s with
+  | .cmd (.cmd (.assert l e _)) => [(l, e)]
+  | .cmd _ => []
+  | .block _ b _ => stmtsAsserts b
+  | .ite _ t e _ => stmtsAsserts t ++ stmtsAsserts e
+  | .loop _ _ _ b _ => stmtsAsserts b
+  | .exit _ _ => []
+
+/-- `stmtAsserts` over a list of statements. -/
+def stmtsAsserts (ss : List Statement) : List (String × Expression.Expr) :=
+  match ss with
+  | [] => []
+  | s :: rest => stmtAsserts s ++ stmtsAsserts rest
+end
+
 /-- Whether a procedure of `P` calls a procedure that has a type parameter occurring in none of
     its input and output types. The checker cannot determine such a parameter at the call. -/
 def hasUndeterminedCallTyArg (P : Program) : Bool :=

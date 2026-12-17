@@ -19,6 +19,7 @@ import StrataTests.Function
 import StrataTests.Monomorphization
 import StrataTests.Mutual
 import StrataTests.Phase
+import StrataTests.Pipeline
 import StrataTests.Printer
 import StrataTests.Proc
 import StrataTests.Program

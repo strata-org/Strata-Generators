@@ -28,6 +28,14 @@ the space. A sample of a finite set with replacement would give the same few mar
 
 namespace StrataGenerators.Test
 
+/-- `minimizeWith` for a check that runs in a monad, such as one that calls a parser in `IO`. -/
+def minimizeWithM [Monad m] (shrink : α → List α) (fails : α → m Bool) : Nat → α → m α
+  | 0, x => pure x
+  | fuel + 1, x => do
+    match ← (shrink x).findM? fails with
+    | some y => minimizeWithM shrink fails fuel y
+    | none => pure x
+
 /-- Greedy reduction against a check that does not hold. The function replaces the value by the
     first reduction of one step that still does not hold, and it repeats this step while such a
     reduction exists.
@@ -35,12 +43,8 @@ namespace StrataGenerators.Test
     The function acts on the shrinker of any `PropertyRunner`. `fuel` bounds the number of steps.
     A shrinker that gives no reduction, which is the default, makes this function the
     identity. -/
-def minimizeWith (shrink : α → List α) (fails : α → Bool) : Nat → α → α
-  | 0, x => x
-  | fuel + 1, x =>
-    match (shrink x).find? fails with
-    | some y => minimizeWith shrink fails fuel y
-    | none => x
+def minimizeWith (shrink : α → List α) (fails : α → Bool) (fuel : Nat) (x : α) : α :=
+  Id.run (minimizeWithM shrink (fun y => pure (fails y)) fuel x)
 
 /-- One Tyche mark. It holds the printed value, the verdict and the axes. -/
 private structure Mark where
