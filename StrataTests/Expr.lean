@@ -1,8 +1,8 @@
 import StrataGenerators.Test
 import StrataGenerators.Properties.SmtCarriers
 import StrataGenerators.TycheViz
-import StrataGenerators.HasTypeAGen.SmtStringEscaping
-import StrataGenerators.HasTypeAGen.DecimalAgreement
+import StrataGenerators.Properties.SmtStringEscaping
+import StrataGenerators.Properties.DecimalAgreement
 
 /-!
 # Properties of the expression generator

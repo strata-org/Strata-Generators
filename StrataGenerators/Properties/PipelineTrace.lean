@@ -1,5 +1,5 @@
-import StrataGenerators.PhaseChangedFlag
-import StrataGenerators.ProgramGen.UnprovenTransforms
+import StrataGenerators.Properties.PhaseChangedFlag
+import StrataGenerators.Properties.UnprovenTransforms
 import StrataGenerators.Test.Cli
 
 /-!

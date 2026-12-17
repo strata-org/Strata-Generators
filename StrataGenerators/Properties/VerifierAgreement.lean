@@ -1,5 +1,5 @@
 import StrataGenerators.TestScaffold
-import StrataGenerators.AdtLawsSmt
+import StrataGenerators.Properties.AdtLawsSmt
 
 /-!
 # Verification options do not change verdicts

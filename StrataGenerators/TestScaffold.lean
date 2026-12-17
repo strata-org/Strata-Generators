@@ -1,17 +1,17 @@
 -- The check predicates that each registered property scores with. Each property pairs its name with its
 -- check in one place, in a file under `StrataTests/`.
-import StrataGenerators.PhaseChangedFlag
+import StrataGenerators.Properties.PhaseChangedFlag
 import StrataGenerators.UnitFormat
-import StrataGenerators.PrinterCoverage
+import StrataGenerators.Properties.PrinterCoverage
 import StrataGenerators.ProcedureHasTypeAGen.TestSupport
-import StrataGenerators.ProgramGen.UnprovenTransforms
-import StrataGenerators.AdtLaws
-import StrataGenerators.AliasResolution
-import StrataGenerators.MutualBlockShape
+import StrataGenerators.Properties.UnprovenTransforms
+import StrataGenerators.Properties.AdtLaws
+import StrataGenerators.Properties.AliasResolution
+import StrataGenerators.Properties.MutualBlockShape
 import StrataGenerators.RetryGen
 import StrataGenerators.Generable
 import StrataGenerators.HasTypeAGen.TestSupport
-import StrataGenerators.HasTypeAGen.SmtEval
+import StrataGenerators.Properties.SmtEval
 import StrataGenerators.CmdHasTypeAGen.TestSupport
 import StrataGenerators.FunctionHasTypeAGen.TestSupport
 import StrataGenerators.FunctionHasTypeAGen.Roundtrip
@@ -26,7 +26,7 @@ import StrataGenerators.ProgramGen
 import StrataGenerators.ProgramGen.Shrink
 -- The support for a call to a function that a datatype derives, which each `checkProgramADTCalls*`
 -- predicate uses.
-import StrataGenerators.ProgramGen.TestSupport
+import StrataGenerators.Properties.ProgramChecks
 import Basalt.PlausibleGen
 import Plausible
 import Strata.DL.Lambda.LExprT

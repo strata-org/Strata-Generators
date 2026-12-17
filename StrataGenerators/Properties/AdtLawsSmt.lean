@@ -1,5 +1,5 @@
-import StrataGenerators.AdtLaws
-import StrataGenerators.HasTypeAGen.SmtEval
+import StrataGenerators.Properties.AdtLaws
+import StrataGenerators.Properties.SmtEval
 import Strata.Languages.Core.IncrementalSolve
 
 /-!

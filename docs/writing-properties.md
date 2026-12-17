@@ -78,7 +78,7 @@ A `family` entry is scored exactly the same way, so this table applies there too
 
 The last two rows are the same predicate, and they show that the two options above are
 not the only ones: a named `check*` predicate can return `Prop` and keep the readable
-counterexample. `StrataGenerators/MonomorphizeFns.lean` is the worked example. Three
+counterexample. `StrataGenerators/Properties/MonomorphizeFns.lean` is the worked example. Three
 things are needed, and none of them is guessable from the error you get without them.
 
 **1. `abbrev`, not `def`.** Typeclass resolution unfolds reducible definitions only, so a

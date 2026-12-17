@@ -21,8 +21,8 @@ import StrataGenerators.ProgramGen.Complete
 -- enough bound.
 import StrataGenerators.ProgramGen.CompleteEventually
 import StrataGenerators.ProgramGen.EndToEnd
-import StrataGenerators.PhaseChangedFlag
-import StrataGenerators.PrinterCoverage
+import StrataGenerators.Properties.PhaseChangedFlag
+import StrataGenerators.Properties.PrinterCoverage
 -- `SPMF.prob` bounds on how the size and the body-length cap shape the statement generator's
 -- distribution: probability lower bounds on nested statements, and upper bounds on their expected number.
 import StrataGenerators.SizeDistribution

@@ -1,5 +1,5 @@
 import StrataGenerators.DatatypeGen
-import StrataGenerators.ProgramGen.UnprovenTransforms
+import StrataGenerators.Properties.UnprovenTransforms
 
 /-!
 # Eager and incremental resolution of a type alias

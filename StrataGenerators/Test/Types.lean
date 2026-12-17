@@ -369,7 +369,7 @@ structure Diagnostic where
     Such a predicate must also carry the equality at its *top level*. `PrintableProp` reads the shape at the
     top, so a predicate whose body starts with a bounded `∀` prints a placeholder, as a `Bool` does. Read the
     section about a named predicate that gives a `Prop` in `docs/writing-properties.md`.
-    `StrataGenerators/MonomorphizeFns.lean` is a module that uses that form throughout.
+    `StrataGenerators/Properties/MonomorphizeFns.lean` is a module that uses that form throughout.
 
     `TestDecl.forAll` does the same work, and its caller names the runner. Use it for the rare property that
     needs something other than the default of its type. -/

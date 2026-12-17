@@ -3,9 +3,9 @@
 import StrataGenerators.ProgramGen.Shrink
 -- `programFuncs`, `programBodies`, `declNames`, `nodup` and `evalOver`, together with the definitions that
 -- run a phase. Each property here uses them, and it writes none of them again.
-import StrataGenerators.ProgramGen.UnprovenTransforms
+import StrataGenerators.Properties.UnprovenTransforms
 -- `opNames`, `datatypeBlocks`, and the derived-operator projections.
-import StrataGenerators.ProgramGen.TestSupport
+import StrataGenerators.Properties.ProgramChecks
 -- The pass under test, and the naming convention it renames through.
 import Strata.Transform.MonomorphizeFunctions
 import Strata.Languages.Core.NameMangling
