@@ -1,5 +1,5 @@
 import StrataGenerators.Test
-import StrataGenerators.ProgramRoundtrip
+import StrataGenerators.Properties.ProgramRoundtrip
 
 /-!
 # Properties of the whole-program generator

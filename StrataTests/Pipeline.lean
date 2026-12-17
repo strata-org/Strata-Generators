@@ -1,8 +1,8 @@
 import StrataGenerators.Test
-import StrataGenerators.PipelineTrace
-import StrataGenerators.ExprRewriters
-import StrataGenerators.InterpEquivalence
-import StrataGenerators.VerifierAgreement
+import StrataGenerators.Properties.PipelineTrace
+import StrataGenerators.Properties.ExprRewriters
+import StrataGenerators.Properties.InterpEquivalence
+import StrataGenerators.Properties.VerifierAgreement
 
 /-!
 # Properties of the default verification pipeline

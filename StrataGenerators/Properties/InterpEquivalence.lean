@@ -1,4 +1,4 @@
-import StrataGenerators.PipelineTrace
+import StrataGenerators.Properties.PipelineTrace
 import Strata.Languages.Core.InterpreterEval
 
 /-!

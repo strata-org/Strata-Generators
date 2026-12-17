@@ -1,5 +1,5 @@
 import StrataGenerators.Test
-import StrataGenerators.SmtCarriers
+import StrataGenerators.Properties.SmtCarriers
 import StrataGenerators.TycheViz
 import StrataGenerators.HasTypeAGen.SmtStringEscaping
 import StrataGenerators.HasTypeAGen.DecimalAgreement
