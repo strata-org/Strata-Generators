@@ -479,7 +479,7 @@ def genDeclDistinct [Gen G] (s : GenState) (b : Bounds) : G StepResult := do
     its `.op` nodes from `octx`, so without this a generated program declared
     functions that none of its own bodies could mention, and every pass that needs a
     call to a declared function (`FunctionInlining`, through
-    `Factory.callOfLFunc`) ran as the identity. See the `FunctionInlining` notes in
+    `FactoryG.callOfLFunc`) ran as the identity. See the `FunctionInlining` notes in
     `StrataGenerators/Properties/UnprovenTransforms.lean`.
 
     The registered entry is the signature of the function that the grown context declares under

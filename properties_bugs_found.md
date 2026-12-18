@@ -482,7 +482,7 @@ procedure p<a> (x : Sequence a a) { }
 -- Specifically, `init_nondet` only requires `RigidAnnotCompat` on the annotated type, but not well-kindedness
 var y : Sequence a a := ...
 ```
-The issue is that in `HasTypeA`, the `fvar` and `op` rules read off the type from the annotation, but it doesn't enforce well-kindedness, so any rule that relies on `HasTypeA.fvar/op` might be susceptible to the arity issue
+The issue is that in `HasTypeA`, the `read` and `op` rules read off the type from the annotation, but it doesn't enforce well-kindedness, so any rule that relies on `HasTypeA.read/op` might be susceptible to the arity issue
 
 - `MutualADTWF` doesn't allow arguments to constructors of algebraic data types to refer to type aliases 
 - **(FIXED)** `MutualADTWF` doesn't require free type variables in constructor argument types (for an algebraic data type) to be among the type parameters of the type being defined

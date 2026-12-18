@@ -349,7 +349,7 @@ partial def countQuant : LExpr' → Nat
     `expr: preservation` and `expr: progress` are about `LExpr.eval`, and on a value they hold without
     the evaluator taking a step. -/
 def isLeaf : LExpr' → Bool
-  | .bvar _ _ | .fvar _ _ _ | .op _ _ _ | .const _ _ => true
+  | .bvar _ _ | .read _ _ _ | .op _ _ _ | .const _ _ => true
   | _ => false
 
 /-- Count the operator occurrences. An operator is how a partial builtin such as `Int.SafeDiv` enters
@@ -366,7 +366,7 @@ partial def countOps : LExpr' → Nat
 /-- Does the term mention a free variable? `expr: eval preserves fvars` says that evaluation
     introduces no new one, so a term with none satisfies it for no interesting reason. -/
 partial def hasFVarNode : LExpr' → Bool
-  | .fvar _ _ _ => true
+  | .read _ _ _ => true
   | .abs _ _ _ b => hasFVarNode b
   | .app _ f a => hasFVarNode f || hasFVarNode a
   | .ite _ c t e => hasFVarNode c || hasFVarNode t || hasFVarNode e

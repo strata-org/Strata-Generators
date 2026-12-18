@@ -172,7 +172,7 @@ def nodup [BEq α] (xs : List α) : Bool := xs.eraseDups.length == xs.length
     `FunctionInlining` pipeline phase builds it.
 
     `Core.Factory` holds no function body, so a pass that reads a body out of the
-    factory (`FunctionInlining`, through `Factory.callOfLFunc`) can do nothing
+    factory (`FunctionInlining`, through `FactoryG.callOfLFunc`) can do nothing
     with `Core.Factory` alone. A name already in the factory keeps its entry, so a
     program name that shadows a builtin cannot displace the builtin. -/
 def programFactory (p : Program) : Lambda.Factory CoreLParams :=
@@ -1009,7 +1009,7 @@ def checkCseOutputTypechecks (p : Program) : Bool :=
 `inlineFuncDefs` (`FunctionInlining.lean`) is a pure `LExpr → LExpr` transform,
 which makes it the pass that is easiest to test well. It relies on
 `substFvarsLifting` for capture safety under a binder, and on
-`LFunc.computeTypeSubst` for polymorphic instantiation.
+`LFuncG.computeTypeSubst` for polymorphic instantiation.
 
 The factory matters. `Core.Factory` holds **no** function body, so the pass over `Core.Factory` alone is
 the identity. `programFactory` therefore pushes each non-recursive function that the program
@@ -1048,10 +1048,11 @@ Item 4 is the largest of the four. A larger vocabulary is necessary, and it alon
     operator. Under those odds, very few draws hold such a call.
 
     A call that this function builds removes that dependence. The call has exactly the shape that
-    `Factory.callOfLFunc` accepts, which is the operator with an annotation of its curried type, applied
-    to one argument for each formal parameter. Therefore it reaches the same path as a generated call,
-    including `LFunc.computeTypeSubst` for a polymorphic function. This function does *not* build the
-    function itself. `genFunction` draws its name, its signature, its body and its type parameters.
+    `FactoryG.callOfLFunc` accepts, which is the operator with an annotation of its curried type,
+    applied to one argument for each formal parameter. Therefore it reaches the same path as a
+    generated call, including `LFuncG.computeTypeSubst` for a polymorphic function. This function
+    does *not* build the function itself. `genFunction` draws its name, its signature, its body and
+    its type parameters.
 
     A function with no body is skipped: `tryInlineCall` returns `none` for one, so a
     call to it would add a vacuous sample. -/
@@ -1067,7 +1068,7 @@ def synthesizedCalls (p : Program) : List Expression.Expr :=
       -- against its input, and `substFvarsLifting` treats an fvar argument the same
       -- as any other term.
       let args := f.inputs.map fun (id, ty) =>
-        (.fvar genLoc ⟨s!"$__arg_{id.name}", ()⟩ (some ty) : Expression.Expr)
+        (.read genLoc ⟨s!"$__arg_{id.name}", ()⟩ (some ty) : Expression.Expr)
       some (args.foldl (fun acc a => .app genLoc acc a) opExpr)
 
 /-- Every expression of a program that `inlineFuncDefs` could act on: each
@@ -1997,7 +1998,7 @@ private def cseCollisionBody : List Statement :=
     the body **declares**, rather than being closed. -/
 private def cseDupLocal : Expression.Expr :=
   .app genLoc (.app genLoc (.op genLoc ⟨"Int.Add", ()⟩ (some intBinOpTy))
-    (.fvar genLoc ⟨"G", ()⟩ (some .int))) (intLit 4)
+    (.read genLoc ⟨"G", ()⟩ (some .int))) (intLit 4)
 
 /-- A body whose duplicated subexpression mentions the local `G`. CSE hoists the
     extracted `var $__cse.0 := int.add(G, 4)` to the front of the body, *above*
@@ -2122,7 +2123,7 @@ private def twoCallSitesNoVarProgram : Program :=
 /-- `x >= 0`, as an obligation on the caller of `Callee`. -/
 private def geZeroX : Expression.Expr :=
   .app genLoc
-    (.app genLoc (.op genLoc ⟨"Int.Ge", ()⟩ none) (.fvar genLoc ⟨"x", ()⟩ (some .int)))
+    (.app genLoc (.op genLoc ⟨"Int.Ge", ()⟩ none) (.read genLoc ⟨"x", ()⟩ (some .int)))
     (intLit 0)
 
 /-- A caller that binds `y := arg` and calls `Callee(y)`. Shared by the two witnesses
@@ -2133,7 +2134,7 @@ private def callerPassing (arg : Expression.Expr) : Decl :=
           spec := { preconditions := [], postconditions := [] }
           body := .structured
             [ Statement.init ⟨"y", ()⟩ (.forAll [] .int) (.det arg) .empty,
-              .cmd (.call "Callee" (some []) [.inArg (.fvar genLoc ⟨"y", ()⟩ (some .int))] .empty) ]
+              .cmd (.call "Callee" (some []) [.inArg (.read genLoc ⟨"y", ()⟩ (some .int))] .empty) ]
             false
         } .empty
 
@@ -2318,7 +2319,7 @@ private def generatedRequiresWitness : Program :=
 /-- `old T`, the pre-state value of an inout parameter `T`. Inside a procedure body
     this is a free variable whose name is literally `"old T"`, which the checker
     admits because the enclosing procedure declares `T` as an inout parameter. -/
-private def oldT : Expression.Expr := .fvar genLoc ⟨"old T", ()⟩ (some .bool)
+private def oldT : Expression.Expr := .read genLoc ⟨"old T", ()⟩ (some .bool)
 
 /-- A callee with one inout parameter `T` whose body asserts `old T`, called once
     by a caller that declares `T`, so inlining must rename both `T` and `old T`. -/
@@ -2347,7 +2348,7 @@ private def oldExprProgram : Program :=
 private def inlinableProgram : Program :=
   let f : Function :=
     { name := ⟨"guardF", ()⟩, typeArgs := [], inputs := [(⟨"x", ()⟩, .int)],
-      output := .int, body := some (.fvar genLoc ⟨"x", ()⟩ (some .int)) }
+      output := .int, body := some (.read genLoc ⟨"x", ()⟩ (some .int)) }
   { decls :=
       [ .func f .empty,
         .proc (guardProc "P"
@@ -2373,12 +2374,12 @@ private def inlinableProgram : Program :=
 private def nestedInlinableProgram : Program :=
   let inner : Function :=
     { name := ⟨"guardInner", ()⟩, typeArgs := [], inputs := [(⟨"x", ()⟩, .int)],
-      output := .int, body := some (.fvar genLoc ⟨"x", ()⟩ (some .int)) }
+      output := .int, body := some (.read genLoc ⟨"x", ()⟩ (some .int)) }
   let outer : Function :=
     { name := ⟨"guardOuter", ()⟩, typeArgs := [], inputs := [(⟨"y", ()⟩, .int)],
       output := .int,
       body := some (.app genLoc (.op genLoc ⟨"guardInner", ()⟩
-        (some (.tcons "arrow" [.int, .int]))) (.fvar genLoc ⟨"y", ()⟩ (some .int))) }
+        (some (.tcons "arrow" [.int, .int]))) (.read genLoc ⟨"y", ()⟩ (some .int))) }
   { decls :=
       [ .func inner .empty, .func outer .empty,
         .proc (guardProc "P"
@@ -2531,7 +2532,7 @@ private def twoInvariantLoop : Statement :=
 private def axiomRelevanceProgram : Program :=
   let f : Function :=
     { name := ⟨"relF", ()⟩, typeArgs := [], inputs := [(⟨"x", ()⟩, .int)],
-      output := .int, body := some (.fvar genLoc ⟨"x", ()⟩ (some .int)) }
+      output := .int, body := some (.read genLoc ⟨"x", ()⟩ (some .int)) }
   { decls :=
       [ .func f .empty,
         -- Mentions `relF`, so it is relevant to the seed set `["relF"]`.

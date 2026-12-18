@@ -192,7 +192,7 @@ theorem pickBVar_mem_opsConsistentR (F : @Factory LExprParams') (bctx : BVarCtx)
   obtain ⟨i, _, rfl⟩ := he
   exact .bvar
 
-/-- Any node produced by `pickFVar` is a `.fvar`, hence `Lambda.OpsConsistentR`. -/
+/-- Any node produced by `pickFVar` is a `.read`, hence `Lambda.OpsConsistentR`. -/
 theorem pickFVar_mem_opsConsistentR (F : @Factory LExprParams') (fctx : FVarCtx) (τ : LMonoTy)
     {hv : (fvarsOfType fctx τ).length > 0} {e : LExpr'}
     (he : e ∈ SPMF.support (pickFVar (G := SPMF) fctx τ hv)) :
@@ -201,7 +201,7 @@ theorem pickFVar_mem_opsConsistentR (F : @Factory LExprParams') (fctx : FVarCtx)
   simp only [mem_support_pure_iff, pickFVar, mem_support_elements_iff (list_map_ne_nil_of_length_pos' hv),
     List.mem_map] at he
   obtain ⟨name, _, rfl⟩ := he
-  exact .fvar
+  exact .read
 
 private theorem norm_bool' : LMonoTy.bool = LMonoTy.tcons "bool" [] := rfl
 private theorem norm_int' : LMonoTy.int = LMonoTy.tcons "int" [] := rfl

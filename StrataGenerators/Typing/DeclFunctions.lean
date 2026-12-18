@@ -24,7 +24,7 @@ theorem FactoryExtendedBy.lookup_cases {C C' : LContext CoreLParams}
     (hext : FactoryExtendedBy (fun f g => g = f) C C' newFuncs) {nm : String}
     {f : LFunc CoreLParams} (hf : C'.functions[nm]? = some f) :
     C.functions[nm]? = some f ∨ f ∈ newFuncs := by
-  have hnmem : nm ∈ C'.functions := Lambda.Factory.getElem?_some_implies_mem hf
+  have hnmem : nm ∈ C'.functions := Lambda.FactoryG.getElem?_some_implies_mem hf
   rcases hext.no_other nm hnmem with hold | hnew
   · obtain ⟨g0, hg0⟩ := mem_factory_iff_lookup.mp hold
     have hf0 : C'.functions[nm]? = some g0 := hext.preserves_old nm g0 hg0
@@ -163,14 +163,14 @@ theorem DeclWellTyped.funcNames_mem {P : Program} {C C' : LContext CoreLParams}
     simp only [Decl.funcNames, List.mem_singleton] at hn
     subst hn
     obtain ⟨g, hg, -⟩ := hext.contains_new fn.toLFunc (List.mem_singleton_self _)
-    exact Lambda.Factory.getElem?_some_implies_mem hg
+    exact Lambda.FactoryG.getElem?_some_implies_mem hg
   | recFuncBlock =>
     rename_i _ fs md _ _ _ _ _ _ hfull _ _ _ hext
     subst hfull
     simp only [Decl.funcNames, List.mem_map] at hn
     obtain ⟨g, hg, rfl⟩ := hn
     obtain ⟨g', hg', -⟩ := hext.contains_new g.toLFunc (List.mem_map.mpr ⟨g, hg, rfl⟩)
-    exact Lambda.Factory.getElem?_some_implies_mem hg'
+    exact Lambda.FactoryG.getElem?_some_implies_mem hg'
 
 /-- A function name that a declaration of a typed list introduces is not a function name of the
     context before the list. -/
@@ -184,7 +184,7 @@ theorem declsWellTyped_funcNames_fresh {P : Program} {ts : TypeScopes} :
     · intro hC
       refine declsWellTyped_funcNames_fresh hrest d htail n hn ?_
       obtain ⟨g, hg⟩ := mem_factory_iff_lookup.mp hC
-      exact Lambda.Factory.getElem?_some_implies_mem (hd.preserves_functions hg)
+      exact Lambda.FactoryG.getElem?_some_implies_mem (hd.preserves_functions hg)
 
 /-- Two different declarations of a typed list introduce different function names. -/
 theorem declsWellTyped_funcNames_disjoint {P : Program} {ts : TypeScopes} :

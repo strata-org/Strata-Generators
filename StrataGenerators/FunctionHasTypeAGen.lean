@@ -287,7 +287,7 @@ theorem genPreconditions_sound {C : LContext CoreLParams} {ts : TypeScopes} {oct
       have hfx : (x.name, τ) ∈ inputsAsFVarCtx inputs ++ ambient :=
         List.mem_append_left _ (List.mem_map_of_mem (f := fun (id, mty) => (id.name, mty)) hxτ)
       obtain ⟨htyped, hscoped⟩ := hdraw τ e' (hctx.fvars _ hfx).1 (hsc.fvars _ hfx) he'
-      exact ⟨⟨LExpr.HasTypeA.eq LExpr.HasTypeA.fvar htyped.1,
+      exact ⟨⟨LExpr.HasTypeA.eq (LExpr.HasTypeA.read (by simp)) htyped.1,
           hA.eq _ _ (hA.fvar _ hfx) htyped.2⟩,
         hB.eq _ _ (hB.fvar _ hfx) hscoped⟩
     · exact hdraw .bool _ hA.bool hB.bool hg
@@ -375,7 +375,7 @@ theorem genMeasure_mem {dts : List (String × Nat)} {fctx : FVarCtx} {octx : OpC
       (genMeasure (G := SPMF) dts fctx octx tvars depth pctx inputs)) :
     (measureOnFormal inputs m = true ∧
       m ∈ SPMF.support (genLExpr (G := SPMF) fctx octx pctx tvars [] depth .int)) ∨
-      ∃ p ∈ datatypeFormals dts inputs, m = .fvar genLoc p.1 (some p.2) := by
+      ∃ p ∈ datatypeFormals dts inputs, m = .read genLoc p.1 (some p.2) := by
   unfold genMeasure at h
   split at h
   · rw [mem_support_frequency_iff] at h
@@ -629,7 +629,7 @@ theorem genFuncParts_sound (genRecursive : SPMF Bool) (fctx : FVarCtx) (octx : O
   have hmeasMem : ∀ m, func.measure = some m →
       (measureOnFormal func.inputs m = true ∧ m ∈ SPMF.support (genLExpr (G := SPMF)
         (funcFctx fctx func.inputs func.typeArgs) (opsOver func.typeArgs octx) pctx func.typeArgs []
-        depth .int)) ∨ ∃ p ∈ datatypeFormals dts func.inputs, m = .fvar genLoc p.1 (some p.2) := by
+        depth .int)) ∨ ∃ p ∈ datatypeFormals dts func.inputs, m = .read genLoc p.1 (some p.2) := by
     intro m hm
     rw [hMeas] at hm
     rw [hm] at hmeasure
@@ -671,9 +671,10 @@ theorem genFuncParts_sound (genRecursive : SPMF Bool) (fctx : FVarCtx) (octx : O
     · obtain ⟨hpIn, n, args, hty, kc, hkc, hkcn⟩ := mem_datatypeFormals hp
       have hget : (C.datatypes.getType n).isSome := hkcn ▸ hdts kc hkc
       have htyped :
-          ExprWellTyped C (funcScopes ts func) (.fvar genLoc p.1 (some p.2)) (.tcons n args) := by
+          ExprWellTyped C (funcScopes ts func) (.read genLoc p.1 (some p.2)) (.tcons n args) := by
         rw [← hty]
-        exact ⟨LExpr.HasTypeA.fvar, (closureHyps_annotsOk func.typeArgs hctxE).fvar _ (hfx p hpIn)⟩
+        exact ⟨LExpr.HasTypeA.read (by simp),
+          (closureHyps_annotsOk func.typeArgs hctxE).fvar _ (hfx p hpIn)⟩
       dsimp only
       exact ⟨p.2, find?_of_mem_nodup hkeysNodup hpIn, Or.inr ⟨n, args, hty, hget, htyped⟩⟩
   case preconditionsTyped =>
@@ -856,7 +857,7 @@ theorem mem_support_genPrecondition_iff (octx : OpCtx)
              (x, τ) ∈ inputs.toList ∧
              e' ∈ SPMF.support (genLExpr (G := SPMF)
                (inputsAsFVarCtx inputs ++ ambient) octx [] tvars [] depth τ) ∧
-             e = .eq genLoc (.fvar genLoc x (some τ)) e'))
+             e = .eq genLoc (.read genLoc x (some τ)) e'))
           ∧ p = { expr := e, md := genLoc } := by
   constructor
   · revert p; show IsSoundFor _ _

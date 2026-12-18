@@ -329,7 +329,8 @@ theorem knownOrTrue_exprWellTyped {C : LContext CoreLParams} {ts : TypeScopes}
   split
   · rename_i hknown
     exact he hknown
-  · exact ⟨LExpr.HasTypeA.const rfl, annotsOk_of_empty rfl rfl rfl rfl
+  · exact ⟨LExpr.HasTypeA.const rfl, annotsOk_of_empty (LExpr.binderAnnotations_const _ _)
+      (LExpr.freeVars_const _ _) (LExpr.opAnnots_const _ _) (LExpr.getOps_const _ _)
       (LExpr.ctorsIn_const.mpr rfl)⟩
 
 /-- A well-typed command stays well-typed when its output scopes are replaced by equivalent

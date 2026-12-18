@@ -22,18 +22,18 @@ file for op-consistency is not a module and cannot use `import all`, because it 
 the Basalt library, which is also not a module. That file therefore uses both lemmas from
 here:
 
-* `mem_get?_eq`, which reaches the *private* internals of `Factory.nameMap`;
-* `Factory.memNameGetElem`, which exports `Factory.mem_name_eq_getElem` of Strata again. That
+* `mem_get?_eq`, which reaches the *private* internals of `FactoryG.nameMap`;
+* `Factory.memNameGetElem`, which exports `FactoryG.mem_name_eq_getElem` of Strata again. That
   theorem is in a module whose declarations are not `public` under the module system of
   Strata, so a plain import cannot name it.
 
 The statement generators use `Factory.memIffMemNames`, a restatement of
 `Factory.mem_iff_mem_array_names`, to list the function names of a context, and the annotation
 facts use
-`Factory.memOfGetElem?`, an export of `Factory.getElem?_some_implies_mem`. The facts about the
+`Factory.memOfGetElem?`, an export of `FactoryG.getElem?_some_implies_mem`. The facts about the
 initial program context use `Factory.memToArrayOfGetElem?`, an export of
-`Factory.getElem?_is_some_implies_mem`, and `Factory.nameOfGetElem?`, an export of
-`Factory.getElem?_name`.
+`FactoryG.getElem?_is_some_implies_mem`, and `Factory.nameOfGetElem?`, an export of
+`FactoryG.getElem?_name`.
 -/
 
 namespace Lambda
@@ -45,35 +45,35 @@ variable {T : LExprParams} [DecidableEq T.IDMeta]
 
 -- ── The lemmas for a lookup in a `Factory` ──────────────────────────
 
-/-- A public export of `Factory.mem_name_eq_getElem`. If `F.toArray` holds `fn` and the name of `fn`
-    is `s`, then `F` holds `s` and `F[s]` is `fn`. -/
+/-- A public export of `FactoryG.mem_name_eq_getElem`. If `F.toArray` holds `fn` and the name of
+    `fn` is `s`, then `F` holds `s` and `F[s]` is `fn`. -/
 public theorem Factory.memNameGetElem {F : @Factory T} {fn : LFunc T} {s : String}
     (hmem : fn ∈ F.toArray) (hname : fn.name.name = s) :
     ∃ (hs : s ∈ F), F[s]'hs = fn :=
-  Factory.mem_name_eq_getElem hmem hname
+  FactoryG.mem_name_eq_getElem hmem hname
 
 /-- `F` holds `s` exactly when some function of `F.toArray` has the name `s`. -/
 public theorem Factory.memIffMemNames (F : @Factory T) (s : String) :
     s ∈ F ↔ s ∈ F.toArray.map (·.name.name) :=
   Factory.mem_iff_mem_array_names F s
 
-/-- A public export of `Factory.getElem?_some_implies_mem`: a successful lookup in `F` names a
+/-- A public export of `FactoryG.getElem?_some_implies_mem`: a successful lookup in `F` names a
     member of `F`. -/
 public theorem Factory.memOfGetElem? {F : @Factory T} {s : String} {fn : LFunc T}
     (h : F[s]? = some fn) : s ∈ F :=
-  Factory.getElem?_some_implies_mem h
+  FactoryG.getElem?_some_implies_mem h
 
-/-- A public export of `Factory.getElem?_is_some_implies_mem`: the function a successful lookup in
+/-- A public export of `FactoryG.getElem?_is_some_implies_mem`: the function a successful lookup in
     `F` returns is stored in `F.toArray`. -/
 public theorem Factory.memToArrayOfGetElem? {F : @Factory T} {s : String} {fn : LFunc T}
     (h : F[s]? = some fn) : fn ∈ F.toArray :=
-  Factory.getElem?_is_some_implies_mem h
+  FactoryG.getElem?_is_some_implies_mem h
 
-/-- A public export of `Factory.getElem?_name`: the function a successful lookup in `F` returns
+/-- A public export of `FactoryG.getElem?_name`: the function a successful lookup in `F` returns
     has the name looked up. -/
 public theorem Factory.nameOfGetElem? {F : @Factory T} {s : String} {fn : LFunc T}
     (h : F[s]? = some fn) : fn.name.name = s :=
-  Factory.getElem?_name h
+  FactoryG.getElem?_name h
 
 /-- Membership and a total lookup give the partial lookup. If `F` holds `s` and `F[s]` is `fn`, then
     `F[s]?` is `some fn`. -/
@@ -83,15 +83,15 @@ public theorem mem_get?_eq {F : @Factory T} {s : String} {fn : LFunc T}
   | none =>
     exfalso
     have hmem : s ∈ F.nameMap := hs
-    change Factory.get? F s = none at h
-    unfold Factory.get? at h
+    change FactoryG.get? F s = none at h
+    unfold FactoryG.get? at h
     split at h
     · rename_i heq
       rw [Std.HashMap.mem_iff_contains] at hmem
       simp [Std.HashMap.contains_eq_isSome_getElem?, heq] at hmem
     · exact absurd h (by simp)
   | some fn' =>
-    have h1 := Factory.getElem?_some_getElem h
+    have h1 := FactoryG.getElem?_some_getElem h
     rw [← hget]; congr 1; grind
 
 end Lambda

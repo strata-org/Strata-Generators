@@ -689,7 +689,7 @@ def checkPrecondCallSiteAsserts (ps : List Procedure) : Bool :=
 -- read off `runPhaseSt`'s final state rather than off the output program.
 
 /-- The names in a `Lambda.Factory`. `toArray` is the public field of the
-    structure (only `nameMap` is private) and `Factory.name_nodup` says its
+    structure (only `nameMap` is private) and `FactoryG.name_nodup` says its
     entries have distinct names, so enumerating it is exactly enumerating the
     membership in the factory. By `nameMapConsistent`, the lookup of a name in the factory gives
     the array element of that name. -/

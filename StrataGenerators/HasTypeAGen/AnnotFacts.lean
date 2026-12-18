@@ -44,7 +44,7 @@ structure ClosureHyps (fctx : FVarCtx) (octx : OpCtx) (pctx : PolyOpCtx)
     (name, cats) ∈ findPolymorphicOps pctx τ gen sampled 3 → ∀ a ∈ cats, T a
   const : ∀ c, c.isPrimitive = true → P (.const genLoc c)
   bvar : ∀ i, P (.bvar genLoc i)
-  fvar : ∀ p ∈ fctx, P (.fvar genLoc ⟨p.1, ()⟩ (some p.2))
+  fvar : ∀ p ∈ fctx, P (.read genLoc ⟨p.1, ()⟩ (some p.2))
   op : ∀ p ∈ octx.ops, P (.op genLoc ⟨p.1, ()⟩ (some p.2))
   polyOp : ∀ τ gen sampled name cats, T τ → (∀ t ∈ gen, T t) → (∀ t ∈ sampled, T t) →
     sampled.length = max 3 (maxBinders pctx) →
@@ -842,11 +842,11 @@ theorem type_eq_of_sigWF {f : LFunc CoreLParams} {ks : KnownTypes}
     (hout : LMonoTy.knownInstance f.output ks = true) :
     f.type = .ok (.forAll f.typeArgs (LMonoTy.mkArrow' f.output (f.inputs.map Prod.snd))) := by
   have hok : ∃ ty, f.type = .ok ty := by
-    unfold LFunc.type LFuncDefined.type
+    unfold LFuncG.type LFuncDefined.type
     simp only [hin, hta, decide_true, Bool.not_true, Bool.false_eq_true, ite_false]
     split <;> exact ⟨_, rfl⟩
   obtain ⟨ty, hty⟩ := hok
-  rw [hty, LFunc.type_eq_mkArrow' harrow hty hout]
+  rw [hty, LFuncG.type_eq_mkArrow' harrow hty hout]
 
 /-- The built-in arities survive growing the registered types. -/
 theorem simpleTyArities_mono {C C' : LContext CoreLParams} (h : SimpleTyArities C)
@@ -926,7 +926,7 @@ private theorem scopesAgree_op {C : LContext CoreLParams} {ts : TypeScopes}
     {σ : Subst} (hty : ty = LMonoTy.subst σ (LMonoTy.mkArrow' f.output (f.inputs.map Prod.snd))) :
     ScopesAnnotAgree C ts (.op genLoc ⟨name, ()⟩ (some ty)) := by
   refine ⟨fun x ann hx => ?_, fun o ty' hx => ?_, fun o hx => ?_, LExpr.ctorsIn_op⟩
-  · simp [LExpr.freeVars] at hx
+  · simp at hx
   · simp only [LExpr.opAnnots, Option.toList_some, List.map_cons, List.map_nil,
       List.mem_singleton, Prod.mk.injEq] at hx
     obtain ⟨rfl, rfl⟩ := hx
@@ -946,7 +946,7 @@ theorem annotsOk_op {C : LContext CoreLParams} {ts : TypeScopes}
     (hknown : LMonoTy.knownInstance ty C.knownTypes = true) :
     AnnotsOk C ts (.op genLoc ⟨name, ()⟩ (some ty)) := by
   refine ⟨⟨fun t ht => ?_, fun o t ht => ?_⟩, scopesAgree_op hsigs hf hty⟩
-  · simp [LExpr.binderAnnotations] at ht
+  · simp at ht
   · simp only [LExpr.opAnnots, Option.toList_some, List.map_cons, List.map_nil,
       List.mem_singleton, Prod.mk.injEq] at ht
     obtain ⟨rfl, rfl⟩ := ht
@@ -971,20 +971,24 @@ theorem closureHyps_annotsOk {C : LContext CoreLParams} {ts : TypeScopes} {fctx 
   octxTy := fun p hp => (hctx.ops p hp).1
   polyArgs := fun _ _ _ _ _ hτ _ hsam _ hmem =>
     findPolymorphicOps_args_known hctx.arities.arrow hctx.polysKnown hτ hsam hmem
-  const := fun c hc => annotsOk_of_empty rfl rfl rfl rfl
+  const := fun c hc => annotsOk_of_empty (LExpr.binderAnnotations_const _ _)
+    (LExpr.freeVars_const _ _) (LExpr.opAnnots_const _ _) (LExpr.getOps_const _ _)
     (LExpr.ctorsIn_const.mpr (LConst.ctorsIn_of_isPrimitive _ hc))
-  bvar := fun _ => annotsOk_of_empty rfl rfl rfl rfl LExpr.ctorsIn_bvar
+  bvar := fun _ => annotsOk_of_empty (LExpr.binderAnnotations_bvar _ _)
+    (LExpr.freeVars_bvar _ _) (LExpr.opAnnots_bvar _ _)
+    (LExpr.getOps_bvar _ _) LExpr.ctorsIn_bvar
   fvar := by
     intro p hp
     refine ⟨⟨fun t ht => ?_, fun o t ht => ?_⟩,
-      ⟨fun x ann hx => ?_, fun o ty hx => ?_, fun o hx => ?_, LExpr.ctorsIn_fvar⟩⟩
-    · simp [LExpr.binderAnnotations] at ht
-    · simp [LExpr.opAnnots] at ht
-    · simp only [LExpr.freeVars, List.mem_singleton, Prod.mk.injEq, Option.some.injEq] at hx
+      ⟨fun x ann hx => ?_, fun o ty hx => ?_, fun o hx => ?_, LExpr.ctorsIn_readVar⟩⟩
+    · simp at ht
+    · simp at ht
+    · simp only [LExpr.freeVars_read_identifier, List.mem_singleton, Prod.mk.injEq,
+        Option.some.injEq] at hx
       obtain ⟨rfl, rfl⟩ := hx
       exact (hctx.fvars p hp).2
-    · simp [LExpr.opAnnots] at hx
-    · simp [LExpr.getOps] at hx
+    · simp at hx
+    · simp at hx
   op := by
     intro p hp
     obtain ⟨hknown, f, hf, σ, hty⟩ := hctx.ops p hp
@@ -1000,25 +1004,25 @@ theorem closureHyps_annotsOk {C : LContext CoreLParams} {ts : TypeScopes} {fctx 
   abs := fun τ body hτ hbody =>
     annotsOk_of_subterms [body] (some τ) (List.forall_mem_singleton.mpr hbody)
       (fun t ht => (Option.mem_some_iff.mp ht) ▸ hτ)
-      (by simp [LExpr.binderAnnotations]) (by simp [LExpr.freeVars])
-      (by simp [LExpr.opAnnots]) (by simp [LExpr.getOps]) (by simp [LExpr.getConsts])
+      (by simp) (by simp)
+      (by simp) (by simp) (by simp)
   app := fun f a hf ha =>
     annotsOk_of_subterms [f, a] none (by simp [hf, ha]) (fun t ht => absurd ht (by simp))
-      (by simp [LExpr.binderAnnotations]) (by simp [LExpr.freeVars])
-      (by simp [LExpr.opAnnots]) (by simp [LExpr.getOps]) (by simp [LExpr.getConsts])
+      (by simp) (by simp)
+      (by simp) (by simp) (by simp)
   ite := fun c t f hc ht hf =>
     annotsOk_of_subterms [c, t, f] none (by simp [hc, ht, hf]) (fun t ht => absurd ht (by simp))
-      (by simp [LExpr.binderAnnotations]) (by simp [LExpr.freeVars])
-      (by simp [LExpr.opAnnots]) (by simp [LExpr.getOps]) (by simp [LExpr.getConsts])
+      (by simp) (by simp)
+      (by simp) (by simp) (by simp)
   eq := fun a b ha hb =>
     annotsOk_of_subterms [a, b] none (by simp [ha, hb]) (fun t ht => absurd ht (by simp))
-      (by simp [LExpr.binderAnnotations]) (by simp [LExpr.freeVars])
-      (by simp [LExpr.opAnnots]) (by simp [LExpr.getOps]) (by simp [LExpr.getConsts])
+      (by simp) (by simp)
+      (by simp) (by simp) (by simp)
   quant := fun k τ tr body hτ htr hbody =>
     annotsOk_of_subterms [tr, body] (some τ) (by simp [htr, hbody])
       (fun t ht => (Option.mem_some_iff.mp ht) ▸ hτ)
-      (by simp [LExpr.binderAnnotations]) (by simp [LExpr.freeVars])
-      (by simp [LExpr.opAnnots]) (by simp [LExpr.getOps]) (by simp [LExpr.getConsts])
+      (by simp) (by simp)
+      (by simp) (by simp) (by simp)
 
 /-- **Every expression `genLExpr` draws at a registered type is well-typed** in context `C` and
     variable scopes `ts`, when the contexts it reads agree with `C` and `ts` (`ExprCtxOk`). -/
@@ -1059,17 +1063,21 @@ theorem closureHyps_scopes {C : LContext CoreLParams} {ts : TypeScopes} {fctx : 
   fctxTy := fun _ _ => trivial
   octxTy := fun _ _ => trivial
   polyArgs := by intros; trivial
-  const := fun c hc => (annotsOk_of_empty rfl rfl rfl rfl
+  const := fun c hc => (annotsOk_of_empty (LExpr.binderAnnotations_const _ _)
+    (LExpr.freeVars_const _ _) (LExpr.opAnnots_const _ _) (LExpr.getOps_const _ _)
     (LExpr.ctorsIn_const.mpr (LConst.ctorsIn_of_isPrimitive _ hc))).2
-  bvar := fun _ => (annotsOk_of_empty rfl rfl rfl rfl LExpr.ctorsIn_bvar).2
+  bvar := fun _ => (annotsOk_of_empty (LExpr.binderAnnotations_bvar _ _)
+    (LExpr.freeVars_bvar _ _) (LExpr.opAnnots_bvar _ _)
+    (LExpr.getOps_bvar _ _) LExpr.ctorsIn_bvar).2
   fvar := by
     intro p hp
-    refine ⟨fun x ann hx => ?_, fun o ty hx => ?_, fun o hx => ?_, LExpr.ctorsIn_fvar⟩
-    · simp only [LExpr.freeVars, List.mem_singleton, Prod.mk.injEq, Option.some.injEq] at hx
+    refine ⟨fun x ann hx => ?_, fun o ty hx => ?_, fun o hx => ?_, LExpr.ctorsIn_readVar⟩
+    · simp only [LExpr.freeVars_read_identifier, List.mem_singleton, Prod.mk.injEq,
+        Option.some.injEq] at hx
       obtain ⟨rfl, rfl⟩ := hx
       exact hctx.fvars p hp
-    · simp [LExpr.opAnnots] at hx
-    · simp [LExpr.getOps] at hx
+    · simp at hx
+    · simp at hx
   op := by
     intro p hp
     obtain ⟨f, hf, σ, hty⟩ := hctx.ops p hp
@@ -1081,24 +1089,24 @@ theorem closureHyps_scopes {C : LContext CoreLParams} {ts : TypeScopes} {fctx : 
     exact scopesAgree_op hctx.sigs hget hinst
   abs := fun _ body _ hbody =>
     scopesAgree_of_subterms [body] (List.forall_mem_singleton.mpr hbody)
-      (by simp [LExpr.freeVars]) (by simp [LExpr.opAnnots]) (by simp [LExpr.getOps])
-      (by simp [LExpr.getConsts])
+      (by simp) (by simp) (by simp)
+      (by simp)
   app := fun f a hf ha =>
     scopesAgree_of_subterms [f, a] (by simp [hf, ha])
-      (by simp [LExpr.freeVars]) (by simp [LExpr.opAnnots]) (by simp [LExpr.getOps])
-      (by simp [LExpr.getConsts])
+      (by simp) (by simp) (by simp)
+      (by simp)
   ite := fun c t f hc ht hf =>
     scopesAgree_of_subterms [c, t, f] (by simp [hc, ht, hf])
-      (by simp [LExpr.freeVars]) (by simp [LExpr.opAnnots]) (by simp [LExpr.getOps])
-      (by simp [LExpr.getConsts])
+      (by simp) (by simp) (by simp)
+      (by simp)
   eq := fun a b ha hb =>
     scopesAgree_of_subterms [a, b] (by simp [ha, hb])
-      (by simp [LExpr.freeVars]) (by simp [LExpr.opAnnots]) (by simp [LExpr.getOps])
-      (by simp [LExpr.getConsts])
+      (by simp) (by simp) (by simp)
+      (by simp)
   quant := fun _ _ tr body _ htr hbody =>
     scopesAgree_of_subterms [tr, body] (by simp [htr, hbody])
-      (by simp [LExpr.freeVars]) (by simp [LExpr.opAnnots]) (by simp [LExpr.getOps])
-      (by simp [LExpr.getConsts])
+      (by simp) (by simp) (by simp)
+      (by simp)
 
 /-- **Every expression `genLExpr` draws satisfies `ScopesAnnotAgree`**: its annotated free
     variables are declared in the variable scopes `ts` at their annotations, its operator
@@ -1156,12 +1164,12 @@ theorem closureHyps_annotTyVars {tvars : List TyIdentifier} {fctx : FVarCtx} {oc
       rw [hlen]
       exact Nat.le_max_right _ _
     exact findPolymorphicOps_args_vars hsc.polys hτ hsam hle hmem
-  const := fun _ _ v hv => by simp [annotTyVars, exprAnnotTys] at hv
-  bvar := fun _ v hv => by simp [annotTyVars, exprAnnotTys] at hv
+  const := fun _ _ v hv => by simp [annotTyVars] at hv
+  bvar := fun _ v hv => by simp [annotTyVars] at hv
   fvar := fun p hp => annotTyVars_of_subterms [] (some p.2) (fun _ h => absurd h List.not_mem_nil)
-    (fun t ht => (Option.mem_some_iff.mp ht) ▸ hsc.fvars p hp) (by simp [annotTyVars, exprAnnotTys])
+    (fun t ht => (Option.mem_some_iff.mp ht) ▸ hsc.fvars p hp) (by simp [annotTyVars])
   op := fun p hp => annotTyVars_of_subterms [] (some p.2) (fun _ h => absurd h List.not_mem_nil)
-    (fun t ht => (Option.mem_some_iff.mp ht) ▸ hsc.ops p hp) (by simp [annotTyVars, exprAnnotTys])
+    (fun t ht => (Option.mem_some_iff.mp ht) ▸ hsc.ops p hp) (by simp [annotTyVars])
   polyOp := by
     intro τ gen sampled name cats hτ _ hsam hlen hmem
     have hle : maxBinders pctx ≤ sampled.length := by
@@ -1177,30 +1185,30 @@ theorem closureHyps_annotTyVars {tvars : List TyIdentifier} {fctx : FVarCtx} {oc
         exact (freeVars_arrow_iff tvars a _).mpr
           ⟨hcats a List.mem_cons_self, ih (fun x hx => hcats x (List.mem_cons_of_mem a hx))⟩
     exact annotTyVars_of_subterms [] (some _) (fun _ h => absurd h List.not_mem_nil)
-      (fun t ht => (Option.mem_some_iff.mp ht) ▸ hann) (by simp [annotTyVars, exprAnnotTys])
+      (fun t ht => (Option.mem_some_iff.mp ht) ▸ hann) (by simp [annotTyVars])
   abs := fun τ body hτ hbody =>
     annotTyVars_of_subterms [body] (some τ) (List.forall_mem_singleton.mpr hbody)
-      (fun t ht => (Option.mem_some_iff.mp ht) ▸ hτ) (by simp [annotTyVars, exprAnnotTys])
+      (fun t ht => (Option.mem_some_iff.mp ht) ▸ hτ) (by simp [annotTyVars])
   app := fun f a hf ha =>
     annotTyVars_of_subterms [f, a] none
       (List.forall_mem_cons.mpr ⟨hf, List.forall_mem_singleton.mpr ha⟩)
       (fun t ht => absurd ht (by simp))
-      (by simp [annotTyVars, exprAnnotTys])
+      (by simp [annotTyVars])
   ite := fun c t f hc ht hf =>
     annotTyVars_of_subterms [c, t, f] none
       (List.forall_mem_cons.mpr
         ⟨hc, List.forall_mem_cons.mpr ⟨ht, List.forall_mem_singleton.mpr hf⟩⟩)
       (fun t ht => absurd ht (by simp))
-      (by simp [annotTyVars, exprAnnotTys])
+      (by simp [annotTyVars])
   eq := fun a b ha hb =>
     annotTyVars_of_subterms [a, b] none
       (List.forall_mem_cons.mpr ⟨ha, List.forall_mem_singleton.mpr hb⟩)
       (fun t ht => absurd ht (by simp))
-      (by simp [annotTyVars, exprAnnotTys])
+      (by simp [annotTyVars])
   quant := fun k τ tr body hτ htr hbody =>
     annotTyVars_of_subterms [tr, body] (some τ)
       (List.forall_mem_cons.mpr ⟨htr, List.forall_mem_singleton.mpr hbody⟩)
-      (fun t ht => (Option.mem_some_iff.mp ht) ▸ hτ) (by simp [annotTyVars, exprAnnotTys])
+      (fun t ht => (Option.mem_some_iff.mp ht) ▸ hτ) (by simp [annotTyVars])
 
 /-- **Every annotation type variable of an expression `genLExpr` draws at a type over `tvars` is in
     `tvars`**, when the contexts it reads range over `tvars` (`ExprScopedCtx`). -/

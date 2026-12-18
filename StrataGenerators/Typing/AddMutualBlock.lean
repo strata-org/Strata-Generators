@@ -53,7 +53,7 @@ theorem addMutualBlock_generatedFuncNames_fresh {C C' : LContext CoreLParams}
     (∀ n ∈ MutualDatatype.generatedFuncNames block, n ∉ C.functions) ∧
       (MutualDatatype.generatedFuncNames block).Nodup := by
   obtain ⟨-, ds, fgen, fs, ks, -, hfgen, hfs, -, -⟩ := LContext.addMutualBlock_ok_eq C C' block h
-  simp only [Lambda.Factory.addFactory, Lambda.Factory.tryAddAll] at hfs
+  simp only [Lambda.FactoryG.addFactory, Lambda.FactoryG.tryAddAll] at hfs
   rw [← Array.foldlM_toList] at hfs
   obtain ⟨hfresh, hnodup⟩ := Factory.foldlM_tryPush_fresh _ hfs
   have hnames := genBlockFactory_names hfgen

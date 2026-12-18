@@ -511,7 +511,7 @@ def checkAnfPreservesTyping (ss : List Statement) : Bool :=
     `var $__cse.0` at the front of the body, before `o` is declared, so the output uses `o` before
     its declaration and does not typecheck. -/
 def cseBeforeDeclWitness : List Statement :=
-  let o : Expression.Expr := .fvar genLoc ⟨"o", ()⟩ (some .real)
+  let o : Expression.Expr := .read genLoc ⟨"o", ()⟩ (some .real)
   let negO : Expression.Expr :=
     .app genLoc (.op genLoc ⟨"Real.Neg", ()⟩ (some (.arrow .real .real))) o
   [ Statement.init ⟨"o", ()⟩ (.forAll [] .real) .nondet .empty,

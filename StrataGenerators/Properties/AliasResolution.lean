@@ -95,7 +95,7 @@ def mapExprTys (f : LMonoTy → LMonoTy) : Expression.Expr → Expression.Expr
   | .const m c => .const m c
   | .op m o ty => .op m o (ty.map (mapTy f))
   | .bvar m i => .bvar m i
-  | .fvar m x ty => .fvar m x (ty.map (mapTy f))
+  | .read m x ty => .read m x (ty.map (mapTy f))
   | .abs m n ty e => .abs m n (ty.map (mapTy f)) (mapExprTys f e)
   | .quant m k n ty tr e =>
     .quant m k n (ty.map (mapTy f)) (mapExprTys f tr) (mapExprTys f e)

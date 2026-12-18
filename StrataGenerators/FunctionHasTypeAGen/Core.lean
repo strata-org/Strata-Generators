@@ -277,7 +277,7 @@ def genInputMentioningPrecond [Gen G] (octx : OpCtx)
     G LExpr' := do
   let (x, τ) ← elements inputs.toList hne
   let e ← genLExpr (inputsAsFVarCtx inputs ++ ambient) octx pctx tvars [] depth τ
-  pure (.eq genLoc (.fvar genLoc x (some τ)) e)
+  pure (.eq genLoc (.read genLoc x (some τ)) e)
 
 /-- Makes a precondition of the type `bool`, which is a `requires` clause, over the formal
     parameters and the variables of `ambient`.
@@ -323,7 +323,7 @@ def genRareFlag [Gen G] : G Bool :=
     formal. -/
 def measureOnFormal (inputs : ListMap (Identifier Unit) LMonoTy) (m : LExpr') : Bool :=
   match m with
-  | .fvar _ x _ => inputs.keys.contains x
+  | .read _ x _ => inputs.keys.contains x
   | _ => true
 
 /-- Whether `ty` is a datatype of `dts`, applied to any arguments. -/
@@ -350,7 +350,7 @@ def genMeasure [Gen G] (dts : List (String × Nat)) (fctx : FVarCtx) (octx : OpC
   if h : datatypeFormals dts inputs ≠ [] then
     frequency
       [ (3, fun () => genIntMeasure fctx octx tvars depth pctx inputs),
-        (1, fun () => (fun p => some (.fvar genLoc p.1 (some p.2))) <$>
+        (1, fun () => (fun p => some (.read genLoc p.1 (some p.2))) <$>
           elements (datatypeFormals dts inputs) h) ]
       (by simp)
   else
@@ -371,7 +371,7 @@ def genFuncAttr [Gen G] (depth : Nat) : G Strata.DL.Util.FuncAttr :=
     [ (6, fun () => do
         let i ← elements (List.range (depth + 1)) (by simp)
         elements [.inline, .inlineIfConstr i, .evalIfConstr i, .evalIfValue i,
-          .inlineIfAllValues, .shortCircuit] (by simp)),
+          .inlineIfAllValues, .shortCircuit, .unverified] (by simp)),
       (1, fun () => .monoCopyOf <$> genIdentName),
       (1, fun () => .smtArrayOp <$>
         elements [.select, .store, .storeBool false, .storeBool true] (by simp)) ]

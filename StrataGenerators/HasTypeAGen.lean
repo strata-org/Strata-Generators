@@ -129,11 +129,11 @@ private theorem mem_support_pickBVar_iff {bctx : BVarCtx} {τ : LMonoTy}
   · rintro ⟨i, hmem, rfl⟩; exact ⟨i, hmem, rfl⟩
 
 /-- The support of `pickFVar` holds an expression if and only if the expression is
-    `.fvar genLoc ⟨name, ()⟩ (some τ)` for a name of `fvarsOfType fctx τ`. -/
+    `.read genLoc ⟨name, ()⟩ (some τ)` for a name of `fvarsOfType fctx τ`. -/
 private theorem mem_support_pickFVar_iff {fctx : FVarCtx} {τ : LMonoTy}
     {hv : (fvarsOfType fctx τ).length > 0} {e : LExpr'} :
     e ∈ SPMF.support (pickFVar (G := SPMF) fctx τ hv) ↔
-      ∃ name ∈ fvarsOfType fctx τ, e = .fvar genLoc ⟨name, ()⟩ (some τ) := by
+      ∃ name ∈ fvarsOfType fctx τ, e = .read genLoc ⟨name, ()⟩ (some τ) := by
   simp only [pickFVar, mem_support_elements_iff (list_map_ne_nil_of_length_pos hv), List.mem_map]
   constructor
   · rintro ⟨name, hmem, rfl⟩; exact ⟨name, hmem, rfl⟩
@@ -196,13 +196,13 @@ private theorem pickFVar_sound (fctx : FVarCtx) (τ : LMonoTy)
     HasTypeA' bctx e τ := by
   have := mem_support_pickFVar_iff.mp he
   obtain ⟨_, _, rfl⟩ := this
-  exact .fvar
+  exact .read (by simp)
 
 /-- Completeness of `pickFVar`: any fvar with the right type is in the support. -/
 private theorem pickFVar_complete (fctx : FVarCtx) (τ : LMonoTy) (x : String)
     (hmem : (x, τ) ∈ fctx)
     (hv : (fvarsOfType fctx τ).length > 0) :
-    .fvar genLoc ⟨x, ()⟩ (some τ) ∈ SPMF.support (pickFVar (G := SPMF) fctx τ hv) := by
+    .read genLoc ⟨x, ()⟩ (some τ) ∈ SPMF.support (pickFVar (G := SPMF) fctx τ hv) := by
   exact mem_support_pickFVar_iff.mpr ⟨x, (fvarsOfType_mem_iff fctx τ x).mpr hmem, rfl⟩
 
 -- ── pickOp soundness/completeness ─────────────────────────────────────
@@ -1231,7 +1231,7 @@ def emptyNames : LExpr' → Prop
   | .boolConst _ _                  => True
   | .intConst _ _                   => True
   | .bvar _ _                       => True
-  | .fvar _ _ _                     => True
+  | .read _ _ _                     => True
   | .op _ _ _                       => True
   | .abs _ name _ body              => name = "" ∧ emptyNames body
   | .app _ fn arg                   => emptyNames fn ∧ emptyNames arg
@@ -1254,7 +1254,7 @@ def termDepth (bctx : BVarCtx) : LExpr' → Nat
   | .boolConst _ _       => 0
   | .intConst _ _        => 0
   | .bvar _ _            => 0
-  | .fvar _ _ _          => 0
+  | .read _ _ _          => 0
   | .op _ _ _            => 0
   | .abs _ _ (some τ₁) body => termDepth (τ₁ :: bctx) body + 1
   | .app _ fn arg        => max (termDepth bctx fn) (termDepth bctx arg) + 1
@@ -1279,7 +1279,7 @@ inductive AllTypesSimple (tvars : List TyIdentifier) : Nat → BVarCtx → LExpr
   | bitvecConst : (w : Nat) → (bv : BitVec w) →
                   AllTypesSimple tvars n bctx (.bitvecConst genLoc w bv)
   | bvar      : AllTypesSimple tvars n bctx (.bvar genLoc i)
-  | fvar      : AllTypesSimple tvars n bctx (.fvar genLoc x (some τ))
+  | fvar      : AllTypesSimple tvars n bctx (.read genLoc x (some τ))
   | op        : AllTypesSimple tvars n bctx (.op genLoc o (some τ))
   | abs       : τ₁ ∈ SPMF.support (genLMonoTy (G := SPMF) tvars n) →
                 AllTypesSimple tvars n (τ₁ :: bctx) body →
@@ -1366,7 +1366,7 @@ private abbrev GenTy (tvars : List TyIdentifier) (σ : LMonoTy) : Prop :=
 
 /-! ### The variable and operator pools
 
-A leaf from one of these is a `bvar`, an `fvar` or an `op` node, each of `termDepth` 0 — in *any*
+A leaf from one of these is a `bvar`, a `read` or an `op` node, each of `termDepth` 0 — in *any*
 binder context, which is why `bctx` is free of the pool's own context. -/
 
 private theorem pickBVar_termDepth (bc : BVarCtx) (σ : LMonoTy)
@@ -1711,8 +1711,8 @@ def allVarsInCtx (fctx : FVarCtx) (octx : OpCtx) : LExpr' → Prop
   | .boolConst _ _              => True
   | .intConst _ _               => True
   | .bvar _ _                   => True
-  | .fvar _ x (some τ)         => (x.name, τ) ∈ fctx
-  | .fvar _ _ none              => True
+  | .read _ x (some τ)         => (x.name, τ) ∈ fctx
+  | .read _ _ none              => True
   | .op _ o (some τ)           => (o.name, τ) ∈ octx.ops
   | .op _ _ none                => True
   | .abs _ _ _ body             => allVarsInCtx fctx octx body
@@ -1796,7 +1796,7 @@ def OpLeafOk (fctx : FVarCtx) (octx : OpCtx) (pctx : PolyOpCtx) (depth : Nat) (b
     context as the generator does. -/
 def allVarsInCtxP (fctx : FVarCtx) (octx : OpCtx) (pctx : PolyOpCtx) :
     Nat → BVarCtx → LExpr' → Prop
-  | _, _, .fvar _ x (some τ)        => (x.name, τ) ∈ fctx
+  | _, _, .read _ x (some τ)        => (x.name, τ) ∈ fctx
   | d, bctx, .op _ o (some τ)       => OpLeafOk fctx octx pctx d bctx o.name τ
   | d, bctx, .abs _ _ (some τ₁) body => allVarsInCtxP fctx octx pctx (d - 1) (τ₁ :: bctx) body
   | d, bctx, .abs _ _ none body     => allVarsInCtxP fctx octx pctx (d - 1) bctx body
@@ -1827,7 +1827,7 @@ theorem allVarsInCtxP_of_allVarsInCtx (fctx : FVarCtx) (octx : OpCtx) (pctx : Po
     | none => trivial
     | some τ => exact Or.inl h
   | bvar => intros; trivial
-  | fvar m x ty =>
+  | read m x ty =>
     intro d bctx
     cases ty with
     | none => trivial
@@ -1861,7 +1861,7 @@ theorem allVarsInCtx_of_allVarsInCtxP_zero (fctx : FVarCtx) (octx : OpCtx) (pctx
       · exact h
       · exact absurd h1 (by omega)
   | bvar => intros; exact True.intro
-  | fvar m x ty =>
+  | read m x ty =>
     intro bctx h
     cases ty with
     | none => exact True.intro
@@ -3464,10 +3464,11 @@ private theorem fvarsOfType_subset_keys (fctx : FVarCtx) (τ : LMonoTy) (name : 
 
 private theorem getVars_fvar_subset (fctx : FVarCtx) (τ : LMonoTy) (name : String)
     (h : name ∈ fvarsOfType fctx τ) :
-    LExpr.getVars (LExpr.fvar genLoc ⟨name, ()⟩ (some τ) : LExpr') ⊆
+    LExpr.getVars (LExpr.read genLoc ⟨name, ()⟩ (some τ) : LExpr') ⊆
       fctx.map (fun p => (⟨p.1, ()⟩ : Lambda.Identifier Unit)) := by
   intro y hy
-  simp only [LExpr.getVars, List.mem_singleton] at hy
+  simp only [LExpr.getVars_read, LocShape.vars_identifier, LocShape.children_identifier,
+    List.flatMap_nil, List.append_nil, List.mem_singleton] at hy
   subst hy
   exact fvarsOfType_subset_keys fctx τ name h
 
@@ -3481,14 +3482,14 @@ private theorem genStrCarrierLeaf_fvars_subset (fctx : FVarCtx) (octx : OpCtx) (
     SPMF.mem_support_bind_iff, SPMF.mem_support_pure_iff, SPMF.mem_support_dite_iff] at he
   rcases he with ⟨_, _, rfl⟩ | ((⟨_, h⟩ | ⟨_, ⟨_, _, rfl⟩⟩) | ((⟨_, h⟩ | ⟨_, ⟨_, _, rfl⟩⟩) |
     (⟨_, h⟩ | ⟨_, ⟨_, _, rfl⟩⟩)))
-  · simp [LExpr.getVars]
-  · rw [mem_support_pickBVar_iff] at h; obtain ⟨_, _, rfl⟩ := h; simp [LExpr.getVars]
-  · simp [LExpr.getVars]
+  · simp [LExpr.strConstOf]
+  · rw [mem_support_pickBVar_iff] at h; obtain ⟨_, _, rfl⟩ := h; simp
+  · simp [LExpr.strConstOf]
   · rw [mem_support_pickFVar_iff] at h; obtain ⟨name, hmem, rfl⟩ := h
     exact getVars_fvar_subset fctx _ name hmem
-  · simp [LExpr.getVars]
-  · rw [mem_support_pickOp_iff] at h; obtain ⟨_, _, rfl⟩ := h; simp [LExpr.getVars]
-  · simp [LExpr.getVars]
+  · simp [LExpr.strConstOf]
+  · rw [mem_support_pickOp_iff] at h; obtain ⟨_, _, rfl⟩ := h; simp
+  · simp [LExpr.strConstOf]
 
 /-- Each free variable of a compound term at a string type comes from the context `fctx`, given
     that each argument term does. -/
@@ -3509,7 +3510,7 @@ private theorem genStrCarrierNode_fvars_subset (fctx : FVarCtx) (octx : OpCtx)
       ⟨_, rfl⟩ <;>
     simp only [genStrConstOf, genApp, genIte, SPMF.mem_support_bind_iff,
       SPMF.mem_support_pure_iff, SPMF.mem_support_dite_iff] at he
-  · obtain ⟨_, _, rfl⟩ := he; simp [LExpr.getVars]
+  · obtain ⟨_, _, rfl⟩ := he; simp [LExpr.strConstOf]
   · obtain ⟨_, _, _, harg, _, hfn, rfl⟩ := he
     simp only [LExpr.getVars]
     exact List.append_subset.mpr ⟨hArg _ _ hfn, hArg _ _ harg⟩
@@ -3518,15 +3519,15 @@ private theorem genStrCarrierNode_fvars_subset (fctx : FVarCtx) (octx : OpCtx)
     exact List.append_subset.mpr
       ⟨List.append_subset.mpr ⟨hArg _ _ hcd, hArg _ _ ht⟩, hArg _ _ he'⟩
   · rcases he with ⟨_, h⟩ | ⟨_, ⟨_, _, rfl⟩⟩
-    · rw [mem_support_pickBVar_iff] at h; obtain ⟨_, _, rfl⟩ := h; simp [LExpr.getVars]
-    · simp [LExpr.getVars]
+    · rw [mem_support_pickBVar_iff] at h; obtain ⟨_, _, rfl⟩ := h; simp
+    · simp [LExpr.strConstOf]
   · rcases he with ⟨_, h⟩ | ⟨_, ⟨_, _, rfl⟩⟩
     · rw [mem_support_pickFVar_iff] at h; obtain ⟨name, hmem, rfl⟩ := h
       exact getVars_fvar_subset fctx _ name hmem
-    · simp [LExpr.getVars]
+    · simp [LExpr.strConstOf]
   · rcases he with ⟨_, h⟩ | ⟨_, ⟨_, _, rfl⟩⟩
-    · rw [mem_support_pickOp_iff] at h; obtain ⟨_, _, rfl⟩ := h; simp [LExpr.getVars]
-    · simp [LExpr.getVars]
+    · rw [mem_support_pickOp_iff] at h; obtain ⟨_, _, rfl⟩ := h; simp
+    · simp [LExpr.strConstOf]
   · rcases he with ⟨_, he⟩ | ⟨_, he⟩
     · exact StrataGenerators.IndirSupport.genIndir_getVars_subset octx _ _ _ hArg _ e he
     · exact hArg _ e he
@@ -3568,18 +3569,18 @@ theorem genLExprBase_fvars_subset (fctx : FVarCtx) (octx : OpCtx) (pctx : PolyOp
     simp only [mem_support_pure_iff, genLExprBase, mem_support_oneOf_iff, List.mem_cons, List.not_mem_nil,
       or_false, exists_eq_or_imp, exists_eq_left, mem_support_oneOf_pair_iff, SPMF.mem_support_dite_iff] at he
     rcases he with (rfl | rfl) | ((⟨_, h⟩ | ⟨_, rfl | rfl⟩) | ((⟨hf, h⟩ | ⟨_, rfl | rfl⟩) | (⟨_, h⟩ | ⟨_, rfl | rfl⟩)))
-    · simp [LExpr.getVars]
-    · simp [LExpr.getVars]
+    · simp [LExpr.getVars, LExpr.boolConst]
+    · simp [LExpr.getVars, LExpr.boolConst]
     · rw [mem_support_pickBVar_iff] at h; obtain ⟨i, _, rfl⟩ := h; simp [LExpr.getVars]
-    · simp [LExpr.getVars]
-    · simp [LExpr.getVars]
+    · simp [LExpr.getVars, LExpr.boolConst]
+    · simp [LExpr.getVars, LExpr.boolConst]
     · rw [mem_support_pickFVar_iff] at h; obtain ⟨name, hmem, rfl⟩ := h
       exact getVars_fvar_subset fctx _ name hmem
-    · simp [LExpr.getVars]
-    · simp [LExpr.getVars]
+    · simp [LExpr.getVars, LExpr.boolConst]
+    · simp [LExpr.getVars, LExpr.boolConst]
     · rw [mem_support_pickOp_iff] at h; obtain ⟨nm, _, rfl⟩ := h; simp [LExpr.getVars]
-    · simp [LExpr.getVars]
-    · simp [LExpr.getVars]
+    · simp [LExpr.getVars, LExpr.boolConst]
+    · simp [LExpr.getVars, LExpr.boolConst]
   case h_5 =>
     replace he : e ∈ SPMF.support (genLExprBase (G := SPMF) fctx octx pctx tvars bctx 0 .int) := by
       rw [genLExprBase.eq_def]; exact he
@@ -3588,18 +3589,18 @@ theorem genLExprBase_fvars_subset (fctx : FVarCtx) (octx : OpCtx) (pctx : PolyOp
       or_false, exists_eq_or_imp, exists_eq_left, mem_support_oneOf_pair_iff, SPMF.mem_support_bind_iff, SPMF.mem_support_pure_iff,
       SPMF.mem_support_dite_iff] at he
     rcases he with (⟨k, _, rfl⟩ | ⟨k, _, rfl⟩) | ((⟨_, h⟩ | ⟨_, ⟨k, _, rfl⟩ | ⟨k, _, rfl⟩⟩) | ((⟨hf, h⟩ | ⟨_, ⟨k, _, rfl⟩ | ⟨k, _, rfl⟩⟩) | (⟨_, h⟩ | ⟨_, ⟨k, _, rfl⟩ | ⟨k, _, rfl⟩⟩)))
-    · simp [LExpr.getVars]
-    · simp [LExpr.getVars]
+    · simp [LExpr.getVars, LExpr.intConst]
+    · simp [LExpr.getVars, LExpr.intConst]
     · rw [mem_support_pickBVar_iff] at h; obtain ⟨i, _, rfl⟩ := h; simp [LExpr.getVars]
-    · simp [LExpr.getVars]
-    · simp [LExpr.getVars]
+    · simp [LExpr.getVars, LExpr.intConst]
+    · simp [LExpr.getVars, LExpr.intConst]
     · rw [mem_support_pickFVar_iff] at h; obtain ⟨name, hmem, rfl⟩ := h
       exact getVars_fvar_subset fctx _ name hmem
-    · simp [LExpr.getVars]
-    · simp [LExpr.getVars]
+    · simp [LExpr.getVars, LExpr.intConst]
+    · simp [LExpr.getVars, LExpr.intConst]
     · rw [mem_support_pickOp_iff] at h; obtain ⟨nm, _, rfl⟩ := h; simp [LExpr.getVars]
-    · simp [LExpr.getVars]
-    · simp [LExpr.getVars]
+    · simp [LExpr.getVars, LExpr.intConst]
+    · simp [LExpr.getVars, LExpr.intConst]
   case h_11 =>
     replace he : e ∈ SPMF.support (genLExprBase (G := SPMF) fctx octx pctx tvars bctx 0 .real) := by
       rw [genLExprBase.eq_def]; exact he
@@ -3608,14 +3609,14 @@ theorem genLExprBase_fvars_subset (fctx : FVarCtx) (octx : OpCtx) (pctx : PolyOp
       or_false, exists_eq_or_imp, exists_eq_left, mem_support_oneOf_pair_iff, SPMF.mem_support_bind_iff, SPMF.mem_support_pure_iff,
       SPMF.mem_support_dite_iff] at he
     rcases he with ⟨r, _, rfl⟩ | ((⟨_, h⟩ | ⟨_, ⟨r, _, rfl⟩⟩) | ((⟨hf, h⟩ | ⟨_, ⟨r, _, rfl⟩⟩) | (⟨_, h⟩ | ⟨_, ⟨r, _, rfl⟩⟩)))
-    · simp [LExpr.getVars]
+    · simp [LExpr.getVars, LExpr.rationalConst]
     · rw [mem_support_pickBVar_iff] at h; obtain ⟨i, _, rfl⟩ := h; simp [LExpr.getVars]
-    · simp [LExpr.getVars]
+    · simp [LExpr.getVars, LExpr.rationalConst]
     · rw [mem_support_pickFVar_iff] at h; obtain ⟨name, hmem, rfl⟩ := h
       exact getVars_fvar_subset fctx _ name hmem
-    · simp [LExpr.getVars]
+    · simp [LExpr.getVars, LExpr.rationalConst]
     · rw [mem_support_pickOp_iff] at h; obtain ⟨nm, _, rfl⟩ := h; simp [LExpr.getVars]
-    · simp [LExpr.getVars]
+    · simp [LExpr.getVars, LExpr.rationalConst]
   case h_13 n =>
     replace he : e ∈ SPMF.support (genLExprBase (G := SPMF) fctx octx pctx tvars bctx 0 (.bitvec n)) := by
       rw [genLExprBase.eq_def]; exact he
@@ -3623,14 +3624,14 @@ theorem genLExprBase_fvars_subset (fctx : FVarCtx) (octx : OpCtx) (pctx : PolyOp
       or_false, exists_eq_or_imp, exists_eq_left, mem_support_oneOf_pair_iff, SPMF.mem_support_bind_iff, SPMF.mem_support_pure_iff,
       SPMF.mem_support_dite_iff] at he
     rcases he with ⟨k, _, rfl⟩ | ((⟨_, h⟩ | ⟨_, ⟨k, _, rfl⟩⟩) | ((⟨hf, h⟩ | ⟨_, ⟨k, _, rfl⟩⟩) | (⟨_, h⟩ | ⟨_, ⟨k, _, rfl⟩⟩)))
-    · simp [LExpr.getVars]
+    · simp [LExpr.getVars, LExpr.bitvecConst]
     · rw [mem_support_pickBVar_iff] at h; obtain ⟨i, _, rfl⟩ := h; simp [LExpr.getVars]
-    · simp [LExpr.getVars]
+    · simp [LExpr.getVars, LExpr.bitvecConst]
     · rw [mem_support_pickFVar_iff] at h; obtain ⟨name, hmem, rfl⟩ := h
       exact getVars_fvar_subset fctx _ name hmem
-    · simp [LExpr.getVars]
+    · simp [LExpr.getVars, LExpr.bitvecConst]
     · rw [mem_support_pickOp_iff] at h; obtain ⟨nm, _, rfl⟩ := h; simp [LExpr.getVars]
-    · simp [LExpr.getVars]
+    · simp [LExpr.getVars, LExpr.bitvecConst]
   case h_4 n =>
     -- bool, depth n+1
     replace he : e ∈ SPMF.support (genLExprBase (G := SPMF) fctx octx pctx tvars bctx (n + 1) .bool) := by
@@ -3673,7 +3674,7 @@ theorem genLExprBase_fvars_subset (fctx : FVarCtx) (octx : OpCtx) (pctx : PolyOp
     rcases hg with ⟨_, rfl⟩ | ⟨_, rfl⟩ | ⟨_, rfl⟩ | ⟨_, rfl⟩ | ⟨_, rfl⟩ | ⟨_, rfl⟩ | ⟨_, rfl⟩ | ⟨_, rfl⟩ | ⟨_, rfl⟩ | ⟨_, rfl⟩ | ⟨_, rfl⟩ <;>
     simp only [genBoolConst, genApp, genIte, genEq, genQuant, mem_support_oneOf_pair_iff, SPMF.mem_support_bind_iff,
       SPMF.mem_support_pure_iff, SPMF.mem_support_dite_iff] at he
-    · rcases he with rfl | rfl <;> simp [LExpr.getVars]
+    · rcases he with rfl | rfl <;> simp [LExpr.getVars, LExpr.boolConst]
     · obtain ⟨τ', hτ'm, arg, harg, fn, hfn, rfl⟩ := he
       simp only [LExpr.getVars]
       exact List.append_subset.mpr
@@ -3703,17 +3704,17 @@ theorem genLExprBase_fvars_subset (fctx : FVarCtx) (octx : OpCtx) (pctx : PolyOp
          genLExprBase_fvars_subset fctx octx pctx tvars (τ' :: bctx) n _ _ hbody⟩
     · rcases he with ⟨_, h⟩ | ⟨_, rfl | rfl⟩
       · rw [mem_support_pickBVar_iff] at h; obtain ⟨i, _, rfl⟩ := h; simp [LExpr.getVars]
-      · simp [LExpr.getVars]
-      · simp [LExpr.getVars]
+      · simp [LExpr.getVars, LExpr.boolConst]
+      · simp [LExpr.getVars, LExpr.boolConst]
     · rcases he with ⟨hf, h⟩ | ⟨_, rfl | rfl⟩
       · rw [mem_support_pickFVar_iff] at h; obtain ⟨name, hmem, rfl⟩ := h
         exact getVars_fvar_subset fctx _ name hmem
-      · simp [LExpr.getVars]
-      · simp [LExpr.getVars]
+      · simp [LExpr.getVars, LExpr.boolConst]
+      · simp [LExpr.getVars, LExpr.boolConst]
     · rcases he with ⟨_, h⟩ | ⟨_, rfl | rfl⟩
       · rw [mem_support_pickOp_iff] at h; obtain ⟨nm, _, rfl⟩ := h; simp [LExpr.getVars]
-      · simp [LExpr.getVars]
-      · simp [LExpr.getVars]
+      · simp [LExpr.getVars, LExpr.boolConst]
+      · simp [LExpr.getVars, LExpr.boolConst]
     -- The Indir branch.
     · rcases he with ⟨_, he⟩ | ⟨_, he⟩
       · exact StrataGenerators.IndirSupport.genIndir_getVars_subset octx _ _ _
@@ -3757,7 +3758,7 @@ theorem genLExprBase_fvars_subset (fctx : FVarCtx) (octx : OpCtx) (pctx : PolyOp
     rcases hg with ⟨_, rfl⟩ | ⟨_, rfl⟩ | ⟨_, rfl⟩ | ⟨_, rfl⟩ | ⟨_, rfl⟩ | ⟨_, rfl⟩ | ⟨_, rfl⟩ | ⟨_, rfl⟩ <;>
     simp only [genIntConst, genApp, genIte, mem_support_oneOf_pair_iff, SPMF.mem_support_bind_iff,
       SPMF.mem_support_pure_iff, SPMF.mem_support_dite_iff] at he
-    · rcases he with ⟨k, _, rfl⟩ | ⟨k, _, rfl⟩ <;> simp [LExpr.getVars]
+    · rcases he with ⟨k, _, rfl⟩ | ⟨k, _, rfl⟩ <;> simp [LExpr.getVars, LExpr.intConst]
     · obtain ⟨τ', hτ'm, arg, harg, fn, hfn, rfl⟩ := he
       simp only [LExpr.getVars]
       exact List.append_subset.mpr
@@ -3772,17 +3773,17 @@ theorem genLExprBase_fvars_subset (fctx : FVarCtx) (octx : OpCtx) (pctx : PolyOp
          genLExprBase_fvars_subset fctx octx pctx tvars bctx n _ _ he'⟩
     · rcases he with ⟨_, h⟩ | ⟨_, ⟨k, _, rfl⟩ | ⟨k, _, rfl⟩⟩
       · rw [mem_support_pickBVar_iff] at h; obtain ⟨i, _, rfl⟩ := h; simp [LExpr.getVars]
-      · simp [LExpr.getVars]
-      · simp [LExpr.getVars]
+      · simp [LExpr.getVars, LExpr.intConst]
+      · simp [LExpr.getVars, LExpr.intConst]
     · rcases he with ⟨hf, h⟩ | ⟨_, ⟨k, _, rfl⟩ | ⟨k, _, rfl⟩⟩
       · rw [mem_support_pickFVar_iff] at h; obtain ⟨name, hmem, rfl⟩ := h
         exact getVars_fvar_subset fctx _ name hmem
-      · simp [LExpr.getVars]
-      · simp [LExpr.getVars]
+      · simp [LExpr.getVars, LExpr.intConst]
+      · simp [LExpr.getVars, LExpr.intConst]
     · rcases he with ⟨_, h⟩ | ⟨_, ⟨k, _, rfl⟩ | ⟨k, _, rfl⟩⟩
       · rw [mem_support_pickOp_iff] at h; obtain ⟨nm, _, rfl⟩ := h; simp [LExpr.getVars]
-      · simp [LExpr.getVars]
-      · simp [LExpr.getVars]
+      · simp [LExpr.getVars, LExpr.intConst]
+      · simp [LExpr.getVars, LExpr.intConst]
     -- The Indir branch.
     · rcases he with ⟨_, he⟩ | ⟨_, he⟩
       · exact StrataGenerators.IndirSupport.genIndir_getVars_subset octx _ _ _
@@ -3826,7 +3827,7 @@ theorem genLExprBase_fvars_subset (fctx : FVarCtx) (octx : OpCtx) (pctx : PolyOp
     rcases hg with ⟨_, rfl⟩ | ⟨_, rfl⟩ | ⟨_, rfl⟩ | ⟨_, rfl⟩ | ⟨_, rfl⟩ | ⟨_, rfl⟩ | ⟨_, rfl⟩ | ⟨_, rfl⟩ <;>
     simp only [genRealConst, genApp, genIte, mem_support_oneOf_pair_iff, SPMF.mem_support_bind_iff,
       SPMF.mem_support_pure_iff, SPMF.mem_support_dite_iff] at he
-    · obtain ⟨r, _, rfl⟩ := he; simp [LExpr.getVars]
+    · obtain ⟨r, _, rfl⟩ := he; simp [LExpr.getVars, LExpr.rationalConst]
     · obtain ⟨τ', hτ'm, arg, harg, fn, hfn, rfl⟩ := he
       simp only [LExpr.getVars]
       exact List.append_subset.mpr
@@ -3841,14 +3842,14 @@ theorem genLExprBase_fvars_subset (fctx : FVarCtx) (octx : OpCtx) (pctx : PolyOp
          genLExprBase_fvars_subset fctx octx pctx tvars bctx n _ _ he'⟩
     · rcases he with ⟨_, h⟩ | ⟨_, ⟨r, _, rfl⟩⟩
       · rw [mem_support_pickBVar_iff] at h; obtain ⟨i, _, rfl⟩ := h; simp [LExpr.getVars]
-      · simp [LExpr.getVars]
+      · simp [LExpr.getVars, LExpr.rationalConst]
     · rcases he with ⟨hf, h⟩ | ⟨_, ⟨r, _, rfl⟩⟩
       · rw [mem_support_pickFVar_iff] at h; obtain ⟨name, hmem, rfl⟩ := h
         exact getVars_fvar_subset fctx _ name hmem
-      · simp [LExpr.getVars]
+      · simp [LExpr.getVars, LExpr.rationalConst]
     · rcases he with ⟨_, h⟩ | ⟨_, ⟨r, _, rfl⟩⟩
       · rw [mem_support_pickOp_iff] at h; obtain ⟨nm, _, rfl⟩ := h; simp [LExpr.getVars]
-      · simp [LExpr.getVars]
+      · simp [LExpr.getVars, LExpr.rationalConst]
     -- The Indir branch.
     · rcases he with ⟨_, he⟩ | ⟨_, he⟩
       · exact StrataGenerators.IndirSupport.genIndir_getVars_subset octx _ _ _
@@ -3892,7 +3893,7 @@ theorem genLExprBase_fvars_subset (fctx : FVarCtx) (octx : OpCtx) (pctx : PolyOp
     rcases hg with ⟨_, rfl⟩ | ⟨_, rfl⟩ | ⟨_, rfl⟩ | ⟨_, rfl⟩ | ⟨_, rfl⟩ | ⟨_, rfl⟩ | ⟨_, rfl⟩ | ⟨_, rfl⟩ <;>
     simp only [genBitvecConst, genApp, genIte, SPMF.mem_support_bind_iff,
       SPMF.mem_support_pure_iff, SPMF.mem_support_dite_iff] at he
-    · obtain ⟨k, _, rfl⟩ := he; simp [LExpr.getVars]
+    · obtain ⟨k, _, rfl⟩ := he; simp [LExpr.getVars, LExpr.bitvecConst]
     · obtain ⟨τ', hτ'm, arg, harg, fn, hfn, rfl⟩ := he
       simp only [LExpr.getVars]
       exact List.append_subset.mpr
@@ -3907,14 +3908,14 @@ theorem genLExprBase_fvars_subset (fctx : FVarCtx) (octx : OpCtx) (pctx : PolyOp
          genLExprBase_fvars_subset fctx octx pctx tvars bctx m _ _ he'⟩
     · rcases he with ⟨_, h⟩ | ⟨_, ⟨k, _, rfl⟩⟩
       · rw [mem_support_pickBVar_iff] at h; obtain ⟨i, _, rfl⟩ := h; simp [LExpr.getVars]
-      · simp [LExpr.getVars]
+      · simp [LExpr.getVars, LExpr.bitvecConst]
     · rcases he with ⟨hf, h⟩ | ⟨_, ⟨k, _, rfl⟩⟩
       · rw [mem_support_pickFVar_iff] at h; obtain ⟨name, hmem, rfl⟩ := h
         exact getVars_fvar_subset fctx _ name hmem
-      · simp [LExpr.getVars]
+      · simp [LExpr.getVars, LExpr.bitvecConst]
     · rcases he with ⟨_, h⟩ | ⟨_, ⟨k, _, rfl⟩⟩
       · rw [mem_support_pickOp_iff] at h; obtain ⟨nm, _, rfl⟩ := h; simp [LExpr.getVars]
-      · simp [LExpr.getVars]
+      · simp [LExpr.getVars, LExpr.bitvecConst]
     -- The Indir branch.
     · rcases he with ⟨_, he⟩ | ⟨_, he⟩
       · exact StrataGenerators.IndirSupport.genIndir_getVars_subset octx _ _ _

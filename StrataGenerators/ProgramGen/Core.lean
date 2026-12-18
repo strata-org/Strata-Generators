@@ -19,7 +19,7 @@ namespace Lambda
     Strata gives the *total* `LContext.addFactoryFunction`, which changes nothing after a clash of two names.
     The generator needs the form that gives an error, because that form is the gate that the program checker
     applies, and `FactoryExtendedBy` of `ProgramTypeSpec` describes exactly its successful outcome. This
-    definition is a wrapper over `Factory.tryPush`, which Strata does give. -/
+    definition is a wrapper over `FactoryG.tryPush`, which Strata does give. -/
 def LContext.addFactoryFunctionWithError (C : LContext CoreLParams) (fn : LFunc CoreLParams) :
     Except Strata.Message (LContext CoreLParams) := do
   .ok { C with functions := (← C.functions.tryPush fn) }
@@ -73,7 +73,7 @@ construction.
 namespace ProgramGen
 
 /-- Working `LExpr` type shared with the expression generator (unit metadata,
-    monotype annotations); definitionally `LExpr CoreLParams.mono`. -/
+    monotype annotations); definitionally `Core.CoreExpr`. -/
 abbrev PExpr := LExpr'
 
 /-! ## Per-kind declaration builders
@@ -219,11 +219,11 @@ declaration of a constant for each element, and the `distinct` assertion then na
 function c₀ () : τ;   function c₁ () : τ;   distinct [d]: [c₀, c₁];
 ```
 
-An annotated *free* variable is also well typed under the annotated specification, because `HasTypeA.fvar`
-takes the type of a free variable from its annotation alone and reads no scope. No legal Core program can bind
-such a variable at the top level, so `LExpr.resolve` rejects one. `HasTypeA.op` reads only an annotation, as
-`HasTypeA.fvar` does, so soundness is
-discharged just as cheaply, by a term the checker can also resolve.
+An annotated *free* variable is also well typed under the annotated specification, because
+`HasTypeA.read` takes the type of a free variable from its annotation alone and reads no scope. No
+legal Core program can bind such a variable at the top level, so `LExpr.resolve` rejects one.
+`HasTypeA.op` reads only an annotation, as `HasTypeA.read` does, so soundness is discharged just as
+cheaply, by a term the checker can also resolve.
 
 The element type `τ` is drawn over `tyParams := []`, hence *ground*, which is also
 what each constant's `FuncHasType'.noUndeclaredVars` needs (a constant declares no

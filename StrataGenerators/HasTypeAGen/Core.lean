@@ -50,7 +50,7 @@ abbrev LExprParamsT' : LExprParamsT := LExprParams.mono LExprParams'
 instance : DecidableEq Unit := instDecidableEqPUnit
 
 /-- The expression type of this package: an `LExpr` with Core metadata and monotype annotations. -/
-abbrev LExpr' := LExpr LExprParamsT'
+abbrev LExpr' := LExprM LExprParams'
 
 instance : BEq LMonoTy := instBEqOfDecidableEq
 
@@ -174,7 +174,7 @@ def monoTyDepth : LMonoTy → Nat
 -- ── Well-typing relation ─────────────────────────────────────────────
 
 /-- The `HasTypeA` typing judgment of Strata, at the parameter types of this package. -/
-abbrev HasTypeA' := LExpr.HasTypeA (T := LExprParams')
+abbrev HasTypeA' := LExpr.HasTypeA (T := LExprParams') (L := Identifier Unit) (I := Unit)
 
 -- ── Helpers ──────────────────────────────────────────────────────────
 
@@ -198,11 +198,12 @@ def pickBVar [Gen G] (bctx : BVarCtx) (τ : LMonoTy)
 def fvarsOfType (fctx : FVarCtx) (τ : LMonoTy) : List String :=
   fctx.filterMap (fun (x, ty) => if ty == τ then some x else none)
 
-/-- Draw a uniformly random free variable of the type `τ` from `fctx`. The `fvar` node holds the type
-    annotation `(some τ)`, so `HasTypeA` can type check it with no external environment. -/
+/-- Draw a uniformly random free variable of the type `τ` from `fctx`. The `read` node holds the
+    type annotation `(some τ)`, so `HasTypeA` can type check it with no external environment. -/
 def pickFVar [Gen G] (fctx : FVarCtx) (τ : LMonoTy)
     (h : (fvarsOfType fctx τ).length > 0) : G LExpr' :=
-  have hne : (fvarsOfType fctx τ).map (fun name => LExpr.fvar genLoc ⟨name, ()⟩ (some τ)) ≠ [] := by
+  have hne : (fvarsOfType fctx τ).map
+      (fun name => (LExpr.read genLoc ⟨name, ()⟩ (some τ) : LExpr')) ≠ [] := by
     simp [List.map_eq_nil_iff]
     exact List.length_pos_iff.mp h
   elements _ hne
