@@ -164,8 +164,8 @@ theorem genDeclAxiom_complete {s : GenState} {b : Bounds} {nm : String} {e : PEx
     gives the membership in `genFunction`'s support. -/
 theorem genDeclFunction_complete {s : GenState} {b : Bounds} {nm : String} {func : Function}
     {s' : GenState}
-    (hfunc : func ∈ SPMF.support (genFunction (G := SPMF) [] s.octx b.funcDepth s.derivedPctx
-      (fun _ => false) s.dtCons))
+    (hfunc : func ∈ SPMF.support (genFunction (G := SPMF) [] s.octx b.funcDepth
+      (s.bodyPctx b.allBodyPolyOps) (fun _ => false) s.dtCons))
     (hname : func.name = ⟨nm, ()⟩) (hnonrec : func.isRecursive = false)
     (hmeasure : func.measure = none)
     (hnm : nm ∈ SPMF.support (DatatypeGen.genFreshName (G := SPMF) s.reserved))
@@ -196,7 +196,8 @@ def procStepState (s : GenState) (proc : Procedure) (nm : String) : GenState :=
     support. -/
 theorem genDeclProcedure_complete {s : GenState} {b : Bounds} {proc : Procedure} {nm : String}
     (hproc : proc ∈ SPMF.support (StrataGenerators.Procedure.genProcedure (G := SPMF) s.octx s.procs
-      s.C s.Γ b.procSize b.procLen s.derivedPctx (maxStmtSeqLen := b.maxStmtSeqLen)))
+      s.C s.Γ b.procSize b.procLen (s.bodyPctx b.allBodyPolyOps)
+      (maxStmtSeqLen := b.maxStmtSeqLen)))
     (hname : proc.header.name = ⟨nm, ()⟩)
     (hnm : nm ∈ SPMF.support (DatatypeGen.genFreshName (G := SPMF) s.reserved))
     (hnmAllowed : isAllowedName nm = true) :
@@ -236,8 +237,9 @@ theorem genDeclRecFuncBlock_complete {s : GenState} {b : Bounds} {names : List S
       s.dtCons))
     (hstub : s.registerFuncs (funcs.map funcStub) = some sStub)
     (hparts : ∀ f ∈ funcs, f ∈ SPMF.support (genFuncParts (G := SPMF) (pure true) []
-      sStub.octx b.funcDepth ((funcs.map funcStub).filterMap funcPolyOpEntry ++ s.derivedPctx)
-      s.dtCons (funcStub f)))
+      sStub.octx b.funcDepth
+      ((funcs.map funcStub).filterMap funcPolyOpEntry ++ s.bodyPctx b.allBodyPolyOps) s.dtCons
+      (funcStub f)))
     (hnoInline : ∀ f ∈ funcs, ∀ a ∈ f.attr, a ≠ .inline)
     (hreg : s.registerFuncs funcs = some s₁) :
     ([.recFuncBlock funcs .empty], { s₁ with reserved := names ++ s.reserved }) ∈
@@ -253,7 +255,8 @@ theorem genDeclRecFuncBlock_complete {s : GenState} {b : Bounds} {names : List S
       (List.forall₂_map_right_iff.mpr (List.forall₂_same.mpr hsigs))
   have hparts₂ : List.Forall₂ (fun f st => f ∈ SPMF.support
       (genFuncParts (G := SPMF) (pure true) [] sStub.octx b.funcDepth
-        ((funcs.map funcStub).filterMap funcPolyOpEntry ++ s.derivedPctx) s.dtCons st))
+        ((funcs.map funcStub).filterMap funcPolyOpEntry ++ s.bodyPctx b.allBodyPolyOps) s.dtCons
+        st))
       funcs (funcs.map funcStub) :=
     List.forall₂_map_right_iff.mpr (List.forall₂_same.mpr hparts)
   simp only [genDeclRecFuncBlock, mem_support_bind_iff]

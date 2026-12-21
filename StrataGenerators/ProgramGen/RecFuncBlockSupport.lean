@@ -68,7 +68,8 @@ theorem genDeclRecFuncBlock_support {s : GenState} {b : Bounds} {ds : List Decl}
         (fun _ => false) s.dtCons)) stubs names ∧
       s.registerFuncs stubs = some sStub ∧
       List.Forall₂ (fun f st => f ∈ SPMF.support (genFuncParts (G := SPMF) (pure true) []
-        sStub.octx b.funcDepth (stubs.filterMap funcPolyOpEntry ++ s.derivedPctx) s.dtCons st))
+        sStub.octx b.funcDepth (stubs.filterMap funcPolyOpEntry ++ s.bodyPctx b.allBodyPolyOps)
+        s.dtCons st))
         drawn stubs ∧
       s.registerFuncs (drawn.map dropInline) = some s₁ ∧
       ds = [.recFuncBlock (drawn.map dropInline) .empty] ∧

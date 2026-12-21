@@ -319,6 +319,10 @@ def classifyDerivedOp (block : MutualDatatype Unit) (name : String) : DerivedOpF
     one of the three families that the documentation of the language describes, and the four families here are
     exactly those. -/
 structure DerivedOpFamilies where
+  /-- Whether expressions may call the eliminators of a datatype. Off by default (see
+      `DerivedOpFamilies`): default runs then call no eliminator. `genProgram_complete` covers
+      programs that call an eliminator, at bounds with `elim := true`, and
+      `genProgram_complete_noElim` covers the default families for programs that call none. -/
   elim : Bool := false
   constr : Bool := true
   tester : Bool := true

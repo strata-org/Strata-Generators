@@ -38,7 +38,9 @@ The declaration fold threads:
   of an abstract type grows that pool.
 * `octx` and `pctx` hold the vocabularies of the operators that the generation of an expression uses. Each
   declaration of a function grows one of them: `octx` for a monomorphic function, and `pctx` for a
-  polymorphic one. Therefore a later body can call each function that the program declares. -/
+  polymorphic one. Therefore a later axiom can call each function that the program declares, and so
+  can a later function or procedure body when `Bounds.allBodyPolyOps` is on. Otherwise such a body
+  can call only the monomorphic ones. -/
 
 structure GenState where
   C : LContext CoreLParams
@@ -76,15 +78,16 @@ structure GenState where
       *schemes*, which `adtDerivedPolyOps` gives. That form is what makes the accessors and the testers of a
       *polymorphic* datatype reachable, because `IndirPoly` unifies the result type of a scheme against the
       target, and it does not compare two types for equality. Each **declaration of a polymorphic function**
-      also registers here, and not in `octx`, so a later body can call each declared function, and not the
-      monomorphic ones only.
+      also registers here, and not in `octx`, so a later axiom, or a later body when
+      `Bounds.allBodyPolyOps` is on, can call each declared function, and not the monomorphic ones
+      only.
 
       Every scheme here is the registered, closed scheme of a function of `C` (`Inv.exprCtx`,
       `Inv.polysClosed`). -/
   pctx : PolyOpCtx
   /-- The polymorphic schemes that a datatype derives, and nothing else. This field is `pctx` without the
       primitives of Core. The generator gives this field, and not `pctx`, to the body of a *function* and of a
-      *procedure*.
+      *procedure*, unless `Bounds.allBodyPolyOps` asks for the whole of `pctx`.
 
       The whole of `pctx` would give such a body the primitive schemes of Core, such as `Sequence.map`,
       `select` and `update`. That cost is high against its value. `IndirPoly` renames each bound type variable,
@@ -170,7 +173,28 @@ structure Bounds where
       may call: constructors, testers, and safe/unsafe field accessors by default;
       eliminators excluded (see `DerivedOpFamilies`). -/
   derivedFamilies : DerivedOpFamilies := {}
+  /-- Whether function and procedure bodies draw polymorphic operators from every scheme of the
+      state (`GenState.pctx`), and not only from the derived schemes of datatypes
+      (`GenState.derivedPctx`). Off by default, since the whole of `pctx` makes sampling a body
+      much slower: default runs then never call a primitive polymorphic function of Core, such as
+      `Sequence.length`, or a declared polymorphic function, from a body outside its own recursive
+      block. `genProgram_complete_allBodyPolyOps`, and not `genProgram_complete`, covers programs
+      with such bodies, at bounds with this flag on. -/
+  allBodyPolyOps : Bool := false
   deriving Inhabited
+
+/-- The polymorphic operators that a function or procedure body draws from: every scheme of the
+    state when `allBody` holds, and otherwise the derived schemes of datatypes. -/
+def GenState.bodyPctx (s : GenState) (allBody : Bool) : PolyOpCtx :=
+  if allBody then s.pctx else s.derivedPctx
+
+/-- Every polymorphic operator that a body draws from is a scheme of `pctx` or of `derivedPctx`. -/
+theorem GenState.mem_bodyPctx {s : GenState} {allBody : Bool} {p : String × LTy}
+    (h : p ∈ s.bodyPctx allBody) : p ∈ s.pctx ++ s.derivedPctx := by
+  unfold GenState.bodyPctx at h
+  split at h
+  · exact List.mem_append_left _ h
+  · exact List.mem_append_right _ h
 
 /-! ## Emitting declarations while threading state
 
@@ -486,11 +510,13 @@ def genDeclDistinct [Gen G] (s : GenState) (b : Bounds) : G StepResult := do
     that name.
 
     Registration goes to `octx` for a monomorphic function and to `pctx` for a
-    polymorphic one, so **every** declared function becomes callable rather than only
-    the monomorphic minority (measured: 44 of 158 declared functions are
+    polymorphic one, so every declared function becomes callable from a later axiom, and
+    from a later body when `Bounds.allBodyPolyOps` is on, rather than only the monomorphic
+    minority (measured: 44 of 158 declared functions are
     monomorphic, so the `pctx` half covers the other 114). -/
 def genDeclFunction [Gen G] (s : GenState) (b : Bounds) : G StepResult := do
-  let func₀ ← genFunction [] s.octx b.funcDepth s.derivedPctx (fun _ => false) s.dtCons
+  let func₀ ← genFunction [] s.octx b.funcDepth (s.bodyPctx b.allBodyPolyOps) (fun _ => false)
+    s.dtCons
   let name ← genDeclName s.reserved
   let func := { func₀ with name := ⟨name, ()⟩, isRecursive := false, measure := none }
   match s.registerFuncs [func] with
@@ -514,7 +540,7 @@ def genDeclRecFuncBlock [Gen G] (s : GenState) (b : Bounds) : G StepResult := do
   match s.registerFuncs stubs with
   | none => pure ([], s)
   | some sStub =>
-    let pctx := stubs.filterMap funcPolyOpEntry ++ s.derivedPctx
+    let pctx := stubs.filterMap funcPolyOpEntry ++ s.bodyPctx b.allBodyPolyOps
     let drawn ← stubs.mapM (genFuncParts (pure true) [] sStub.octx b.funcDepth pctx s.dtCons)
     let funcs := drawn.map dropInline
     match s.registerFuncs funcs with
@@ -534,7 +560,8 @@ def genDeclRecFuncBlock [Gen G] (s : GenState) (b : Bounds) : G StepResult := do
     longest common prefix of `inputs`/`outputs`, which is exact for a generated
     procedure (see `commonPrefix` in `ProgramGen.Core`). -/
 def genDeclProcedure [Gen G] (s : GenState) (b : Bounds) : G StepResult := do
-  let proc₀ ← genProcedure s.octx s.procs s.C s.Γ b.procSize b.procLen s.derivedPctx
+  let proc₀ ← genProcedure s.octx s.procs s.C s.Γ b.procSize b.procLen
+    (s.bodyPctx b.allBodyPolyOps)
     (maxStmtSeqLen := b.maxStmtSeqLen)
   let name ← genDeclName s.reserved
   let proc := { proc₀ with header := { proc₀.header with name := ⟨name, ()⟩ } }
