@@ -208,8 +208,16 @@ keeping every intermediate program)
   equality-simplification fold) keep the type and value of a closed expression
 - Phases that keep behavior keep the concrete runs of a procedure (`runCoreEval`); phases that add
   checks may only add failed or undecided checks
+- Phase orders other than the default: the repair (`validatePipelineRepairing`) of an order one
+  edit (a dropped phase, two adjacent phases swapped, or an inserted nameable phase) from a
+  default order validates exactly, and repairing it again changes nothing; an order a few edits
+  away that validates keeps the claims above on generated programs
+  - Counterexamples found, previously unknown (see below)
 - Opt-in (`--smt`): the VC generators (`wp`, `symbolic`, `symexec`, `usp`, `uwp`), the incremental
-  back end, parallel workers, the array theory, the solver and axiom pruning do not change a verdict
+  back end, parallel workers, the array theory, the solver and axiom pruning do not change a
+  verdict; dropping a phase, or adding a rewrite phase that keeps verdicts, does not change a
+  verdict; renaming the local variables of a procedure to fresh names shaped like
+  symbolic-evaluation versions (`b@1`) keeps every verdict and obligation
 
 **Whole programs** (`program:`)
 - Round trip: a well-typed program that prints without a conversion error parses back, gives
@@ -457,6 +465,23 @@ No free variables are allowed here! Free Variables: [G]
   - A call with arguments of a function whose name a variable in scope has does not parse
     ("Expected function"): `function Z (b : bool) : regex;` and a procedure with a parameter
     `inout Z : regex` whose body calls `Z(true)`
+- An order that runs `declObligations` before `symExec` validates, but `symExec` cannot run the
+  obligations of a function precondition: `precondElim` adds a well-formedness lemma for a
+  function whose body calls a function with a precondition, `declObligations` turns the lemma
+  into an obligation unit with no parameters that asserts it over the free variable `x@1`, and
+  `symExec` stops on it ("unbound program variable(s)"). Example:
+  `function f (x : int) : int requires x == 1; { int.safeMod(1, x) }`
+- `loopElim`, `insertLoopInvariantAsserts`, `callElim` and `cfgLoopElim` refuse a program with a
+  label in the namespace they reserve for their markers, so in an order that validates and runs
+  one of them twice, the second run refuses the markers the first run wrote. Examples:
+  `procedure P (x : int) { while (x == 0) invariant [i]: true { } }` for the two loop phases, and
+  for `cfgLoopElim` with its body lowered to a control-flow graph;
+  `procedure Q () returns (r : int) {}` and `procedure P () { var y : int; call y := Q(); }` for
+  `callElim`
+- `typeCheck` checks against `Core.Factory`, not the factory of the transform state, so in an
+  order that runs it after `monomorphizeFunctions` (an order that validates after repair) it
+  cannot type a call of a copy that monomorphization made ("Cannot infer the type of this
+  operation"). Example: `function g () : Set int { Set.empty<int>() }`
 
 ## Specification bugs caught during testing
 - **(FIXED)** `The function typing spec `FuncHasType'` permits a measure (a `decreases` clause) to exist without requiring the function body to also exist, even though the executable typechecker rejects a function if it has a measure but no body

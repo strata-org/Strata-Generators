@@ -92,15 +92,17 @@ def classify (r : Core.VCResult) : Verdict :=
   | .error _ => .refused (outcomeHead r)
   | .ok _ => if r.isSuccess then .proved else .refuted
 
-/-- Runs the whole Core verification pipeline on `p` with the options `opts`. The result holds one
+/-- Runs the whole Core verification pipeline on `p` with the options `opts`, through the phases
+    of `pipeline` when it is given and the default order of `opts` otherwise. The result holds one
     entry for each obligation. The result is one cause of a refusal when the pipeline itself threw.
     `emitDatatypes` raises an `IO.userError` for a field with an arrow type, and a type error
     arrives in the same way. -/
-def verifyWithOptions (opts : Core.VerifyOptions) (p : Program) :
+def verifyWithOptions (opts : Core.VerifyOptions) (p : Program)
+    (pipeline : Option (Core.ValidatedPipeline Core.ProgramFactSet.empty) := none) :
     IO (Except String (Array Core.VCResult)) := do
   try
     IO.FS.withTempDir fun dir => do
-      let res ← (Core.verify p dir (options := opts)).toIO
+      let res ← (Core.verify p dir (options := opts) (pipeline := pipeline)).toIO
                   (fun m => IO.userError (toString (m.format none)))
       return .ok res
   catch e =>

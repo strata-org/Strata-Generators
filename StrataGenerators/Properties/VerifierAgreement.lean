@@ -11,7 +11,8 @@ proves another run must not refute, and an assertion the base run refutes must s
 obligation. Axiom pruning drops axioms, so a pruned run may fail to prove what the full run
 proves, but what it proves stays proved.
 
-Key definitions: `labelVerdicts`, `optionVariants`, `verdictDisagreements`, `agreementAction`.
+Key definitions: `labelVerdicts`, `optionVariants`, `verdictDisagreements`, `VariantRun`,
+`agreementAction`.
 -/
 
 namespace StrataGenerators.VerifierAgreement
@@ -74,17 +75,41 @@ def verdictDisagreements (base other : List (String × LabelVerdict)) (oneWay : 
       if oneWay then none else some s!"{l}: proved, refuted by the variant"
     | _, _ => none
 
+/-- A run compared with the base run. -/
+structure VariantRun where
+  /-- The label of the run. -/
+  name : String
+  /-- How the run verifies a program. -/
+  run : Program → IO (Except String (Array VCResult))
+  /-- The disagreements between the verdicts of the base run and of this run. -/
+  disagreements : List (String × LabelVerdict) → List (String × LabelVerdict) → List String
+  /-- Whether a run that raises where the base run does not is a disagreement, and is also
+      compared as a run with no obligation. -/
+  comparedOnError : Bool := false
+  /-- The programs the run is meant to change, described and recognized, to report how many
+      programs it changes. -/
+  changes : Option (String × (Program → Bool)) := none
+
+/-- A run under each of `optionVariants`, compared by `verdictDisagreements`. -/
+def optionRuns : List VariantRun :=
+  optionVariants.map fun (name, opts, oneWay) =>
+    { name, run := StrataGenerators.AdtLawsSmt.verifyWithOptions opts,
+      disagreements := fun base other => verdictDisagreements base other oneWay }
+
 /-- The disagreements over `numTrials` programs (at most 100) that `draw` makes at a size, each
-    verified under `baseOptions` and each of `optionVariants`. Prints the verdict counts, the
-    errors the runs raised, and up to three disagreeing programs. The denominator is the number
+    verified under `baseOptions` and by each run of `variants`. Prints the verdict counts, the
+    errors the runs raised, for each run the programs it raised on, the labels it compared and
+    the programs it changed, and up to three disagreeing programs. The denominator is the number
     of programs the base run verified; the property fails when that is zero. -/
-def agreementAction (draw : Nat → IO Program) (numTrials maxSize : Nat) :
+def agreementAction (draw : Nat → IO Program) (numTrials maxSize : Nat)
+    (variants : List VariantRun := optionRuns) :
     IO (Bool × Nat × Nat × Option String) := do
   let total := min numTrials 100
   let mut compared := 0
   let mut bad := 0
   let mut verdicts : List LabelVerdict := []
   let mut errors : List String := []
+  let mut tallies : List (Nat × Nat × Nat) := variants.map fun _ => (0, 0, 0)
   for i in List.range total do
     let p ← draw (i % (maxSize + 1))
     match ← StrataGenerators.AdtLawsSmt.verifyWithOptions baseOptions p with
@@ -94,18 +119,30 @@ def agreementAction (draw : Nat → IO Program) (numTrials maxSize : Nat) :
       let base := labelVerdicts baseRs
       verdicts := verdicts ++ base.map (·.2)
       let mut found : List String := []
-      for (name, opts, oneWay) in optionVariants do
-        match ← StrataGenerators.AdtLawsSmt.verifyWithOptions opts p with
-        | .error e => errors := errors ++ [s!"{name}: {e.take 100}"]
+      let mut row : List (Nat × Nat × Nat) := []
+      for v in variants do
+        let changed := if (v.changes.map (·.2 p)).getD false then 1 else 0
+        match ← v.run p with
+        | .error e =>
+          errors := errors ++ [s!"{v.name}: {e.take 100}"]
+          row := row ++ [(1, 0, changed)]
+          if v.comparedOnError then
+            found := found ++ s!"{v.name}: raised: {e.take 100}" ::
+              (v.disagreements base []).map (s!"{v.name}: " ++ ·)
         | .ok rs =>
-          found := found ++ (verdictDisagreements base (labelVerdicts rs) oneWay).map
-            (s!"{name}: " ++ ·)
+          let other := labelVerdicts rs
+          row := row ++ [(0, (base.filter fun (l, _) => (other.lookup l).isSome).length, changed)]
+          found := found ++ (v.disagreements base other).map (s!"{v.name}: " ++ ·)
+      tallies := List.zipWith (fun (a, b, c) (d, e, f) => (a + d, b + e, c + f)) tallies row
       if !found.isEmpty then
         bad := bad + 1
         if bad ≤ 3 then IO.println s!"    DISAGREE: {found}\n{p}"
   let count (v : LabelVerdict) := (verdicts.filter (· == v)).length
   IO.println s!"    {compared} of {total} programs verified; base labels: {count .proved} proved, \
     {count .refuted} refuted, {count .open} open; {errors.length} runs raised an error"
+  for (v, raised, labels, changed) in variants.zip tallies do
+    let what := (v.changes.map fun (d, _) => s!"; {changed} programs {d}").getD ""
+    IO.println s!"      {v.name}: raised on {raised} programs, compared {labels} labels{what}"
   for e in errors.eraseDups.take 5 do IO.println s!"      error: {e}"
   if compared == 0 then pure (false, 0, 0, some "no program was verified")
   else if bad == 0 then pure (true, compared, compared, none)

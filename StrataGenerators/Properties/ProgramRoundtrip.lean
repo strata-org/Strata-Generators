@@ -146,15 +146,20 @@ def typeNameIsFunctionName (p : Program) : Bool :=
   let fns := p.funcNames
   (p.typeNames ++ typeParamNames p).any fns.contains
 
-/-- Whether a procedure of `p` has a variable named like a function of `p`, every function a
-    datatype derives included, and calls that function. The parser reads the name in the
-    procedure as the variable. A call without arguments, which the printer writes bare, then
-    reads the variable, and a call with arguments does not parse ("Expected function"). -/
+/-- Whether a procedure of `p` has a variable, or a function of `p` a parameter, named like a
+    function of `p`, every function a datatype derives and the function itself included, and
+    calls that function. The parser reads the name in the declaration as the variable. A call
+    without arguments, which the printer writes bare, then reads the variable, and a call with
+    arguments does not parse ("Expected function"). -/
 def variableShadowsFunction (p : Program) : Bool :=
   let fns := p.funcNames
+  let shadows (d : Decl) (vs : List String) := vs.any fun v =>
+    fns.contains v && d.allExprs.any fun e => (Expression.opNames e).contains v
+  let fnShadows (f : Function) md := shadows (.func f md) (f.inputs.keys.map (·.name))
   p.decls.any fun
-    | .proc q md => q.varNames.any fun v =>
-        fns.contains v && (Decl.proc q md).allExprs.any fun e => (Expression.opNames e).contains v
+    | .proc q md => shadows (.proc q md) q.varNames
+    | .func f md => fnShadows f md
+    | .recFuncBlock fs md => fs.any (fnShadows · md)
     | _ => false
 
 /-- The checker's message for an expression whose type only its operator annotations fix. The
