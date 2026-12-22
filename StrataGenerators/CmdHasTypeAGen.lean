@@ -314,7 +314,8 @@ theorem genLExpr_exprWellTyped_of_known {C : LContext CoreLParams} {ts : TypeSco
     {Γ : TContext Unit} (hCorr : VarCtxCorresponds ctx Γ) (hFun : Map.Functional ctx)
     {tvars : List TyIdentifier} {depth : Nat} {τ : LMonoTy} {e : LExpr'}
     (he : e ∈ SPMF.support
-      (genLExpr (G := SPMF) (maxNumArgs := maxPolyArity) ctx.toFVarCtx octx pctx tvars [] depth τ))
+      (genLExpr (G := SPMF) (maxPolyArity := maxPolyArity) ctx.toFVarCtx octx pctx tvars [] depth
+        τ))
     (hknown : annotsKnownIn C.knownTypes e = true) : ExprWellTyped C Γ.types e τ :=
   ⟨genLExpr_sound ctx.toFVarCtx octx pctx tvars [] depth τ _ e he,
     annotsKnownIn_iff.mp hknown,
@@ -612,7 +613,7 @@ def FreshNamesDisjointFromExprs (maxPolyArity : Nat) (fctx : FVarCtx) (octx : Op
     (tvars : List TyIdentifier) (ctx : VarCtx) (depth : Nat)
     (pctx : PolyOpCtx := []) : Prop :=
   ∀ name, VarCtx.isFresh ctx ⟨name, ()⟩ = true →
-    ∀ τ e, e ∈ SPMF.support (genLExpr (G := SPMF) (maxNumArgs := maxPolyArity) fctx octx pctx
+    ∀ τ e, e ∈ SPMF.support (genLExpr (G := SPMF) (maxPolyArity := maxPolyArity) fctx octx pctx
       tvars [] depth τ) →
       (⟨name, ()⟩ : Identifier Unit) ∉ HasFvars.getFvars (P := Expression) e
 
@@ -696,7 +697,7 @@ def GenLExprComplete (maxPolyArity : Nat) (fctx : FVarCtx) (octx : OpCtx)
     (depth : Nat) : Prop :=
   ∀ τ e, LExpr.HasTypeA (T := LExprParams') [] e τ →
     e ∈ SPMF.support
-      (genLExpr (G := SPMF) (maxNumArgs := maxPolyArity) fctx octx [] tvars [] depth τ)
+      (genLExpr (G := SPMF) (maxPolyArity := maxPolyArity) fctx octx [] tvars [] depth τ)
 
 /-- `knownOrTrue` keeps an expression whose binder and operator annotations are known. -/
 theorem knownOrTrue_of_known {kt : Lambda.KnownTypes} {e : LExpr'}

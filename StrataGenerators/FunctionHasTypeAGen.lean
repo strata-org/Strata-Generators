@@ -197,7 +197,7 @@ theorem genOptExpr_mem {fctx : FVarCtx} {octx : OpCtx} {tvars : List TyIdentifie
     {τ : LMonoTy} {pctx : PolyOpCtx} {e : LExpr'}
     (ho : some e ∈ SPMF.support (genOptExpr (G := SPMF) (maxPolyArity := maxPolyArity) fctx octx
         tvars depth τ pctx)) :
-    e ∈ SPMF.support (genLExpr (G := SPMF) (maxNumArgs := maxPolyArity) fctx octx pctx tvars []
+    e ∈ SPMF.support (genLExpr (G := SPMF) (maxPolyArity := maxPolyArity) fctx octx pctx tvars []
         depth τ) := by
   simp only [genOptExpr,
     mem_support_biasedOptionGen_iff (r := 3/4) (by decide +kernel) (by decide +kernel)] at ho
@@ -263,11 +263,11 @@ theorem genPreconditions_sound {C : LContext CoreLParams} {ts : TypeScopes} {oct
       (genPreconditions (G := SPMF) (maxPolyArity := maxPolyArity) octx inputs tvars depth pctx
           ambient)) :
     ∀ p ∈ ps, ExprWellTyped C ts p.expr .bool ∧ ∀ v ∈ annotTyVars p.expr, v ∈ tvars := by
-  have hA := closureHyps_annotsOk (maxNumArgs := maxPolyArity) tvars hctx
-  have hB := closureHyps_annotTyVars (maxNumArgs := maxPolyArity) hsc
+  have hA := closureHyps_annotsOk (maxPolyArity := maxPolyArity) tvars hctx
+  have hB := closureHyps_annotTyVars (maxPolyArity := maxPolyArity) hsc
   have hdraw : ∀ τ e, LMonoTy.knownInstance τ C.knownTypes = true →
       (∀ v ∈ LMonoTy.freeVars τ, v ∈ tvars) →
-      e ∈ SPMF.support (genLExpr (G := SPMF) (maxNumArgs := maxPolyArity)
+      e ∈ SPMF.support (genLExpr (G := SPMF) (maxPolyArity := maxPolyArity)
           (inputsAsFVarCtx inputs ++ ambient) octx pctx
         tvars [] depth τ) →
       ExprWellTyped C ts e τ ∧ ∀ v ∈ annotTyVars e, v ∈ tvars :=
@@ -362,7 +362,7 @@ theorem genIntMeasure_mem {fctx : FVarCtx} {octx : OpCtx} {tvars : List TyIdenti
       (genIntMeasure (G := SPMF) (maxPolyArity := maxPolyArity) fctx octx tvars depth pctx
           inputs)) :
     measureOnFormal inputs m = true ∧
-      m ∈ SPMF.support (genLExpr (G := SPMF) (maxNumArgs := maxPolyArity) fctx octx pctx tvars []
+      m ∈ SPMF.support (genLExpr (G := SPMF) (maxPolyArity := maxPolyArity) fctx octx pctx tvars []
           depth .int) := by
   rw [genIntMeasure, mem_support_map_iff] at h
   obtain ⟨o, ho, hfo⟩ := h
@@ -383,7 +383,7 @@ theorem genMeasure_mem {dts : List (String × Nat)} {fctx : FVarCtx} {octx : OpC
       (genMeasure (G := SPMF) (maxPolyArity := maxPolyArity) dts fctx octx tvars depth pctx
           inputs)) :
     (measureOnFormal inputs m = true ∧
-      m ∈ SPMF.support (genLExpr (G := SPMF) (maxNumArgs := maxPolyArity) fctx octx pctx tvars []
+      m ∈ SPMF.support (genLExpr (G := SPMF) (maxPolyArity := maxPolyArity) fctx octx pctx tvars []
           depth .int)) ∨
       ∃ p ∈ datatypeFormals dts inputs, m = .read genLoc p.1 (some p.2) := by
   unfold genMeasure at h
@@ -615,7 +615,7 @@ theorem genFuncParts_sound (genRecursive : SPMF Bool) (fctx : FVarCtx) (octx : O
       exact List.contains_iff_mem.mp (List.all_eq_true.mp hkeep.2 v hv)
   have hdraw : ∀ τ e, LMonoTy.knownInstance τ C.knownTypes = true →
       (∀ v ∈ LMonoTy.freeVars τ, v ∈ func.typeArgs) →
-      e ∈ SPMF.support (genLExpr (G := SPMF) (maxNumArgs := maxPolyArity)
+      e ∈ SPMF.support (genLExpr (G := SPMF) (maxPolyArity := maxPolyArity)
           (funcFctx fctx func.inputs func.typeArgs)
         (opsOver func.typeArgs octx) pctx func.typeArgs [] depth τ) →
       ExprWellTyped C (funcScopes ts func) e τ ∧ ∀ v ∈ annotTyVars e, v ∈ func.typeArgs :=
@@ -627,7 +627,7 @@ theorem genFuncParts_sound (genRecursive : SPMF Bool) (fctx : FVarCtx) (octx : O
   have hpreOk := genPreconditions_sound (ambient := ambientFctx fctx func.inputs func.typeArgs)
     hctxE hscE hpre
   have hbodyMem : ∀ b, func.body = some b → b ∈ SPMF.support
-      (genLExpr (G := SPMF) (maxNumArgs := maxPolyArity)
+      (genLExpr (G := SPMF) (maxPolyArity := maxPolyArity)
       (funcFctx fctx func.inputs func.typeArgs) (opsOver func.typeArgs octx) pctx func.typeArgs []
       depth func.output) := by
     intro b hb
@@ -635,7 +635,7 @@ theorem genFuncParts_sound (genRecursive : SPMF Bool) (fctx : FVarCtx) (octx : O
     rw [hb] at hbody
     exact genOptExpr_mem hbody
   have haxMem : ∀ ax ∈ func.axioms, ax ∈ SPMF.support (genLExpr (G := SPMF)
-      (maxNumArgs := maxPolyArity)
+      (maxPolyArity := maxPolyArity)
       (funcFctx fctx func.inputs func.typeArgs) (opsOver func.typeArgs octx) pctx func.typeArgs []
       depth .bool) := by
     intro ax hax
@@ -643,7 +643,7 @@ theorem genFuncParts_sound (genRecursive : SPMF Bool) (fctx : FVarCtx) (octx : O
     exact (mem_support_listOfMaxLength_iff.mp haxioms).2 ax hax
   have hmeasMem : ∀ m, func.measure = some m →
       (measureOnFormal func.inputs m = true ∧ m ∈ SPMF.support
-          (genLExpr (G := SPMF) (maxNumArgs := maxPolyArity)
+          (genLExpr (G := SPMF) (maxPolyArity := maxPolyArity)
         (funcFctx fctx func.inputs func.typeArgs) (opsOver func.typeArgs octx) pctx func.typeArgs []
         depth .int)) ∨ ∃ p ∈ datatypeFormals dts func.inputs, m = .read genLoc p.1 (some p.2) := by
     intro m hm
@@ -690,7 +690,7 @@ theorem genFuncParts_sound (genRecursive : SPMF Bool) (fctx : FVarCtx) (octx : O
           ExprWellTyped C (funcScopes ts func) (.read genLoc p.1 (some p.2)) (.tcons n args) := by
         rw [← hty]
         exact ⟨LExpr.HasTypeA.read (by simp),
-          (closureHyps_annotsOk (maxNumArgs := maxPolyArity) func.typeArgs hctxE).fvar _
+          (closureHyps_annotsOk (maxPolyArity := maxPolyArity) func.typeArgs hctxE).fvar _
               (hfx p hpIn)⟩
       dsimp only
       exact ⟨p.2, find?_of_mem_nodup hkeysNodup hpIn, Or.inr ⟨n, args, hty, hget, htyped⟩⟩
@@ -712,7 +712,7 @@ theorem genFuncParts_sound (genRecursive : SPMF Bool) (fctx : FVarCtx) (octx : O
       exact (hpreOk p hp).2 v hv
     · rcases hmeasMem e hm with ⟨_, hmem⟩ | ⟨p, hp, rfl⟩
       · exact (hdraw .int e (knownInstance_int hctx.arities) hintVars hmem).2 v hv
-      · exact (closureHyps_annotTyVars (maxNumArgs := maxPolyArity) hscE).fvar _
+      · exact (closureHyps_annotTyVars (maxPolyArity := maxPolyArity) hscE).fvar _
           (hfx p (mem_datatypeFormals hp).1) v hv
   case notConstr => rw [hfeq]
 
@@ -832,7 +832,7 @@ theorem genInputs_complete (genTy : SPMF LMonoTy) (depth : Nat)
 theorem genOptExpr_complete (fctx : FVarCtx) (octx : OpCtx) (tvars : List TyIdentifier)
     (depth : Nat) (τ : LMonoTy) (o : Option LExpr') {pctx : PolyOpCtx}
     (ho : ∀ e, o = some e →
-      e ∈ SPMF.support (genLExpr (G := SPMF) (maxNumArgs := maxPolyArity) fctx octx pctx tvars []
+      e ∈ SPMF.support (genLExpr (G := SPMF) (maxPolyArity := maxPolyArity) fctx octx pctx tvars []
           depth τ)) :
     o ∈ SPMF.support (genOptExpr (G := SPMF) (maxPolyArity := maxPolyArity) fctx octx tvars depth
         τ pctx) := by
@@ -847,7 +847,7 @@ theorem genPreconditions_complete (octx : OpCtx)
     (depth : Nat) (ambient : FVarCtx)
     (ps : List (Strata.DL.Util.FuncPrecondition LExpr' ExprSourceLoc))
     {pctx : PolyOpCtx} (hlen : ps.length ≤ maxFuncClauses depth)
-    (hreach : ∀ p ∈ ps, p.expr ∈ SPMF.support (genLExpr (G := SPMF) (maxNumArgs := maxPolyArity)
+    (hreach : ∀ p ∈ ps, p.expr ∈ SPMF.support (genLExpr (G := SPMF) (maxPolyArity := maxPolyArity)
       (inputsAsFVarCtx inputs ++ ambient) octx pctx tvars [] depth .bool))
     (hmd : ∀ p ∈ ps, p.md = genLoc) :
     ps ∈ SPMF.support
@@ -874,11 +874,11 @@ theorem mem_support_genPrecondition_iff (octx : OpCtx)
     p ∈ SPMF.support (genPrecondition (G := SPMF) (maxPolyArity := maxPolyArity) octx inputs tvars
         depth [] ambient)
       ↔ ∃ e,
-          (e ∈ SPMF.support (genLExpr (G := SPMF) (maxNumArgs := maxPolyArity)
+          (e ∈ SPMF.support (genLExpr (G := SPMF) (maxPolyArity := maxPolyArity)
              (inputsAsFVarCtx inputs ++ ambient) octx [] tvars [] depth .bool)
            ∨ (∃ (x : Identifier Unit) (τ : LMonoTy) (e' : LExpr'),
              (x, τ) ∈ inputs.toList ∧
-             e' ∈ SPMF.support (genLExpr (G := SPMF) (maxNumArgs := maxPolyArity)
+             e' ∈ SPMF.support (genLExpr (G := SPMF) (maxPolyArity := maxPolyArity)
                (inputsAsFVarCtx inputs ++ ambient) octx [] tvars [] depth τ) ∧
              e = .eq genLoc (.read genLoc x (some τ)) e'))
           ∧ p = { expr := e, md := genLoc } := by
@@ -886,7 +886,7 @@ theorem mem_support_genPrecondition_iff (octx : OpCtx)
   · revert p; show IsSoundFor _ _
     rw [IsSoundFor.iff_obs, genPrecondition]; unfold genInputMentioningPrecond
     walk [fun τ => (isSoundFor_self_support
-      (genLExpr (G := SPMF) (maxNumArgs := maxPolyArity) (inputsAsFVarCtx inputs ++ ambient) octx
+      (genLExpr (G := SPMF) (maxPolyArity := maxPolyArity) (inputsAsFVarCtx inputs ++ ambient) octx
           [] tvars [] depth τ)).obs]
     all_goals first
       | exact ⟨_, .inl ‹_›, rfl⟩

@@ -19,20 +19,14 @@ holds for `genStmt` without a side condition of this kind.
 | `InGenShape`  | `md = default`            | `metadata_gap`   | yes             |
 | `AlphabetOk`  | name in `genIdentName`    | `label_gap`      | yes             |
 
-The docstring of each gap theorem gives the Strata Core source text of its
-counterexample. `Core.formatProgram` produced that text from the statement in the
-theorem.
+The docstring of each gap theorem gives Core source text for its counterexample.
 
 ## Two conditions that the generators satisfy
 
 Two further shapes could be a counterexample in the source of Core, and the generators reach both of them:
 
-* Each label of an `assert`, of an `assume` and of a `cover`, and each variable name of an
-  `init`, comes from `genIdentName`, whose support holds exactly the legal bare identifiers of
-  Core that are not a keyword. A generator that draws a name from `String.arbitrary` or from
-  `NonEmptyString.arbitrary` reaches an alphanumeric name only, so a name with an underscore is
-  then out of reach. One such name is `assert_0`, which the parser itself builds for an `assert`
-  with no label.
+* Each `assert`/`assume`/`cover` label and each `init` name comes from `genIdentName`, whose
+  support is exactly the non-keyword bare identifiers of Core, including the parser's `assert_0`.
 * `mkArgs` takes a mask for an interleaving, so a call such as `call p(out y, 1);` is in the image of the
   recipe. `mkArgs_out_then_in` shows that. A recipe that fixes the order as the in-out block, then each
   by-value input, then each out target, cannot reach such a call.
@@ -282,6 +276,13 @@ theorem emptyLabel_not_reachable :
   rintro ⟨⟨c, cs, hsplit, _, _⟩, _⟩
   exact absurd hsplit (by simp)
 
+-- The piped label of `assert [|x y|]: true;` is out of reach: a space is not an identifier
+-- character.
+example : "x y" ∉ SPMF.support (genIdentName (G := SPMF)) := by
+  rw [StrataGenerators.Function.mem_support_genIdentName_iff]
+  rintro ⟨hname, _⟩
+  exact absurd hname (by decide +kernel)
+
 -- ── The order of the arguments is free ───────────────────────────────
 
 /-- **The order of the arguments needs no side condition.** `mkArgs` takes a mask for an interleaving, so an
@@ -381,7 +382,7 @@ theorem otherTargetCall_mem_genCallStmtMatch (C : LContext CoreLParams) (pctx : 
       SPMF.support (genCallStmtMatch (G := SPMF) (maxPolyArity := maxPolyArity) octx tvars []
           [sigP] C callerCtx d pctx) := by
   have hone : ∃ d, (LExpr.const genLoc (.intConst 1) : LExpr') ∈ SPMF.support
-      (genLExpr (G := SPMF) (maxNumArgs := maxPolyArity) callerCtx.toFVarCtx octx pctx tvars []
+      (genLExpr (G := SPMF) (maxPolyArity := maxPolyArity) callerCtx.toFVarCtx octx pctx tvars []
           d .int) :=
     genLExpr_complete_exists _ _ _ _ _ _ _ _ (by exact .const rfl)
       trivial trivial

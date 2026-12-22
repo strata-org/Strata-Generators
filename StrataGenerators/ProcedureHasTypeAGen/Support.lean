@@ -141,10 +141,11 @@ theorem procToTCtx_insert (ctx : VarCtx) (x : Identifier Unit) (mty : LMonoTy) :
 
     - `toTCtx` is `procToTCtx`, which puts every variable in one scope; `corr` and
       `toTCtx_insert` are its lemmas.
-    - `freshNamesDisjointFromExprs_toFVarCtx` discharges the field `freshDisjoint`. That lemma holds at *each*
-      scope, because each generated free variable comes from `ctx.toFVarCtx`, whose names are the names of the
-      scope, and a fresh name of an `init` differs from each name of the scope. That fact is what
-      lets a generated procedure body genuinely *read* its parameters. -/
+    - `freshNamesDisjointFromExprs_toFVarCtx` discharges the field `freshDisjoint`. That lemma
+      holds at *each* scope, because each generated free variable comes from `ctx.toFVarCtx`,
+      whose names are the names of the scope, and a fresh name of an `init` differs from each
+      name of the scope. That fact is what lets a generated procedure body genuinely *read* its
+      parameters. -/
 def procStmtEnv (maxPolyArity : Nat) (octx : OpCtx) (tvars : List TyIdentifier)
     (pctx : PolyOpCtx := []) : GenStmtSoundEnv maxPolyArity octx tvars pctx where
   toTCtx := procToTCtx

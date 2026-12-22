@@ -223,7 +223,7 @@ theorem initChain_tyVarsWithin (news : List (Identifier Unit × LMonoTy))
 theorem annot_of_genLExpr {ctx : VarCtx} (hs : OpsScoped tvars octx pctx)
     (hctx : ∀ ty ∈ ctx.values, tyVarsWithin tvars ty = true) {d : Nat} {τ : LMonoTy}
     (hτ : tyVarsWithin tvars τ = true) {e : Expression.Expr}
-    (he : e ∈ SPMF.support (genLExpr (G := SPMF) (maxNumArgs := maxPolyArity) ctx.toFVarCtx octx
+    (he : e ∈ SPMF.support (genLExpr (G := SPMF) (maxPolyArity := maxPolyArity) ctx.toFVarCtx octx
         pctx tvars [] d τ)) :
     ∀ v ∈ annotTyVars e, v ∈ tvars :=
   genLExpr_annotTyVars (exprScoped_of_ctx hs hctx) (fun _ hv => mem_of_tyVarsWithin hτ hv) he
@@ -518,7 +518,7 @@ theorem genStmt_tyVars (hsc : OpsScoped tvars octx pctx) (procs : ProcSigCtx)
           simp only [ExprOrNondet.toList, List.mem_singleton] at he
           subst he
           exact annot_of_genLExpr hsc hctx tyVarsWithin_bool ‹_ ∈ SPMF.support
-            (genLExpr (G := SPMF) (maxNumArgs := maxPolyArity) _ _ _ _ _ _ _)›)
+            (genLExpr (G := SPMF) (maxPolyArity := maxPolyArity) _ _ _ _ _ _ _)›)
         (genStmtChain_tyVars hsc procs labels C ctx _ _ hctx hsigs _ ‹_›).1
         (genStmtChain_tyVars hsc procs labels C ctx _ _ hctx hsigs _ ‹_›).1) hctx
     | exact And.intro (StmtsTyVarsWithin.ite
@@ -545,8 +545,7 @@ theorem genStmtChain_tyVars (hsc : OpsScoped tvars octx pctx) (procs : ProcSigCt
     (result : List Statement × VarCtx)
     (hr : result ∈ SPMF.support
       (genStmtChain (G := SPMF) (maxPolyArity := maxPolyArity) octx tvars immutableVars procs
-          labels C ctx pctx size len
-        maxStmtSeqLen)) :
+        labels C ctx pctx size len maxStmtSeqLen)) :
     DeclsWithin tvars result.1 result.2 := by
   revert result; show IsSoundFor _ _; rw [IsSoundFor.iff_obs]
   cases len <;> rw [genStmtChain] <;>

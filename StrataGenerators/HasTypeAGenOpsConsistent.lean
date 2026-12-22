@@ -8,7 +8,7 @@ import Basalt.Walk.Sound
 
 open Lambda RandomChoice ArbNat ArbChar ArbString
 
-variable {maxNumArgs : Nat}
+variable {maxPolyArity : Nat}
 
 set_option linter.unusedSimpArgs false
 
@@ -285,11 +285,8 @@ theorem indir_op_opsConsistentR (F : @Factory LExprParams') (τ : LMonoTy)
     `findPolymorphicOps pctx τ generableTys sampledTys`, the `.op` node with the annotation
     `concreteArgTys.foldr arrow τ` is consistent.
 
-    **This predicate has a proof.** `PolyOpsConsistentR_of_PCtxWF` derives it from `PCtxWF F pctx`,
-    a well-formedness condition that holds when `pctx` is `factoryPolyOps F`. The theorems about
-    `genLExprBase` and `genLExpr` over a factory take it as a hypothesis;
-    `genLExpr_opsConsistentR_of_PCtxWF` replaces it by `PCtxWF`, and
-    `genLExpr_opsConsistentR_factory` needs neither.
+    `PolyOpsConsistentR_of_PCtxWF` derives it from `PCtxWF F pctx`, which holds when `pctx` is
+    `factoryPolyOps F`.
 
     Against the *declarative* `OpsConsistentR`, the proof is direct, and it needs no machinery for a match
     over a ground type. The generator builds its annotation as `subst fullSubst (subst renameSubst genericTy)`,
@@ -302,11 +299,11 @@ theorem indir_op_opsConsistentR (F : @Factory LExprParams') (τ : LMonoTy)
     which need no such hypothesis. -/
 def PolyOpsConsistentR (F : @Factory LExprParams') (pctx : PolyOpCtx)
     (bctx : BVarCtx) (fctx : FVarCtx) (τ : LMonoTy)
-    (maxNumArgs : Nat := defaultMaxPolyArity) : Prop :=
+    (maxPolyArity : Nat := defaultMaxPolyArity) : Prop :=
   ∀ (sampledTys : List LMonoTy) (name : String) (concreteArgTys : List LMonoTy),
     (name, concreteArgTys) ∈
       findPolymorphicOps pctx τ (generableTypesFromCtx bctx fctx (factoryOps F))
-        sampledTys maxNumArgs →
+        sampledTys maxPolyArity →
     Lambda.OpsConsistentR F
       (.op genLoc ⟨name, ()⟩ (some (concreteArgTys.foldr (fun σ acc => LMonoTy.arrow σ acc) τ)))
 
@@ -447,11 +444,11 @@ theorem freshenBoundVars_snd_eq_subst (boundVars : List TyIdentifier) (monoTy : 
     substitution of the generator, and it needs no well-formedness condition on a substitution. An annotation
     that names a free type variable needs no separate case. -/
 theorem findPolymorphicOps_instanceR (F : @Factory LExprParams') (pctx : PolyOpCtx)
-    (τ : LMonoTy) (generableTys sampledTys : List LMonoTy) (maxNumArgs : Nat)
+    (τ : LMonoTy) (generableTys sampledTys : List LMonoTy) (maxPolyArity : Nat)
     (hPctx : PCtxWF F pctx)
     (name : String) (concreteArgTys : List LMonoTy)
     (hEntry : (name, concreteArgTys) ∈
-      findPolymorphicOps pctx τ generableTys sampledTys maxNumArgs) :
+      findPolymorphicOps pctx τ generableTys sampledTys maxPolyArity) :
     ∃ (fn : LFunc LExprParams') (S : Lambda.Subst),
       F[name]? = some fn ∧
       concreteArgTys.foldr (fun σ acc => LMonoTy.arrow σ acc) τ
@@ -534,12 +531,12 @@ theorem findPolymorphicOps_instanceR (F : @Factory LExprParams') (pctx : PolyOpC
     is exactly the witness that `OpsConsistentR.op_in` needs. The proof splits on no type argument, and it
     needs no ground type. -/
 theorem PolyOpsConsistentR_of_PCtxWF (F : @Factory LExprParams') (pctx : PolyOpCtx)
-    (bctx : BVarCtx) (fctx : FVarCtx) (τ : LMonoTy) (maxNumArgs : Nat)
+    (bctx : BVarCtx) (fctx : FVarCtx) (τ : LMonoTy) (maxPolyArity : Nat)
     (hPctx : PCtxWF F pctx) :
-    PolyOpsConsistentR F pctx bctx fctx τ maxNumArgs := by
+    PolyOpsConsistentR F pctx bctx fctx τ maxPolyArity := by
   intro sampledTys name concreteArgTys hEntry
   obtain ⟨fn, S, hget, hinst⟩ :=
-    findPolymorphicOps_instanceR F pctx τ _ sampledTys maxNumArgs hPctx name concreteArgTys hEntry
+    findPolymorphicOps_instanceR F pctx τ _ sampledTys maxPolyArity hPctx name concreteArgTys hEntry
   exact Lambda.OpsConsistentR.op_in hget hinst
 
 -- ── Indir/IndirPoly op-consistency, parametric in the argument generator ──
@@ -566,32 +563,31 @@ open StrataGenerators.IndirSupport in
     `PolyOpsConsistentR`, which `PolyOpsConsistentR_of_PCtxWF` proves from `PCtxWF`, and under the condition
     that each term of the fallback satisfies `OpsConsistentR`. -/
 theorem genIndirPolyCore_opsConsistentR (F : @Factory LExprParams') (fctx : FVarCtx)
-    (pctx : PolyOpCtx) (bctx : BVarCtx) (τ : LMonoTy) (maxNumArgs : Nat)
-    (hPoly : PolyOpsConsistentR F pctx bctx fctx τ maxNumArgs)
+    (pctx : PolyOpCtx) (bctx : BVarCtx) (τ : LMonoTy) (maxPolyArity : Nat)
+    (hPoly : PolyOpsConsistentR F pctx bctx fctx τ maxPolyArity)
     (genArg : LMonoTy → SPMF LExpr') (fallback : SPMF LExpr')
     (hArg : ∀ σ a, a ∈ SPMF.support (genArg σ) → Lambda.OpsConsistentR F a)
     (hFallback : ∀ a, a ∈ SPMF.support fallback → Lambda.OpsConsistentR F a)
     (e : LExpr')
     (he : e ∈ SPMF.support (genIndirPolyCore (G := SPMF) fctx (factoryOps F) pctx
-      bctx τ genArg fallback maxNumArgs)) :
+      bctx τ genArg fallback maxPolyArity)) :
     Lambda.OpsConsistentR F e := by
-  rcases genIndirPolyCore_shape fctx (factoryOps F) pctx bctx τ genArg fallback maxNumArgs e he with
+  rcases genIndirPolyCore_shape fctx (factoryOps F) pctx bctx τ genArg fallback maxPolyArity e
+      he with
     ⟨sampled, nm, concreteArgTys, args, hmem, hargs, rfl⟩ | hfb
   · exact mkApps_opsConsistentR F _ args (hPoly sampled nm concreteArgTys hmem)
       (mapM_forall genArg hArg concreteArgTys args
         ((mem_support_mapM_iff genArg concreteArgTys args).mpr hargs))
   · exact hFallback e hfb
 
-/-- `genLExprBase_opsConsistentR` for every depth, binder context and target type, by induction on
-    the depth. -/
+/-- Every expression `genLExprBase` draws over the operators of `F` satisfies `OpsConsistentR`; by
+    induction on the depth. -/
 private theorem genLExprBase_opsConsistentR_aux (F : @Factory LExprParams') (fctx : FVarCtx)
     (pctx : PolyOpCtx) (tvars : List TyIdentifier)
-    (hPoly : ∀ bc σ, PolyOpsConsistentR F pctx bc fctx σ maxNumArgs) :
-    ∀ depth bctx τ, IsSoundFor (genLExprBase (G := SPMF) maxNumArgs fctx (factoryOps F) pctx tvars
+    (hPoly : ∀ bc σ, PolyOpsConsistentR F pctx bc fctx σ maxPolyArity) :
+    ∀ depth bctx τ, IsSoundFor (genLExprBase (G := SPMF) maxPolyArity fctx (factoryOps F) pctx tvars
         bctx depth τ)
       (Lambda.OpsConsistentR F) := by
-  -- The leaves come from `pick*_mem_opsConsistentR`, and the two Indir rules from
-  -- `genIndir_opsConsistentR` and `genIndirPolyCore_opsConsistentR` over the induction hypothesis.
   have hB : ∀ bctx τ hv, IsSoundFor (pickBVar (G := SPMF) bctx τ hv) (Lambda.OpsConsistentR F) :=
     fun bctx τ _ _ he => pickBVar_mem_opsConsistentR F bctx τ he
   have hF : ∀ τ hv, IsSoundFor (pickFVar (G := SPMF) fctx τ hv) (Lambda.OpsConsistentR F) :=
@@ -615,14 +611,15 @@ private theorem genLExprBase_opsConsistentR_aux (F : @Factory LExprParams') (fct
   | succ n ih =>
     intro bctx τ
     have hI : ∀ σ h, IsSoundFor (genIndir (G := SPMF) (factoryOps F) σ
-        (genLExprBase (G := SPMF) maxNumArgs fctx (factoryOps F) pctx tvars bctx n) h)
+        (genLExprBase (G := SPMF) maxPolyArity fctx (factoryOps F) pctx tvars bctx n) h)
             (Lambda.OpsConsistentR F) :=
       fun σ h e he => genIndir_opsConsistentR F σ _ (fun σ a ha => ih bctx σ a ha) h e he
     have hP : ∀ σ, IsSoundFor (genIndirPolyCore (G := SPMF) fctx (factoryOps F) pctx bctx σ
-        (genLExprBase (G := SPMF) maxNumArgs fctx (factoryOps F) pctx tvars bctx n)
-        (genLExprBase (G := SPMF) maxNumArgs fctx (factoryOps F) pctx tvars bctx n σ) maxNumArgs)
+        (genLExprBase (G := SPMF) maxPolyArity fctx (factoryOps F) pctx tvars bctx n)
+        (genLExprBase (G := SPMF) maxPolyArity fctx (factoryOps F) pctx tvars bctx n σ)
+        maxPolyArity)
         (Lambda.OpsConsistentR F) :=
-      fun σ e he => genIndirPolyCore_opsConsistentR F fctx pctx bctx σ maxNumArgs
+      fun σ e he => genIndirPolyCore_opsConsistentR F fctx pctx bctx σ maxPolyArity
         (hPoly bctx σ) _ _
         (fun σ a ha => ih bctx σ a ha) (fun a ha => ih bctx σ a ha) e he
     rw [IsSoundFor.iff_obs, genLExprBase.eq_def]
@@ -641,30 +638,26 @@ private theorem genLExprBase_opsConsistentR_aux (F : @Factory LExprParams') (fct
           LExpr.rationalConst, LExpr.bitvecConst]; exact .const rfl)
       | (constructor <;> assumption)
 
-/-- Each expression that `genLExprBase` draws over the operators of a factory satisfies
-    `OpsConsistentR` when, at every binder context and target type, the operator node of every
-    candidate of `findPolymorphicOps` does (`PolyOpsConsistentR`). -/
+/-- Every expression `genLExprBase` draws over the operators of `F` satisfies `OpsConsistentR`,
+    when every polymorphic candidate at every binder context and type does. -/
 theorem genLExprBase_opsConsistentR (F : @Factory LExprParams') (fctx : FVarCtx) (pctx : PolyOpCtx) (tvars : List TyIdentifier)
-    -- The IndirPoly rule is inside `genLExprBase`, so this theorem needs the same condition about
-    -- a polymorphic annotation as `genLExpr_opsConsistentR`. The condition quantifies over each
-    -- binder context and each target type, because the rule acts at each position of a subterm
-    -- and not at the root only. `PolyOpsConsistentR_of_PCtxWF` gives it at each type from one
-    -- `PCtxWF`.
-    (hPoly : ∀ bc σ, PolyOpsConsistentR F pctx bc fctx σ maxNumArgs)
+    -- The IndirPoly rule acts at every subterm, so the condition is needed at every context and
+    -- type.
+    (hPoly : ∀ bc σ, PolyOpsConsistentR F pctx bc fctx σ maxPolyArity)
     (bctx : BVarCtx) (depth : Nat) (τ : LMonoTy) (e : LExpr')
-    (he : e ∈ SPMF.support (genLExprBase (G := SPMF) maxNumArgs fctx (factoryOps F) pctx tvars
+    (he : e ∈ SPMF.support (genLExprBase (G := SPMF) maxPolyArity fctx (factoryOps F) pctx tvars
         bctx depth τ)) :
     Lambda.OpsConsistentR F e :=
   genLExprBase_opsConsistentR_aux F fctx pctx tvars hPoly depth bctx τ e he
 
-/-- Each argument that `mapM (genLExprBase maxNumArgs fctx (factoryOps F) …)` gives satisfies
+/-- Each argument that `mapM (genLExprBase maxPolyArity fctx (factoryOps F) …)` gives satisfies
     `Lambda.OpsConsistentR`. This is a special case of `mapM_genArg_opsConsistentR`. -/
 theorem mapM_genLExprBase_opsConsistentR (F : @Factory LExprParams') (fctx : FVarCtx) (pctx : PolyOpCtx)
     (tvars : List TyIdentifier)
-    (hPoly : ∀ bc σ, PolyOpsConsistentR F pctx bc fctx σ maxNumArgs)
+    (hPoly : ∀ bc σ, PolyOpsConsistentR F pctx bc fctx σ maxPolyArity)
     (bctx : BVarCtx) (depth : Nat) (argTys : List LMonoTy) (args : List LExpr')
     (hargs : args ∈ SPMF.support (List.mapM (m := SPMF)
-      (genLExprBase maxNumArgs fctx (factoryOps F) pctx tvars bctx depth) argTys)) :
+      (genLExprBase maxPolyArity fctx (factoryOps F) pctx tvars bctx depth) argTys)) :
     ∀ a ∈ args, Lambda.OpsConsistentR F a :=
   mapM_genArg_opsConsistentR F _
     (fun σ a ha => genLExprBase_opsConsistentR F fctx pctx tvars hPoly bctx depth σ a ha) argTys args hargs
@@ -680,22 +673,22 @@ set_option maxHeartbeats 800000 in
     `genLExprBase`. -/
 theorem genIndirPoly_opsConsistentR (F : @Factory LExprParams') (fctx : FVarCtx)
     (pctx : PolyOpCtx) (tvars : List TyIdentifier) (bctx : BVarCtx) (depth : Nat) (τ : LMonoTy)
-    (maxNumArgs : Nat)
+    (maxPolyArity : Nat)
     -- The condition quantifies over each context and each type. `genLExprBase` acts with the IndirPoly rule
     -- at each position of a subterm, so the fallback needs the condition at those types too, and not at `τ`
     -- only. `PolyOpsConsistentR_of_PCtxWF` gives each of them from one `PCtxWF`.
-    (hPoly : ∀ bc σ, PolyOpsConsistentR F pctx bc fctx σ maxNumArgs)
+    (hPoly : ∀ bc σ, PolyOpsConsistentR F pctx bc fctx σ maxPolyArity)
     (genArg : LMonoTy → SPMF LExpr')
     (hArg : ∀ σ a, a ∈ SPMF.support (genArg σ) → Lambda.OpsConsistentR F a)
     (e : LExpr')
     (he : e ∈ SPMF.support
       (genIndirPoly (G := SPMF) fctx (factoryOps F) pctx tvars bctx depth τ
-        maxNumArgs genArg)) :
+        maxPolyArity genArg)) :
     Lambda.OpsConsistentR F e := by
   -- `genIndirPoly` is a wrapper around `genIndirPolyCore`, so the result for an arbitrary argument generator
   -- applies. The hypothesis `hArg` gives the consistency of `genArg`, and the fallback is `genLExprBase` at
   -- the same depth.
-  exact genIndirPolyCore_opsConsistentR F fctx pctx bctx τ maxNumArgs (hPoly bctx τ)
+  exact genIndirPolyCore_opsConsistentR F fctx pctx bctx τ maxPolyArity (hPoly bctx τ)
     genArg _ hArg
     (fun a ha => genLExprBase_opsConsistentR F fctx pctx tvars hPoly bctx depth τ a ha) e he
 
@@ -716,41 +709,41 @@ theorem genLExpr_opsConsistentR (F : @Factory LExprParams') (fctx : FVarCtx) (pc
     -- The condition quantifies over *each* target type, and not over `τ` only. A factory application nests,
     -- so the generator makes each argument of an application at `τ` at another type, and each of those types
     -- needs its own condition. `PolyOpsConsistentR_of_PCtxWF` gives each of them from one `PCtxWF`.
-    (hPoly : ∀ bc σ, PolyOpsConsistentR F pctx bc fctx σ maxNumArgs) (e : LExpr')
+    (hPoly : ∀ bc σ, PolyOpsConsistentR F pctx bc fctx σ maxPolyArity) (e : LExpr')
     (he : e ∈ SPMF.support
-      (genLExpr (G := SPMF) fctx (factoryOps F) pctx tvars bctx depth τ maxNumArgs)) :
+      (genLExpr (G := SPMF) fctx (factoryOps F) pctx tvars bctx depth τ maxPolyArity)) :
     Lambda.OpsConsistentR F e := by
   -- The induction is on the depth index, as in the soundness proof. Each argument of an Indir rule comes from
   -- `genLExpr` at the smaller index, so the op-consistency of the argument generator at that index is the
   -- inductive hypothesis. The condition about a polymorphic annotation does not depend on the depth, so it
   -- survives the generalization unchanged.
   revert e; show IsSoundFor _ _
-  have hB : ∀ d σ, IsSoundFor (genLExprBase (G := SPMF) maxNumArgs fctx (factoryOps F) pctx tvars
+  have hB : ∀ d σ, IsSoundFor (genLExprBase (G := SPMF) maxPolyArity fctx (factoryOps F) pctx tvars
       bctx d σ)
       (Lambda.OpsConsistentR F) := genLExprBase_opsConsistentR F fctx pctx tvars hPoly bctx
   induction depth generalizing τ with
   | zero =>
     have hI : ∀ σ h, IsSoundFor (genIndir (G := SPMF) (factoryOps F) σ
-        (genLExprBase (G := SPMF) maxNumArgs fctx (factoryOps F) pctx tvars bctx 0) h)
+        (genLExprBase (G := SPMF) maxPolyArity fctx (factoryOps F) pctx tvars bctx 0) h)
             (Lambda.OpsConsistentR F) :=
       fun σ h => genIndir_opsConsistentR F σ _ (hB 0) h
     have hP : ∀ σ, IsSoundFor (genIndirPoly (G := SPMF) fctx (factoryOps F) pctx tvars bctx 0 σ
-        maxNumArgs
-        (genLExprBase (G := SPMF) maxNumArgs fctx (factoryOps F) pctx tvars bctx 0))
+        maxPolyArity
+        (genLExprBase (G := SPMF) maxPolyArity fctx (factoryOps F) pctx tvars bctx 0))
             (Lambda.OpsConsistentR F) :=
-      fun σ => genIndirPoly_opsConsistentR F fctx pctx tvars bctx 0 σ maxNumArgs hPoly _ (hB 0)
+      fun σ => genIndirPoly_opsConsistentR F fctx pctx tvars bctx 0 σ maxPolyArity hPoly _ (hB 0)
     rw [IsSoundFor.iff_obs, genLExpr]; dsimp only [id]
     walk [(hB _ _).obs, (hI _ _).obs, (hP _).obs] <;> assumption
   | succ n ih =>
     have hI : ∀ σ h, IsSoundFor (genIndir (G := SPMF) (factoryOps F) σ
-        (fun σ => genLExpr (G := SPMF) fctx (factoryOps F) pctx tvars bctx n σ maxNumArgs) h)
+        (fun σ => genLExpr (G := SPMF) fctx (factoryOps F) pctx tvars bctx n σ maxPolyArity) h)
         (Lambda.OpsConsistentR F) :=
       fun σ h => genIndir_opsConsistentR F σ _ ih h
     have hP : ∀ σ, IsSoundFor (genIndirPoly (G := SPMF) fctx (factoryOps F) pctx tvars bctx
-        (n + 1) σ maxNumArgs
-        (fun σ => genLExpr (G := SPMF) fctx (factoryOps F) pctx tvars bctx n σ maxNumArgs))
+        (n + 1) σ maxPolyArity
+        (fun σ => genLExpr (G := SPMF) fctx (factoryOps F) pctx tvars bctx n σ maxPolyArity))
         (Lambda.OpsConsistentR F) :=
-      fun σ => genIndirPoly_opsConsistentR F fctx pctx tvars bctx (n + 1) σ maxNumArgs hPoly _ ih
+      fun σ => genIndirPoly_opsConsistentR F fctx pctx tvars bctx (n + 1) σ maxPolyArity hPoly _ ih
     rw [IsSoundFor.iff_obs, genLExpr]; dsimp only [id]
     walk [(hB _ _).obs, (hI _ _).obs, (hP _).obs] <;> assumption
 
@@ -762,9 +755,9 @@ theorem genLExpr_opsConsistentR (F : @Factory LExprParams') (fctx : FVarCtx) (pc
     condition `PolyOpsConsistentR`. -/
 theorem genLExprWithFactory_opsConsistentR (F : @Factory LExprParams') (fctx : FVarCtx)
     (tvars : List TyIdentifier) (bctx : BVarCtx) (depth : Nat) (τ : LMonoTy) (pctx : PolyOpCtx)
-    (hPoly : ∀ bc σ, PolyOpsConsistentR F pctx bc fctx σ maxNumArgs) (e : LExpr')
+    (hPoly : ∀ bc σ, PolyOpsConsistentR F pctx bc fctx σ maxPolyArity) (e : LExpr')
     (he : e ∈ SPMF.support
-      (genLExprWithFactory (G := SPMF) fctx F tvars bctx depth τ pctx maxNumArgs)) :
+      (genLExprWithFactory (G := SPMF) fctx F tvars bctx depth τ pctx maxPolyArity)) :
     Lambda.OpsConsistentR F e :=
   genLExpr_opsConsistentR F fctx pctx tvars bctx depth τ hPoly e he
 
@@ -777,10 +770,10 @@ theorem genLExpr_opsConsistentR_of_PCtxWF (F : @Factory LExprParams') (fctx : FV
     (pctx : PolyOpCtx) (tvars : List TyIdentifier) (bctx : BVarCtx) (depth : Nat) (τ : LMonoTy)
     (hPctx : PCtxWF F pctx) (e : LExpr')
     (he : e ∈ SPMF.support
-      (genLExpr (G := SPMF) fctx (factoryOps F) pctx tvars bctx depth τ maxNumArgs)) :
+      (genLExpr (G := SPMF) fctx (factoryOps F) pctx tvars bctx depth τ maxPolyArity)) :
     Lambda.OpsConsistentR F e :=
   genLExpr_opsConsistentR F fctx pctx tvars bctx depth τ
-    (fun bc σ => PolyOpsConsistentR_of_PCtxWF F pctx bc fctx σ maxNumArgs hPctx) e he
+    (fun bc σ => PolyOpsConsistentR_of_PCtxWF F pctx bc fctx σ maxPolyArity hPctx) e he
 
 /-- **The main result at a polymorphic context from the factory, with no hypothesis.** When the polymorphic
     operator context comes directly from the factory, through `factoryPolyOps F`, then `PCtxWF` holds by
@@ -792,7 +785,7 @@ theorem genLExpr_opsConsistentR_factory (F : @Factory LExprParams') (fctx : FVar
     (tvars : List TyIdentifier) (bctx : BVarCtx) (depth : Nat) (τ : LMonoTy) (e : LExpr')
     (he : e ∈ SPMF.support
       (genLExpr (G := SPMF) fctx (factoryOps F) (factoryPolyOps F) tvars bctx depth τ
-        maxNumArgs)) :
+        maxPolyArity)) :
     Lambda.OpsConsistentR F e :=
   genLExpr_opsConsistentR_of_PCtxWF F fctx (factoryPolyOps F) tvars bctx depth τ
     (PCtxWF_factoryPolyOps F) e he
@@ -803,7 +796,7 @@ theorem genLExprWithFactory_opsConsistentR_factory (F : @Factory LExprParams') (
     (tvars : List TyIdentifier) (bctx : BVarCtx) (depth : Nat) (τ : LMonoTy) (e : LExpr')
     (he : e ∈ SPMF.support
       (genLExprWithFactory (G := SPMF) fctx F tvars bctx depth τ (factoryPolyOps F)
-        maxNumArgs)) :
+        maxPolyArity)) :
     Lambda.OpsConsistentR F e :=
   genLExpr_opsConsistentR_factory F fctx tvars bctx depth τ e he
 
@@ -822,19 +815,19 @@ theorem genLExprWithFactory_opsConsistentR_factory (F : @Factory LExprParams') (
     its terms satisfies `OpsConsistentR`. -/
 theorem genIndirPoly_opsConsistentR_nil (F : @Factory LExprParams') (fctx : FVarCtx)
     (tvars : List TyIdentifier) (bctx : BVarCtx) (depth : Nat) (τ : LMonoTy)
-    (maxNumArgs : Nat) (genArg : LMonoTy → SPMF LExpr')
+    (maxPolyArity : Nat) (genArg : LMonoTy → SPMF LExpr')
     -- This hypothesis is necessary, because each *argument* of `genIndirPolyCore` also comes from `genArg`. At
     -- an empty polymorphic context only the fallback acts, and the lemma states one claim over both branches.
     (hArg : ∀ σ a, a ∈ SPMF.support (genArg σ) → Lambda.OpsConsistentR F a)
     (e : LExpr')
     (he : e ∈ SPMF.support
       (genIndirPoly (G := SPMF) fctx (factoryOps F) [] tvars bctx depth τ
-        maxNumArgs genArg)) :
+        maxPolyArity genArg)) :
     Lambda.OpsConsistentR F e := by
   -- At an empty polymorphic context, the condition about a polymorphic annotation has no content, because
   -- `findPolymorphicOps` gives the empty list. Therefore no proof can give a membership in the candidates, and
   -- only the fallback branch of `genIndirPolyCore` is reachable.
-  exact genIndirPolyCore_opsConsistentR F fctx [] bctx τ maxNumArgs
+  exact genIndirPolyCore_opsConsistentR F fctx [] bctx τ maxPolyArity
     (fun _ _ _ hmem => by rw [findPolymorphicOps_nil] at hmem; simp at hmem)
     genArg _ hArg
     (fun a ha => genLExprBase_opsConsistentR F fctx [] tvars
@@ -850,7 +843,7 @@ theorem genLExpr_opsConsistentR_nil (F : @Factory LExprParams') (fctx : FVarCtx)
     (tvars : List TyIdentifier) (bctx : BVarCtx) (depth : Nat) (τ : LMonoTy)
     (e : LExpr')
     (he : e ∈ SPMF.support
-      (genLExpr (G := SPMF) fctx (factoryOps F) [] tvars bctx depth τ maxNumArgs)) :
+      (genLExpr (G := SPMF) fctx (factoryOps F) [] tvars bctx depth τ maxPolyArity)) :
     Lambda.OpsConsistentR F e :=
   -- At an empty polymorphic context, the condition about a polymorphic annotation has no content. The context
   -- holds no entry, so `findPolymorphicOps` gives the empty list, and no proof can give a membership in the
@@ -1170,19 +1163,19 @@ set_option maxHeartbeats 800000 in
 theorem schemeInstAt_of_instance
     (fctx : FVarCtx) (octx : OpCtx) (pctx : PolyOpCtx)
     (bctx : BVarCtx) (τ : LMonoTy) (name : String)
-    (concreteArgTys : List LMonoTy) (maxNumArgs : Nat)
+    (concreteArgTys : List LMonoTy) (maxPolyArity : Nat)
     (boundVars : List TyIdentifier) (monoTy : LMonoTy)
     (hmem : (name, Lambda.LTy.forAll boundVars monoTy) ∈ pctx)
     (hinst : ∃ T : Lambda.Subst,
       LMonoTy.subst T monoTy = concreteArgTys.foldr (fun σ acc => LMonoTy.arrow σ acc) τ)
     (hclosed : ∀ v ∈ monoTy.freeVars, v ∈ boundVars)
-    (harity : (decomposeArrow monoTy).1.length ≤ maxNumArgs)
+    (harity : (decomposeArrow monoTy).1.length ≤ maxPolyArity)
     (hsplit : concreteArgTys.length ≤ (decomposeArrow monoTy).1.length)
     (hdet : ∀ σ ∈ (decomposeArrow monoTy).1.take concreteArgTys.length,
       ∀ v ∈ σ.freeVars,
       v ∈ (((decomposeArrow monoTy).1.drop concreteArgTys.length).foldr
         (fun σ acc => LMonoTy.arrow σ acc) (decomposeArrow monoTy).2).freeVars) :
-    SchemeInstAt fctx octx pctx bctx τ name concreteArgTys maxNumArgs := by
+    SchemeInstAt fctx octx pctx bctx τ name concreteArgTys maxPolyArity := by
   obtain ⟨T, hTannot⟩ := hinst
   -- Name the arrow decomposition of the *original* body of the scheme.
   obtain ⟨origArgs, origRet, hdecEq⟩ : ∃ a b, decomposeArrow monoTy = (a, b) := ⟨_, _, rfl⟩
@@ -1273,26 +1266,26 @@ theorem schemeInstAt_of_instance
 theorem schemeInstAt_of_opsConsistentR
     (F : @Factory LExprParams') (fctx : FVarCtx) (octx : OpCtx) (pctx : PolyOpCtx)
     (bctx : BVarCtx) (τ : LMonoTy) (name : String) (annot : LMonoTy)
-    (concreteArgTys : List LMonoTy) (maxNumArgs : Nat)
+    (concreteArgTys : List LMonoTy) (maxPolyArity : Nat)
     (boundVars : List TyIdentifier) (monoTy : LMonoTy)
     (hPctx : PCtxWF F pctx)
     (hmem : (name, Lambda.LTy.forAll boundVars monoTy) ∈ pctx)
     (hops : Lambda.OpsConsistentR F (.op genLoc ⟨name, ()⟩ (some annot)))
     (hAnnot : annot = concreteArgTys.foldr (fun σ acc => LMonoTy.arrow σ acc) τ)
     (hclosed : ∀ v ∈ monoTy.freeVars, v ∈ boundVars)
-    (harity : (decomposeArrow monoTy).1.length ≤ maxNumArgs)
+    (harity : (decomposeArrow monoTy).1.length ≤ maxPolyArity)
     (hsplit : concreteArgTys.length ≤ (decomposeArrow monoTy).1.length)
     (hdet : ∀ σ ∈ (decomposeArrow monoTy).1.take concreteArgTys.length,
       ∀ v ∈ σ.freeVars,
       v ∈ (((decomposeArrow monoTy).1.drop concreteArgTys.length).foldr
         (fun σ acc => LMonoTy.arrow σ acc) (decomposeArrow monoTy).2).freeVars) :
-    SchemeInstAt fctx octx pctx bctx τ name concreteArgTys maxNumArgs := by
+    SchemeInstAt fctx octx pctx bctx τ name concreteArgTys maxPolyArity := by
   -- The scheme is the generic type of a factory function.
   obtain ⟨fn, hget, hlty⟩ := hPctx name (.forAll boundVars monoTy) hmem
   rw [LTy.forAll.injEq] at hlty
   obtain ⟨_, hmono⟩ := hlty
   -- `OpsConsistentR` gives the instantiating substitution `T`.
-  refine schemeInstAt_of_instance fctx octx pctx bctx τ name concreteArgTys maxNumArgs boundVars
+  refine schemeInstAt_of_instance fctx octx pctx bctx τ name concreteArgTys maxPolyArity boundVars
     monoTy hmem ?_ hclosed harity hsplit hdet
   rcases opsConsistentR_op_inv F name annot hops with hnone | ⟨fn', T, hfn, hty⟩
   · rw [hget] at hnone; exact absurd hnone (by simp)
@@ -1333,16 +1326,15 @@ theorem generableTypesFromCtx_ne_nil (bctx : BVarCtx) (fctx : FVarCtx) (octx : O
   rw [hnil] at hin
   exact List.not_mem_nil hin
 
-/-- An operator whose scheme is in `pctx`, closed, of arity at most `maxNumArgs`, drawn at an
-    instance of its scheme with no argument applied, is a polymorphic leaf, when the context has a
-    generable type. -/
+/-- A closed scheme of `pctx` with at most `maxPolyArity` arguments gives a polymorphic leaf at
+    each of its instances, when the context has a generable type. -/
 theorem polyLeafAt_of_scheme (fctx : FVarCtx) (octx : OpCtx) (pctx : PolyOpCtx) (bctx : BVarCtx)
     (name : String) (boundVars : List TyIdentifier) (body : LMonoTy) (T : Lambda.Subst)
     (hmem : (name, Lambda.LTy.forAll boundVars body) ∈ pctx)
     (hclosed : ∀ v ∈ body.freeVars, v ∈ boundVars)
-    (harity : (decomposeArrow body).1.length ≤ maxNumArgs)
+    (harity : (decomposeArrow body).1.length ≤ maxPolyArity)
     (hgen : generableTypesFromCtx bctx fctx octx ≠ []) :
-    PolyLeafAt maxNumArgs fctx octx pctx bctx name (LMonoTy.subst T body) := by
+    PolyLeafAt maxPolyArity fctx octx pctx bctx name (LMonoTy.subst T body) := by
   have hdet : ∀ σ ∈ (decomposeArrow body).1.take ([] : List LMonoTy).length,
       ∀ v ∈ σ.freeVars,
       v ∈ (((decomposeArrow body).1.drop ([] : List LMonoTy).length).foldr
@@ -1350,11 +1342,11 @@ theorem polyLeafAt_of_scheme (fctx : FVarCtx) (octx : OpCtx) (pctx : PolyOpCtx) 
     intro σ hσ
     simp only [List.length_nil, List.take_zero, List.not_mem_nil] at hσ
   have hInst := schemeInstAt_of_instance fctx octx pctx bctx (LMonoTy.subst T body) name []
-      maxNumArgs
+      maxPolyArity
     boundVars body hmem ⟨T, rfl⟩ hclosed harity (Nat.zero_le _) hdet
   obtain ⟨σ₀, hσ₀⟩ := List.exists_mem_of_ne_nil _ hgen
-  refine ⟨List.replicate (max maxNumArgs (maxBinders pctx)) σ₀, List.length_replicate .., ?_,
-    findPolymorphicOps_of_schemeInstAt fctx octx pctx bctx _ name [] maxNumArgs _ hgen hInst⟩
+  refine ⟨List.replicate (max maxPolyArity (maxBinders pctx)) σ₀, List.length_replicate .., ?_,
+    findPolymorphicOps_of_schemeInstAt fctx octx pctx bctx _ name [] maxPolyArity _ hgen hInst⟩
   intro σ hσ
   have hσeq : σ = σ₀ := List.eq_of_mem_replicate hσ
   subst hσeq
@@ -1423,14 +1415,14 @@ theorem mkApps_opsConsistentR_inv (F : @Factory LExprParams') (base : LExpr')
 theorem genLExpr_complete_poly_opsConsistentR
     (F : @Factory LExprParams') (fctx : FVarCtx) (octx : OpCtx) (pctx : PolyOpCtx)
     (tvars : List TyIdentifier) (bctx : BVarCtx) (depth : Nat) (τ : LMonoTy)
-    (maxNumArgs : Nat)
+    (maxPolyArity : Nat)
     (name : String) (annot : LMonoTy) (args : List LExpr')
     (concreteArgTys : List LMonoTy)
     (boundVars : List TyIdentifier) (monoTy : LMonoTy)
     (hwt : HasTypeA' bctx (mkApps (.op genLoc ⟨name, ()⟩ (some annot)) args) τ)
     (hops : Lambda.OpsConsistentR F (mkApps (.op genLoc ⟨name, ()⟩ (some annot)) args))
     (sampledTys : List LMonoTy)
-    (hLen : sampledTys.length = max maxNumArgs (maxBinders pctx))
+    (hLen : sampledTys.length = max maxPolyArity (maxBinders pctx))
     (hValid : ∀ σ ∈ sampledTys,
       ((generableTypesFromCtx bctx fctx octx).length > 0 →
         σ ∈ generableTypesFromCtx bctx fctx octx) ∧
@@ -1446,7 +1438,7 @@ theorem genLExpr_complete_poly_opsConsistentR
     (hPctx : PCtxWF F pctx)
     (hmem : (name, Lambda.LTy.forAll boundVars monoTy) ∈ pctx)
     (hclosed : ∀ v ∈ monoTy.freeVars, v ∈ boundVars)
-    (harity : (decomposeArrow monoTy).1.length ≤ maxNumArgs)
+    (harity : (decomposeArrow monoTy).1.length ≤ maxPolyArity)
     (hsplit : concreteArgTys.length ≤ (decomposeArrow monoTy).1.length)
     (hdet : ∀ σ ∈ (decomposeArrow monoTy).1.take concreteArgTys.length,
       ∀ v ∈ σ.freeVars,
@@ -1454,9 +1446,9 @@ theorem genLExpr_complete_poly_opsConsistentR
         (fun σ acc => LMonoTy.arrow σ acc) (decomposeArrow monoTy).2).freeVars) :
     (mkApps (.op genLoc ⟨name, ()⟩ (some annot)) args)
       ∈ SPMF.support
-        (genLExpr (G := SPMF) fctx octx pctx tvars bctx depth τ maxNumArgs) :=
+        (genLExpr (G := SPMF) fctx octx pctx tvars bctx depth τ maxPolyArity) :=
   genLExpr_complete_poly_fullySpecShaped fctx octx pctx tvars bctx depth τ name annot args
     hwt sampledTys concreteArgTys hLen hValid hAnnot hArgLen hArgsComplete hgen
     (schemeInstAt_of_opsConsistentR F fctx octx pctx bctx τ name annot concreteArgTys
-      maxNumArgs boundVars monoTy hPctx hmem
+      maxPolyArity boundVars monoTy hPctx hmem
       (mkApps_opsConsistentR_inv F _ args hops) hAnnot hclosed harity hsplit hdet)

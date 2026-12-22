@@ -55,9 +55,7 @@ Both gaps have a counterexample that a person can write in Core:
 * A label between pipes, such as `assert [|x y|]: true;`, can hold a character that no bare
   identifier holds. Read `label_gap`.
 
-The order of the arguments of a call is not a gap. `mkArgs` takes a mask for an interleaving, so
-the order of an `inArg` and an `outArg` is free, and a call such as `call p(out y, 1);` is
-reachable.
+The order of a call's arguments is not a gap (`Gaps.mkArgs_out_then_in`).
 
 Three predicates of Strata come close to a condition here, and none of them discharges one:
 
@@ -182,11 +180,9 @@ mutual
     draws each of these lengths from `[0, maxStmtSeqLen]`. Each other generated list is within the
     budget available at its nesting depth.
 
-    Each clause about a *name* is one condition: membership in the support of `genIdentName`, which
-    holds exactly the legal bare identifiers of Core that are not a reserved keyword
-    (`mem_support_genIdentName_iff_isId`). A Core label between pipes, such as `[|x y|]`, can hold
-    other characters, so a parsed program can break a name clause. `label_gap` in
-    `StmtHasTypeAGenCompleteGaps.lean` gives the counterexample.
+    Each name clause asks for membership in `genIdentName`'s support, the legal non-keyword bare
+    identifiers of Core (`mem_support_genIdentName_iff_isId`); a piped label such as `[|x y|]`
+    breaks it (`label_gap`).
 
     The clause for an `init` needs no separate condition about a keyword, because
     `genIdentName`'s support already excludes every keyword. -/
@@ -277,7 +273,7 @@ abbrev TyInstAt (kt : Lambda.KnownTypes) (ctx : VarCtx) (n : Nat) (typeArgs : Li
 abbrev InputsAt (ctx : VarCtx) (n : Nat) (exprs : List Expression.Expr) (tys : List LMonoTy) :
     Prop :=
   List.Forall₂
-    (fun e τ => e ∈ SPMF.support (genLExpr (G := SPMF) (maxNumArgs := maxPolyArity) ctx.toFVarCtx
+    (fun e τ => e ∈ SPMF.support (genLExpr (G := SPMF) (maxPolyArity := maxPolyArity) ctx.toFVarCtx
         octx pctx tvars [] n τ))
     exprs tys
 
@@ -376,22 +372,22 @@ end
     that is the type the generator draws the right-hand side at. -/
 def CmdExprOk (ctx : VarCtx) (n : Nat) : Cmd Expression → Prop
   | .init _ (.forAll [] mty) (.det e) _ =>
-      e ∈ SPMF.support (genLExpr (G := SPMF) (maxNumArgs := maxPolyArity) ctx.toFVarCtx octx pctx
+      e ∈ SPMF.support (genLExpr (G := SPMF) (maxPolyArity := maxPolyArity) ctx.toFVarCtx octx pctx
           tvars [] n mty)
   | .init _ _ _ _ => True
   | .set x (.det e) _ =>
       ∀ mty, Map.find? ctx x = some mty →
-        e ∈ SPMF.support (genLExpr (G := SPMF) (maxNumArgs := maxPolyArity) ctx.toFVarCtx octx
+        e ∈ SPMF.support (genLExpr (G := SPMF) (maxPolyArity := maxPolyArity) ctx.toFVarCtx octx
             pctx tvars [] n mty)
   | .set _ _ _ => True
   | .assert _ e _ =>
-      e ∈ SPMF.support (genLExpr (G := SPMF) (maxNumArgs := maxPolyArity) ctx.toFVarCtx octx pctx
+      e ∈ SPMF.support (genLExpr (G := SPMF) (maxPolyArity := maxPolyArity) ctx.toFVarCtx octx pctx
           tvars [] n .bool)
   | .assume _ e _ =>
-      e ∈ SPMF.support (genLExpr (G := SPMF) (maxNumArgs := maxPolyArity) ctx.toFVarCtx octx pctx
+      e ∈ SPMF.support (genLExpr (G := SPMF) (maxPolyArity := maxPolyArity) ctx.toFVarCtx octx pctx
           tvars [] n .bool)
   | .cover _ e _ =>
-      e ∈ SPMF.support (genLExpr (G := SPMF) (maxNumArgs := maxPolyArity) ctx.toFVarCtx octx pctx
+      e ∈ SPMF.support (genLExpr (G := SPMF) (maxPolyArity := maxPolyArity) ctx.toFVarCtx octx pctx
           tvars [] n .bool)
 
 mutual
@@ -399,14 +395,9 @@ mutual
     expression the statement holds is in `genLExpr`'s support at the size of *its own*
     nesting level and in the scope available *there*.
 
-    A hypothesis of the form `∀ d ctx, GenLExprComplete k ctx.toFVarCtx octx tvars d` is
-    **unsatisfiable** at every arity cap `k`, which `Gaps.hExprC_unsatisfiable` proves.
-    `GenLExprComplete` asks for *each* well-typed expression at a *fixed* depth, and that fails
-    twice over. An annotated free variable is well-typed in the empty context but unreachable when
-    the scope is empty, and the support of `genLExpr` at a fixed depth has a bounded depth, and the
-    specification accepts a term of each depth. An existential over the depth repairs neither
-    obstruction, which `Gaps.not_exists_depth_GenLExprComplete` proves. The quantifier must move
-    *inside*, to one expression at a time, and this predicate does that.
+    No hypothesis `∀ d ctx, GenLExprComplete k ctx.toFVarCtx octx tvars d` holds, at any arity cap
+    `k` (`Gaps.hExprC_unsatisfiable`), so this predicate asks for reachability one expression at a
+    time.
 
     It is satisfiable, and `exprOk_assert_of_syntactic` discharges a clause of it from
     the syntactic side conditions of `genLExpr_complete`. Nested bodies drop to `n - 1`
@@ -419,18 +410,18 @@ def ExprOk (ctx : VarCtx) (n : Nat) : Statement → Prop
   | .block _ body _ => ExprOkList ctx (n - 1) body
   | .ite cond t e _ =>
       (∀ g, cond = .det g →
-        g ∈ SPMF.support (genLExpr (G := SPMF) (maxNumArgs := maxPolyArity) ctx.toFVarCtx octx
+        g ∈ SPMF.support (genLExpr (G := SPMF) (maxPolyArity := maxPolyArity) ctx.toFVarCtx octx
             pctx tvars [] n .bool)) ∧
       ExprOkList ctx (n - 1) t ∧ ExprOkList ctx (n - 1) e
   | .loop guard measure invs body _ =>
       (∀ g, guard = .det g →
-        g ∈ SPMF.support (genLExpr (G := SPMF) (maxNumArgs := maxPolyArity) ctx.toFVarCtx octx
+        g ∈ SPMF.support (genLExpr (G := SPMF) (maxPolyArity := maxPolyArity) ctx.toFVarCtx octx
             pctx tvars [] n .bool)) ∧
       (∀ m, measure = some m →
-        m ∈ SPMF.support (genLExpr (G := SPMF) (maxNumArgs := maxPolyArity) ctx.toFVarCtx octx
+        m ∈ SPMF.support (genLExpr (G := SPMF) (maxPolyArity := maxPolyArity) ctx.toFVarCtx octx
             pctx tvars [] n .int)) ∧
       (∀ p ∈ invs, p.2 ∈
-        SPMF.support (genLExpr (G := SPMF) (maxNumArgs := maxPolyArity) ctx.toFVarCtx octx pctx
+        SPMF.support (genLExpr (G := SPMF) (maxPolyArity := maxPolyArity) ctx.toFVarCtx octx pctx
             tvars [] n .bool)) ∧
       ExprOkList ctx (n - 1) body
   | .exit _ _ => True
@@ -446,11 +437,7 @@ end
     holds no bound-variable names, has its free variables and operators in the
     ambient contexts, has simple types, and fits the depth budget. The same
     derivation discharges the `assume`/`cover`/`ite`/`loop` clauses, which are the
-    same membership at `.bool`, and the `init`/`set` clauses at their own type.
-
-    Unlike a hypothesis over every environment (`Gaps.hExprC_unsatisfiable`), reachability is
-    claimed for *one* expression, in a scope that holds its free variables, at a depth that bounds
-    it. -/
+    same membership at `.bool`, and the `init`/`set` clauses at their own type. -/
 theorem exprOk_assert_of_syntactic (ctx : VarCtx) (n : Nat) (l : String)
     (e : Expression.Expr) (md : Imperative.MetaData Expression)
     (hwt : HasTypeA' [] e .bool)

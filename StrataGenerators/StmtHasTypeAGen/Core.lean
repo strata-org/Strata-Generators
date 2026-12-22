@@ -123,7 +123,7 @@ def genCondOrNondet [Gen G] (octx : OpCtx) (tvars : List TyIdentifier)
   frequency
     [ (1, fun () => pure .nondet),
       (4, fun () => ExprOrNondet.det <$>
-        genLExpr ctx.toFVarCtx octx pctx tvars [] depth .bool (maxNumArgs := maxPolyArity)) ]
+        genLExpr ctx.toFVarCtx octx pctx tvars [] depth .bool (maxPolyArity := maxPolyArity)) ]
     (by simp)
 
 /-- Generate an optional loop measure: either `none`, or `some m` for an
@@ -135,7 +135,7 @@ def genOptMeasure [Gen G] (octx : OpCtx) (tvars : List TyIdentifier)
     (maxPolyArity : Nat := defaultMaxPolyArity) :
     G (Option Expression.Expr) :=
   biasedOptionGen (3 / 4)
-    (genLExpr ctx.toFVarCtx octx pctx tvars [] depth .int (maxNumArgs := maxPolyArity))
+    (genLExpr ctx.toFVarCtx octx pctx tvars [] depth .int (maxPolyArity := maxPolyArity))
 
 /-- Generate a single loop invariant: a label (a non-empty, non-keyword
     identifier via `genIdentName`, since an invariant label appears in identifier
@@ -145,7 +145,7 @@ def genInvariant [Gen G] (octx : OpCtx) (tvars : List TyIdentifier)
     (maxPolyArity : Nat := defaultMaxPolyArity) :
     G (String × Expression.Expr) := do
   let l ← genIdentName
-  let e ← genLExpr ctx.toFVarCtx octx pctx tvars [] depth .bool (maxNumArgs := maxPolyArity)
+  let e ← genLExpr ctx.toFVarCtx octx pctx tvars [] depth .bool (maxPolyArity := maxPolyArity)
   pure (l, e)
 
 /-- Generate a list of up to `maxLen` loop invariants, each a `(label, boolean expression)` pair
@@ -294,7 +294,7 @@ def genCallTail [Gen G] (octx : OpCtx) (tvars : List TyIdentifier)
     do
       -- Generate the by-value inputs at the instantiated input types and assemble the call.
       let exprs ← Iσ.values.mapM (fun τ =>
-        genLExpr ctx.toFVarCtx octx pctx tvars [] depth τ (maxNumArgs := maxPolyArity))
+        genLExpr ctx.toFVarCtx octx pctx tvars [] depth τ (maxPolyArity := maxPolyArity))
       -- The call rule asks every binder and operator annotation of an input to be a known type.
       if exprs.all (annotsKnownIn C.knownTypes) = true then do
         -- Sample how the by-value inputs and the out targets interleave. The call rule reads the
@@ -583,14 +583,13 @@ mutual
 /-- Generate a well-typed `Statement` given the ambient context `C`, the variable
     scope `ctx`, and a single `size` budget.
 
-    The parameter `size` is the knob for the size of a draw. It bounds the depth of the nesting of
-    the statement *and* the size of an expression, because the generator passes it to each
-    sub-generator for a leaf and for an expression. There is no separate `fuel` for the nesting:
-    `size` plays both roles, as the depth argument of `genLExprBase` does for expressions.
+    `size` bounds both the nesting depth and the size of each expression, which gets it as the
+    depth of `genLExprBase`; there is no separate fuel.
 
-    The parameter `maxStmtSeqLen` bounds the length of each nested body: each body length is uniform on
-    `[0, maxStmtSeqLen]`. It does not change with `size`, so the expected number of statements in a draw stays
-    bounded in `size` when `maxStmtSeqLen` is small enough. Read `defaultMaxStmtSeqLen`.
+    The parameter `maxStmtSeqLen` bounds the length of each nested body: each body length is
+    uniform on `[0, maxStmtSeqLen]`. It does not change with `size`, so the expected number of
+    statements in a draw stays bounded in `size` when `maxStmtSeqLen` is small enough. Read
+    `defaultMaxStmtSeqLen`.
 
     At `size = 0` only the *leaf* constructors are produced (`cmd`, `exit`,
     `call`), with size-0 expressions. At `size + 1` the nesting
@@ -620,20 +619,10 @@ mutual
     `maxStmtSeqLen`. Read `defaultMaxStmtSeqLen` and `TuningProfiles.maxStmtSeqLenFor`.
     `StrataGenerators.TuningProfiles` holds the profiles that the suite uses.
 
-    **Why `exit` and `call` fall back to a command.** An `exit` needs an enclosing block label, and a
-    `call` needs a callee. With `labels = []` or with `procs = []` those generators have *empty
-    support* and can only throw. A weight `if labels.isEmpty then 0 else 1` would prune them, since
-    `frequency` skips a zero-weight branch, but `@[tunable]` cannot see a weight that an `if`
-    computes, and it rejects a literal `0`, which would break support-completeness.
-
-    So the *branch* prunes itself instead of its weight: it defers to `genCmdStmt`, which branch 0
-    already offers. Every weight stays a positive literal, and the generator stays throw-free. The
-    branch's support is then `genExitStmt`'s support, or a subset of branch 0's, so the union over the
-    list is unchanged. `genStmt`'s support is that union, which is why the soundness and completeness
-    proofs need only a `cases labels` or a `cases procs`.
-
-    A pruned branch's weight goes to `cmd`, so in a scope with no label and no callee the other
-    statement kinds are slightly rarer than under renormalization. -/
+    **Why `exit` and `call` fall back to a command.** With no label or no callee their generators
+    have empty support. `@[tunable]` rejects a computed or zero weight, so the branch itself defers
+    to `genCmdStmt`, branch 0's generator: the support is unchanged and the pruned weight goes to
+    `cmd`. -/
 @[tunable]
 def genStmt [Gen G] (octx : OpCtx) (tvars : List TyIdentifier)
     (immutableVars : List (Identifier Unit))
@@ -686,7 +675,7 @@ def genStmt [Gen G] (octx : OpCtx) (tvars : List TyIdentifier)
           pure ⟨[Stmt.block label body default], ctx⟩),
         (1, fun () => do
           let cond ← genLExpr ctx.toFVarCtx octx pctx tvars [] (size + 1) .bool
-            (maxNumArgs := maxPolyArity)
+            (maxPolyArity := maxPolyArity)
           let ⟨⟨tlen, _⟩⟩ ← RandomChoice.choose 0 maxStmtSeqLen (Nat.zero_le _)
           let ⟨⟨elen, _⟩⟩ ← RandomChoice.choose 0 maxStmtSeqLen (Nat.zero_le _)
           let (thenb, _) ← genStmtChain octx tvars immutableVars procs labels C ctx pctx

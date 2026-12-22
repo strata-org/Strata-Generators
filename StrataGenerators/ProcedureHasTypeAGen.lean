@@ -454,11 +454,11 @@ theorem mapM_genChecks_values (fctx : FVarCtx) (octx : OpCtx) (tvars : List TyId
     (labels : List CoreLabel) (m : ListMap CoreLabel Procedure.Check) (pctx : PolyOpCtx := [])
     (hm : m ∈ SPMF.support
       (labels.mapM (m := SPMF) (fun l => do
-        let e ← genLExpr (G := SPMF) (maxNumArgs := maxPolyArity) fctx octx pctx tvars []
+        let e ← genLExpr (G := SPMF) (maxPolyArity := maxPolyArity) fctx octx pctx tvars []
             depth .bool
         pure (l, ({ expr := e } : Procedure.Check))))) :
     ∀ c ∈ m.values,
-      c.expr ∈ SPMF.support (genLExpr (G := SPMF) (maxNumArgs := maxPolyArity) fctx octx pctx
+      c.expr ∈ SPMF.support (genLExpr (G := SPMF) (maxPolyArity := maxPolyArity) fctx octx pctx
           tvars [] depth .bool) := by
   induction labels generalizing m with
   | nil =>
@@ -469,7 +469,7 @@ theorem mapM_genChecks_values (fctx : FVarCtx) (octx : OpCtx) (tvars : List TyId
     refine IsSoundFor.iff_obs.mpr ?_
     rw [List.mapM_cons]
     walk [IsSoundFor.obs ih,
-      (isSoundFor_self_support (genLExpr (G := SPMF) (maxNumArgs := maxPolyArity) fctx octx pctx
+      (isSoundFor_self_support (genLExpr (G := SPMF) (maxPolyArity := maxPolyArity) fctx octx pctx
           tvars [] depth .bool)).obs]
     aesop (add norm simp ListMap.values)
 
@@ -480,7 +480,7 @@ theorem genChecks_support (fctx : FVarCtx) (octx : OpCtx) (tvars : List TyIdenti
     (hm : m ∈ SPMF.support (genChecks (G := SPMF) (maxPolyArity := maxPolyArity) fctx octx tvars
         depth pctx)) :
     ∀ c ∈ m.values,
-      c.expr ∈ SPMF.support (genLExpr (G := SPMF) (maxNumArgs := maxPolyArity) fctx octx pctx
+      c.expr ∈ SPMF.support (genLExpr (G := SPMF) (maxPolyArity := maxPolyArity) fctx octx pctx
           tvars [] depth .bool) := by
   unfold genChecks at hm
   obtain ⟨labels, _, hm⟩ := mem_support_bind_iff.mp hm
@@ -494,10 +494,10 @@ theorem mapM_genChecks_complete (fctx : FVarCtx) (octx : OpCtx) (tvars : List Ty
     (hattr : ∀ c ∈ m.values, c.attr = .Default)
     (hmd : ∀ c ∈ m.values, c.md = #[])
     (hvals : ∀ c ∈ m.values, c.expr ∈ SPMF.support (genLExpr (G := SPMF)
-        (maxNumArgs := maxPolyArity) fctx octx pctx tvars [] depth .bool)) :
+        (maxPolyArity := maxPolyArity) fctx octx pctx tvars [] depth .bool)) :
     m ∈ SPMF.support
       (m.keys.mapM (m := SPMF) (fun l => do
-        let e ← genLExpr (G := SPMF) (maxNumArgs := maxPolyArity) fctx octx pctx tvars []
+        let e ← genLExpr (G := SPMF) (maxPolyArity := maxPolyArity) fctx octx pctx tvars []
             depth .bool
         pure (l, ({ expr := e } : Procedure.Check)))) := by
   induction m with
@@ -520,7 +520,7 @@ theorem genChecks_complete (fctx : FVarCtx) (octx : OpCtx) (tvars : List TyIdent
     (hattr : ∀ c ∈ m.values, c.attr = .Default)
     (hmd : ∀ c ∈ m.values, c.md = #[])
     (hvals : ∀ c ∈ m.values, c.expr ∈ SPMF.support (genLExpr (G := SPMF)
-        (maxNumArgs := maxPolyArity) fctx octx pctx tvars [] depth .bool)) :
+        (maxPolyArity := maxPolyArity) fctx octx pctx tvars [] depth .bool)) :
     m ∈ SPMF.support (genChecks (G := SPMF) (maxPolyArity := maxPolyArity) fctx octx tvars depth
         pctx) := by
   unfold genChecks
@@ -1120,7 +1120,7 @@ theorem genProcedure_complete (octx : OpCtx) (procs : ProcSigCtx)
     (hPreAttr : ∀ c ∈ proc.spec.preconditions.values, c.attr = .Default)
     (hPreMd : ∀ c ∈ proc.spec.preconditions.values, c.md = #[])
     (hPreExpr : ∀ c ∈ proc.spec.preconditions.values,
-      c.expr ∈ SPMF.support (genLExpr (G := SPMF) (maxNumArgs := maxPolyArity)
+      c.expr ∈ SPMF.support (genLExpr (G := SPMF) (maxPolyArity := maxPolyArity)
         (sigFctx (M ++ I)) (opsOver proc.header.typeArgs octx) pctx proc.header.typeArgs [] size
         .bool))
     -- postconditions:
@@ -1128,14 +1128,13 @@ theorem genProcedure_complete (octx : OpCtx) (procs : ProcSigCtx)
     (hPostAttr : ∀ c ∈ proc.spec.postconditions.values, c.attr = .Default)
     (hPostMd : ∀ c ∈ proc.spec.postconditions.values, c.md = #[])
     (hPostExpr : ∀ c ∈ proc.spec.postconditions.values,
-      c.expr ∈ SPMF.support (genLExpr (G := SPMF) (maxNumArgs := maxPolyArity)
+      c.expr ∈ SPMF.support (genLExpr (G := SPMF) (maxPolyArity := maxPolyArity)
         (sigFctx (M ++ I ++ (M ++ O) ++ oldVars M)) (opsOver proc.header.typeArgs octx) pctx
         proc.header.typeArgs [] size .bool))
     (bodyLen : Nat) (hBodyLen : bodyLen ≤ len)
     (hBodyReach : (bodyss, ctx') ∈ SPMF.support
       (genStmtChain (G := SPMF) (maxPolyArity := maxPolyArity) (opsOver proc.header.typeArgs octx)
-          proc.header.typeArgs
-        (ListMap.keys I ++ ListMap.keys (oldVars M)) procs []
+        proc.header.typeArgs (ListMap.keys I ++ ListMap.keys (oldVars M)) procs []
         { C with rigidTypeVars := C.rigidTypeVars ++ proc.header.typeArgs }
         (M ++ I ++ (M ++ O) ++ oldVars M) pctx size bodyLen maxStmtSeqLen))
     (hLemmasLen : proc.header.lemmas.length ≤ size)

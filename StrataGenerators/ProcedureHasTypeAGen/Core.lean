@@ -112,7 +112,7 @@ def genChecks [Gen G] (fctx : FVarCtx) (octx : OpCtx) (tvars : List TyIdentifier
     G (ListMap CoreLabel Procedure.Check) := do
   let labels ← genNameList depth
   labels.mapM (fun l => do
-    let e ← genLExpr fctx octx pctx tvars [] depth .bool (maxNumArgs := maxPolyArity)
+    let e ← genLExpr fctx octx pctx tvars [] depth .bool (maxPolyArity := maxPolyArity)
     pure (l, ({ expr := e } : Procedure.Check)))
 
 /-- The generator of `genProcedure`, with the generator of the body as the parameter `chain`. It
@@ -209,9 +209,8 @@ def genProcedureWith [Gen G]
 
     The statement `MetaData` is at its default.
 
-    The body is generated under the ambient context `C`, with its type parameters added to the
-    rigid type variables, so a caller can supply the context that checks the surrounding program.
-    The generator does not use the type scope `Γ`.
+    The body is generated under the ambient context `C` with the type parameters added to its rigid
+    type variables; `Γ` is unused.
 
     See `genProcedure_sound` for the well-typedness guarantee. -/
 def genProcedure [Gen G] (octx : OpCtx) (procs : ProcSigCtx)

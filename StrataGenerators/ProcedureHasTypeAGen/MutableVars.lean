@@ -54,12 +54,8 @@ enters it, because `writable` removes each of them.
 
 ## Statement lists
 
-`genStmt` returns a statement **list** (a singleton except for the `call` group),
-so the invariant is stated at `Block.modifiedVars` / `Block.definedVars` over the
-list rather than at the single-statement `HasVarsImp` projections. Singleton
-branches reduce to single-statement facts via
-`block_modifiedVars_singleton` / `block_definedVars_singleton`, and the chain's
-`cons` case **appends** the head group (`block_*_append`) instead of consing it.
+`genStmt` returns a list (a singleton except for a `call` group), so the invariant is stated over
+`Block.modifiedVars` / `Block.definedVars`, and the chain's `cons` case appends the head group.
 -/
 
 namespace StrataGenerators.Procedure
@@ -200,9 +196,8 @@ theorem block_definedVars_append (xs ys : List Statement) :
       = Block.definedVars (P := Expression) xs false ++ Block.definedVars (P := Expression) ys false := by
   simp only [block_definedVars_eq_flatMap, List.flatMap_append]
 
-/-! Every `genStmt` branch but `call` returns a *singleton* list, so the two lemmas
-below are the bridge that lets the eight single-statement branches be discharged
-exactly as they were before `genStmt` returned a list. -/
+/-! Every `genStmt` branch but `call` returns a singleton list; the two lemmas below reduce such
+a branch to the single-statement `modifiedVars` / `definedVars`. -/
 
 /-- A singleton statement list modifies what its one statement modifies. -/
 @[simp] theorem block_modifiedVars_singleton (s : Statement) :

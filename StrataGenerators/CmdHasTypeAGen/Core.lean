@@ -184,7 +184,7 @@ def genInitDet [Gen G] (octx : OpCtx) (tvars : List TyIdentifier)
     G GenCmdResult := do
   let name ← genFreshName ctx avoid
   let mty ← genLMonoTy tvars tyDepth
-  let e ← genLExpr ctx.toFVarCtx octx pctx tvars [] depth mty (maxNumArgs := maxPolyArity)
+  let e ← genLExpr ctx.toFVarCtx octx pctx tvars [] depth mty (maxPolyArity := maxPolyArity)
   let xty : Lambda.LTy := .forAll [] mty
   pure ⟨if annotsKnownIn kt e then .init ⟨name, ()⟩ xty (.det e) default
       else .init ⟨name, ()⟩ xty .nondet default,
@@ -210,7 +210,7 @@ def genSetDet [Gen G] (octx : OpCtx) (tvars : List TyIdentifier)
     (kt : Lambda.KnownTypes := Core.KnownTypes) (maxPolyArity : Nat := defaultMaxPolyArity) :
     G GenCmdResult := do
   let (name, mty) ← elements (ctx.writable immutableVars) (by apply List.ne_nil_of_length_pos; assumption)
-  let e ← genLExpr ctx.toFVarCtx octx pctx tvars [] depth mty (maxNumArgs := maxPolyArity)
+  let e ← genLExpr ctx.toFVarCtx octx pctx tvars [] depth mty (maxPolyArity := maxPolyArity)
   pure ⟨if annotsKnownIn kt e then .set name (.det e) default else .set name .nondet default,
     ctx⟩
 
@@ -235,7 +235,7 @@ def genAssertCmd [Gen G] (octx : OpCtx) (tvars : List TyIdentifier)
     (kt : Lambda.KnownTypes := Core.KnownTypes) (maxPolyArity : Nat := defaultMaxPolyArity) :
     G GenCmdResult := do
   let l ← genIdentName
-  let e ← genLExpr ctx.toFVarCtx octx pctx tvars [] depth .bool (maxNumArgs := maxPolyArity)
+  let e ← genLExpr ctx.toFVarCtx octx pctx tvars [] depth .bool (maxPolyArity := maxPolyArity)
   pure ⟨.assert l (knownOrTrue kt e) default, ctx⟩
 
 /-- Makes `assume l e` with a Boolean expression. The label `l` comes from `genIdentName`, and the
@@ -245,7 +245,7 @@ def genAssumeCmd [Gen G] (octx : OpCtx) (tvars : List TyIdentifier)
     (kt : Lambda.KnownTypes := Core.KnownTypes) (maxPolyArity : Nat := defaultMaxPolyArity) :
     G GenCmdResult := do
   let l ← genIdentName
-  let e ← genLExpr ctx.toFVarCtx octx pctx tvars [] depth .bool (maxNumArgs := maxPolyArity)
+  let e ← genLExpr ctx.toFVarCtx octx pctx tvars [] depth .bool (maxPolyArity := maxPolyArity)
   pure ⟨.assume l (knownOrTrue kt e) default, ctx⟩
 
 /-- Makes `cover l e` with a Boolean expression. The label `l` comes from `genIdentName`, and the
@@ -255,7 +255,7 @@ def genCoverCmd [Gen G] (octx : OpCtx) (tvars : List TyIdentifier)
     (kt : Lambda.KnownTypes := Core.KnownTypes) (maxPolyArity : Nat := defaultMaxPolyArity) :
     G GenCmdResult := do
   let l ← genIdentName
-  let e ← genLExpr ctx.toFVarCtx octx pctx tvars [] depth .bool (maxNumArgs := maxPolyArity)
+  let e ← genLExpr ctx.toFVarCtx octx pctx tvars [] depth .bool (maxPolyArity := maxPolyArity)
   pure ⟨.cover l (knownOrTrue kt e) default, ctx⟩
 
 -- ── The main generator for a command ───────────────────────────────────

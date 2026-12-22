@@ -237,7 +237,7 @@ def genOptExpr [Gen G] (fctx : FVarCtx) (octx : OpCtx) (tvars : List TyIdentifie
     (depth : Nat) (τ : LMonoTy) (pctx : PolyOpCtx := [])
     (maxPolyArity : Nat := defaultMaxPolyArity) :
     G (Option LExpr') :=
-  biasedOptionGen (3 / 4) (genLExpr fctx octx pctx tvars [] depth τ (maxNumArgs := maxPolyArity))
+  biasedOptionGen (3 / 4) (genLExpr fctx octx pctx tvars [] depth τ (maxPolyArity := maxPolyArity))
 
 -- ── The variables a function's expressions read ─────────────────────────
 
@@ -279,7 +279,7 @@ def genInputMentioningPrecond [Gen G] (octx : OpCtx)
     (maxPolyArity : Nat := defaultMaxPolyArity) : G LExpr' := do
   let (x, τ) ← elements inputs.toList hne
   let e ← genLExpr (inputsAsFVarCtx inputs ++ ambient) octx pctx tvars [] depth τ
-    (maxNumArgs := maxPolyArity)
+    (maxPolyArity := maxPolyArity)
   pure (.eq genLoc (.read genLoc x (some τ)) e)
 
 /-- Makes a precondition of the type `bool`, which is a `requires` clause, over the formal
@@ -301,11 +301,11 @@ def genPrecondition [Gen G] (octx : OpCtx) (inputs : ListMap (Identifier Unit) L
             genInputMentioningPrecond octx inputs tvars depth hne pctx ambient maxPolyArity),
           (1, fun () =>
             genLExpr (inputsAsFVarCtx inputs ++ ambient) octx pctx tvars [] depth .bool
-              (maxNumArgs := maxPolyArity)) ]
+              (maxPolyArity := maxPolyArity)) ]
         (by show 0 < 3 + 1; omega)
     else
       genLExpr (inputsAsFVarCtx inputs ++ ambient) octx pctx tvars [] depth .bool
-        (maxNumArgs := maxPolyArity))
+        (maxPolyArity := maxPolyArity))
   pure { expr := e, md := genLoc }
 
 /-- The most preconditions, and the most axioms, that a function generated at `depth` has: two,
@@ -432,7 +432,7 @@ def genFuncParts [Gen G] (genRecursive : G Bool) (fctx : FVarCtx) (octx : OpCtx)
   let preconditions ← genPreconditions exprOctx sig.inputs sig.typeArgs depth pctx
     (ambientFctx fctx sig.inputs sig.typeArgs) maxPolyArity
   let axioms ← listOfMaxLength (maxFuncClauses depth)
-    (genLExpr exprFctx exprOctx pctx sig.typeArgs [] depth .bool (maxNumArgs := maxPolyArity))
+    (genLExpr exprFctx exprOctx pctx sig.typeArgs [] depth .bool (maxPolyArity := maxPolyArity))
   let isRecursive ← genRecursive
   let measure ← (if isRecursive then
       genMeasure dts exprFctx exprOctx sig.typeArgs depth pctx sig.inputs maxPolyArity

@@ -150,7 +150,7 @@ theorem genDeclAxiom_complete {s : GenState} {b : Bounds} {nm : String} {e : PEx
     (hnm : nm ∈ SPMF.support (DatatypeGen.genFreshName (G := SPMF) s.reserved))
     (hnmAllowed : isAllowedName nm = true)
     (he : e ∈ SPMF.support
-      (genLExpr (G := SPMF) (maxNumArgs := b.maxPolyArity) [] (opsOver [] s.octx) s.pctx [] []
+      (genLExpr (G := SPMF) (maxPolyArity := b.maxPolyArity) [] (opsOver [] s.octx) s.pctx [] []
           b.exprDepth .bool)) :
     (([mkAxiomDecl nm e]),
         { s with reserved := nm :: s.reserved }) ∈
@@ -165,8 +165,7 @@ theorem genDeclAxiom_complete {s : GenState} {b : Bounds} {nm : String} {e : PEx
 theorem genDeclFunction_complete {s : GenState} {b : Bounds} {nm : String} {func : Function}
     {s' : GenState}
     (hfunc : func ∈ SPMF.support (genFunction (G := SPMF) (maxPolyArity := b.maxPolyArity) []
-        s.octx b.funcDepth
-      (s.bodyPctx b.allBodyPolyOps) (fun _ => false) s.dtCons))
+      s.octx b.funcDepth (s.bodyPctx b.allBodyPolyOps) (fun _ => false) s.dtCons))
     (hname : func.name = ⟨nm, ()⟩) (hnonrec : func.isRecursive = false)
     (hmeasure : func.measure = none)
     (hnm : nm ∈ SPMF.support (DatatypeGen.genFreshName (G := SPMF) s.reserved))
@@ -196,9 +195,8 @@ def procStepState (s : GenState) (proc : Procedure) (nm : String) : GenState :=
     under a fresh, allowed name. -/
 theorem genDeclProcedure_complete {s : GenState} {b : Bounds} {proc : Procedure} {nm : String}
     (hproc : proc ∈ SPMF.support (StrataGenerators.Procedure.genProcedure (G := SPMF)
-        (maxPolyArity := b.maxPolyArity) s.octx s.procs
-      s.C s.Γ b.procSize b.procLen (s.bodyPctx b.allBodyPolyOps)
-      (maxStmtSeqLen := b.maxStmtSeqLen)))
+      (maxPolyArity := b.maxPolyArity) s.octx s.procs s.C s.Γ b.procSize b.procLen
+      (s.bodyPctx b.allBodyPolyOps) (maxStmtSeqLen := b.maxStmtSeqLen)))
     (hname : proc.header.name = ⟨nm, ()⟩)
     (hnm : nm ∈ SPMF.support (DatatypeGen.genFreshName (G := SPMF) s.reserved))
     (hnmAllowed : isAllowedName nm = true) :

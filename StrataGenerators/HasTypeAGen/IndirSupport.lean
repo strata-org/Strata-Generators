@@ -127,13 +127,13 @@ theorem genIndir_shape (octx : OpCtx) (τ : LMonoTy)
 theorem genIndirPolyCore_shape (fctx : FVarCtx) (octx : OpCtx) (pctx : PolyOpCtx)
     (bctx : BVarCtx) (τ : LMonoTy)
     (genArg : LMonoTy → SPMF LExpr') (fallback : SPMF LExpr')
-    (maxNumArgs : Nat) (e : LExpr')
+    (maxPolyArity : Nat) (e : LExpr')
     (he : e ∈ SPMF.support
-      (genIndirPolyCore (G := SPMF) fctx octx pctx bctx τ genArg fallback maxNumArgs)) :
+      (genIndirPolyCore (G := SPMF) fctx octx pctx bctx τ genArg fallback maxPolyArity)) :
     (∃ (sampledTys : List LMonoTy) (name : String)
        (concreteArgTys : List LMonoTy) (args : List LExpr'),
        (name, concreteArgTys) ∈ findPolymorphicOps pctx τ
-         (generableTypesFromCtx bctx fctx octx) sampledTys maxNumArgs ∧
+         (generableTypesFromCtx bctx fctx octx) sampledTys maxPolyArity ∧
        List.Forall₂ (fun arg σ => arg ∈ SPMF.support (genArg σ)) args concreteArgTys ∧
        e = mkApps (.op genLoc ⟨name, ()⟩
          (some (concreteArgTys.foldr (fun σ acc => LMonoTy.arrow σ acc) τ))) args)
@@ -190,14 +190,14 @@ theorem genIndir_hasType (octx : OpCtx) (bctx : BVarCtx) (τ : LMonoTy)
 theorem genIndirPolyCore_hasType (fctx : FVarCtx) (octx : OpCtx) (pctx : PolyOpCtx)
     (bctx : BVarCtx) (τ : LMonoTy)
     (genArg : LMonoTy → SPMF LExpr') (fallback : SPMF LExpr')
-    (maxNumArgs : Nat)
+    (maxPolyArity : Nat)
     (hArg : ∀ σ a, a ∈ SPMF.support (genArg σ) → HasTypeA' bctx a σ)
     (hFallback : ∀ a, a ∈ SPMF.support fallback → HasTypeA' bctx a τ)
     (e : LExpr')
     (he : e ∈ SPMF.support
-      (genIndirPolyCore (G := SPMF) fctx octx pctx bctx τ genArg fallback maxNumArgs)) :
+      (genIndirPolyCore (G := SPMF) fctx octx pctx bctx τ genArg fallback maxPolyArity)) :
     HasTypeA' bctx e τ := by
-  rcases genIndirPolyCore_shape fctx octx pctx bctx τ genArg fallback maxNumArgs e he with
+  rcases genIndirPolyCore_shape fctx octx pctx bctx τ genArg fallback maxPolyArity e he with
     ⟨_, name, concreteArgTys, args, _, hargs, rfl⟩ | hfb
   · exact mkApps_hasType' bctx _ args concreteArgTys τ .op (forall₂_typed hArg hargs)
   · exact hFallback e hfb
@@ -238,14 +238,14 @@ theorem genIndir_getVars_subset (octx : OpCtx) (τ : LMonoTy)
 theorem genIndirPolyCore_getVars_subset (fctx : FVarCtx) (octx : OpCtx) (pctx : PolyOpCtx)
     (bctx : BVarCtx) (τ : LMonoTy) (keys : List (Lambda.Identifier Unit))
     (genArg : LMonoTy → SPMF LExpr') (fallback : SPMF LExpr')
-    (maxNumArgs : Nat)
+    (maxPolyArity : Nat)
     (hArg : ∀ σ a, a ∈ SPMF.support (genArg σ) → LExpr.LExpr.getVars a ⊆ keys)
     (hFallback : ∀ a, a ∈ SPMF.support fallback → LExpr.LExpr.getVars a ⊆ keys)
     (e : LExpr')
     (he : e ∈ SPMF.support
-      (genIndirPolyCore (G := SPMF) fctx octx pctx bctx τ genArg fallback maxNumArgs)) :
+      (genIndirPolyCore (G := SPMF) fctx octx pctx bctx τ genArg fallback maxPolyArity)) :
     LExpr.LExpr.getVars e ⊆ keys := by
-  rcases genIndirPolyCore_shape fctx octx pctx bctx τ genArg fallback maxNumArgs e he with
+  rcases genIndirPolyCore_shape fctx octx pctx bctx τ genArg fallback maxPolyArity e he with
     ⟨_, name, concreteArgTys, args, _, hargs, rfl⟩ | hfb
   · refine mkApps_getVars_subset _ args keys
       (by simp only [LExpr.LExpr.getVars]; exact List.nil_subset _) ?_
@@ -355,13 +355,13 @@ theorem findOpsInCtx_length_le {octx : OpCtx} {τ : LMonoTy}
   · simp at hfilt
 
 /-- The arity of each candidate that the polymorphic `IndirPoly` rule can pick is not more than
-    `maxNumArgs`. `findPolymorphicOps` skips a scheme of a larger arity, and it returns the first `k`
-    arguments for a `k` that is not more than the arity. -/
+    `maxPolyArity`. `findPolymorphicOps` skips a scheme of a larger arity, and it returns the first
+    `k` arguments for a `k` that is not more than the arity. -/
 theorem findPolymorphicOps_length_le {pctx : PolyOpCtx} {τ : LMonoTy}
-    {generableTys sampledTys : List LMonoTy} {maxNumArgs : Nat}
+    {generableTys sampledTys : List LMonoTy} {maxPolyArity : Nat}
     {name : String} {argTys : List LMonoTy}
-    (h : (name, argTys) ∈ findPolymorphicOps pctx τ generableTys sampledTys maxNumArgs) :
-    argTys.length ≤ maxNumArgs := by
+    (h : (name, argTys) ∈ findPolymorphicOps pctx τ generableTys sampledTys maxPolyArity) :
+    argTys.length ≤ maxPolyArity := by
   simp only [findPolymorphicOps, List.mem_flatMap] at h
   obtain ⟨⟨nm, lty⟩, _, hin⟩ := h
   cases lty with
@@ -379,7 +379,7 @@ theorem findPolymorphicOps_length_le {pctx : PolyOpCtx} {τ : LMonoTy}
         Option.some.injEq, Prod.mk.injEq, pure] at hopt
       -- The last part of `hopt` says that `argTys` is the first `k` types of the scheme, after a
       -- substitution. `rfl` puts that equation into the goal, which then reads
-      -- `min k arity ≤ maxNumArgs`. The hypothesis `harity` from the `split` above closes it.
+      -- `min k arity ≤ maxPolyArity`. The hypothesis `harity` from the `split` above closes it.
       obtain ⟨-, -, -, -, -, -, -, rfl⟩ := hopt
       simp only [List.length_map, List.length_take]
       omega
@@ -443,17 +443,17 @@ theorem genIndir_measure_le {m : LExpr' → Nat} {tvars : List TyIdentifier}
   refine Nat.le_trans (hspine nm _ args hall) ?_
   omega
 
-/-- The measure of each term from the polymorphic `IndirPoly` rule is not more than `d + maxNumArgs`,
-    because `findPolymorphicOps` skips a scheme of a larger arity. A term from the fallback keeps the
-    bound of the fallback. -/
+/-- The measure of each term from the polymorphic `IndirPoly` rule is not more than
+    `d + maxPolyArity`, because `findPolymorphicOps` skips a scheme of a larger arity. A term from
+    the fallback keeps the bound of the fallback. -/
 theorem genIndirPolyCore_measure_le {m : LExpr' → Nat} {tvars : List TyIdentifier}
     (fctx : FVarCtx) (octx : OpCtx)
     (pctx : PolyOpCtx) (bctx : BVarCtx) (τ : LMonoTy)
     (genArg : LMonoTy → SPMF LExpr') (fallback : SPMF LExpr')
-    (maxNumArgs : Nat) (d dfb : Nat)
+    (maxPolyArity : Nat) (d dfb : Nat)
     (hSimple : ∀ (sampledTys : List LMonoTy) (name : String) (argTys : List LMonoTy),
       (name, argTys) ∈ findPolymorphicOps pctx τ
-        (generableTypesFromCtx bctx fctx octx) sampledTys maxNumArgs →
+        (generableTypesFromCtx bctx fctx octx) sampledTys maxPolyArity →
       ∀ σ ∈ argTys, ∃ k, σ ∈ SPMF.support (genLMonoTy (G := SPMF) tvars k))
     (hArg : ∀ σ, (∃ k, σ ∈ SPMF.support (genLMonoTy (G := SPMF) tvars k)) → ∀ a, a ∈ SPMF.support (genArg σ) → m a ≤ d)
     (hFallback : ∀ a, a ∈ SPMF.support fallback → m a ≤ dfb)
@@ -462,9 +462,9 @@ theorem genIndirPolyCore_measure_le {m : LExpr' → Nat} {tvars : List TyIdentif
       m (mkApps (.op genLoc ⟨nm, ()⟩ (some annot)) args) ≤ d + args.length)
     (e : LExpr')
     (he : e ∈ SPMF.support
-      (genIndirPolyCore (G := SPMF) fctx octx pctx bctx τ genArg fallback maxNumArgs)) :
-    m e ≤ max (d + maxNumArgs) dfb := by
-  rcases genIndirPolyCore_shape fctx octx pctx bctx τ genArg fallback maxNumArgs e he with
+      (genIndirPolyCore (G := SPMF) fctx octx pctx bctx τ genArg fallback maxPolyArity)) :
+    m e ≤ max (d + maxPolyArity) dfb := by
+  rcases genIndirPolyCore_shape fctx octx pctx bctx τ genArg fallback maxPolyArity e he with
     ⟨_, nm, concreteArgTys, args, hmem, hargs, rfl⟩ | hfb
   · have hall : ∀ a ∈ args, m a ≤ d :=
       forall₂_forall_of_cond hArg (hSimple _ nm concreteArgTys hmem) hargs

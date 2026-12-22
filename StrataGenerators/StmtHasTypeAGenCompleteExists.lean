@@ -18,8 +18,8 @@ side conditions that mention neither:
   `genStmtChain` at its own length, at every large enough `n` and `k`. A caller that fixes the size
   and the body-length cap for other reasons, such as a procedure, uses this form.
 
-Both hold for every list `imm` of immutable variables, under `WritesOk imm`, and for every polymorphic
-operator context `pctx`.
+Both hold for every list `imm` of immutable variables, under `WritesOk imm`, and for every
+polymorphic operator context `pctx` and arity cap `maxPolyArity`.
 
 The size-free side conditions are `AlphabetOkE`, `CallOkE` and `ExprOkE`. They keep every clause of
 `AlphabetOk`, `CallOk` and `ExprOk` about a name, a shape or a call recipe, drop every clause about a
@@ -90,7 +90,7 @@ variable {octx : OpCtx} {tvars : List TyIdentifier} {pctx : PolyOpCtx} {maxPolyA
 /-- `e` is in `genLExpr`'s support at the type `τ`, in the scope `ctx`, at every large enough
     depth. -/
 def ExprReach (ctx : VarCtx) (τ : LMonoTy) (e : Expression.Expr) : Prop :=
-  Eventually fun d => e ∈ SPMF.support (genLExpr (G := SPMF) (maxNumArgs := maxPolyArity)
+  Eventually fun d => e ∈ SPMF.support (genLExpr (G := SPMF) (maxPolyArity := maxPolyArity)
       ctx.toFVarCtx octx pctx tvars [] d τ)
 
 /-- `ExprReach` from the syntactic side conditions of `genLExpr_complete`, none of which mentions
@@ -271,7 +271,7 @@ private theorem guard_eventually {ctx : VarCtx} {τ : LMonoTy} :
       (∀ e, g = .det e → ExprReach (octx := octx) (tvars := tvars) (pctx := pctx)
           (maxPolyArity := maxPolyArity) ctx τ e) →
       Eventually fun n => ∀ e, g = .det e →
-        e ∈ SPMF.support (genLExpr (G := SPMF) (maxNumArgs := maxPolyArity) ctx.toFVarCtx octx
+        e ∈ SPMF.support (genLExpr (G := SPMF) (maxPolyArity := maxPolyArity) ctx.toFVarCtx octx
             pctx tvars [] n τ)
   | .det e, h => (h e rfl).mono fun _ hn _ he => by cases he; exact hn
   | .nondet, _ => .of_forall fun _ _ he => nomatch he
@@ -282,15 +282,14 @@ private theorem measure_eventually {ctx : VarCtx} :
       (∀ e, m = some e → ExprReach (octx := octx) (tvars := tvars) (pctx := pctx)
           (maxPolyArity := maxPolyArity) ctx .int e) →
       Eventually fun n => ∀ e, m = some e →
-        e ∈ SPMF.support (genLExpr (G := SPMF) (maxNumArgs := maxPolyArity) ctx.toFVarCtx octx
+        e ∈ SPMF.support (genLExpr (G := SPMF) (maxPolyArity := maxPolyArity) ctx.toFVarCtx octx
             pctx tvars [] n .int)
   | some e, h => (h e rfl).mono fun _ hn _ he => by cases he; exact hn
   | none, _ => .of_forall fun _ _ he => nomatch he
 
 mutual
 /-- A statement whose expressions are each reachable at every large enough depth satisfies
-    `ExprOk` at every large enough size: each expression is reached at the size of its own nesting
-    level. -/
+    `ExprOk` at every large enough size. -/
 theorem exprOkE_eventually : ∀ (ctx : VarCtx) (s : Statement),
     ExprOkE (octx := octx) (tvars := tvars) (pctx := pctx) (maxPolyArity := maxPolyArity) ctx s →
       Eventually fun n => ExprOk (octx := octx) (tvars := tvars) (pctx := pctx)
@@ -681,10 +680,9 @@ theorem callOkEList_eventually (imm : List (Identifier Unit)) (procs : ProcSigCt
 
 -- ── Statement chains at a fixed size and body-length cap ────────────────────
 
-/-- `spec_complete_at_with` for a statement chain, at a fixed size `n` and body-length cap `k`:
-    each statement of a well-typed chain meets the side conditions, so the chain is in
-    `genStmtChain`'s support at its own length. The call condition is `Leaf`, and `hleaf` says that
-    each call that meets it is in `genStmt`'s support. -/
+/-- `spec_complete_at_with` for a chain at a fixed size `n` and body-length cap `k`: a well-typed
+    chain that meets the side conditions is in `genStmtChain`'s support at its own length, given
+    `hleaf` for each `Leaf` call. -/
 theorem spec_complete_chain_at_with (P : Program) (imm : List (Identifier Unit))
     (procs : ProcSigCtx) (Leaf : CallLeafPred) (k : Nat)
     (hleaf : ∀ (C : LContext CoreLParams) (ts : TypeScopes) (L : List String) (ts' : TypeScopes)
@@ -748,11 +746,9 @@ theorem spec_complete_chain_at (P : Program) (imm : List (Identifier Unit)) (pro
 
 -- ── Completeness at every large enough size and body-length cap ─────────────
 
-/-- **Completeness of `genStmtChain`, at every large enough size and body-length cap, for a call
-    condition `LF` without a size.** Each call that meets `LF` meets the sized condition `LN` at
-    every large enough size (`hev`), and each call that meets `LN` at a size is in `genStmt`'s
-    support at that size and at each body-length cap (`hleaf`). The statement of
-    `spec_complete_chain_ev`, for any such pair. -/
+/-- **`spec_complete_chain_ev` for any size-free call condition `LF`**: each `LF` call meets the
+    sized `LN` eventually (`hev`), and each `LN` call is in `genStmt`'s support at every body-length
+    cap (`hleaf`). -/
 theorem spec_complete_chain_ev_with (P : Program) (imm : List (Identifier Unit))
     (procs : ProcSigCtx)
     (LF : CallLeafFreePred)
@@ -787,11 +783,9 @@ theorem spec_complete_chain_ev_with (P : Program) (imm : List (Identifier Unit))
       spec_complete_chain_at_with P imm procs LN k (hleaf k) ss C ts L ts' hss ctx n hΓ
         hshape hwr (hA k hk) hC hE⟩
 
-/-- **Completeness of `genStmtChain`, at every large enough size and body-length cap.** A
-    well-typed chain that meets the size-free side conditions is in `genStmtChain`'s support at its
-    own length, at every body-length cap `k ≥ K` and every size `n` from some threshold on. This is
-    the form a caller that fixes the size and the body-length cap for other reasons, such as a
-    procedure, uses. -/
+/-- **Completeness of `genStmtChain` at every large enough size and body-length cap.** A
+    well-typed chain that meets the size-free side conditions is in its support at its own length,
+    for all `k ≥ K` and all large enough `n`. -/
 theorem spec_complete_chain_ev (P : Program) (imm : List (Identifier Unit)) (procs : ProcSigCtx)
     (ss : List Statement) (C : LContext CoreLParams) (ts : TypeScopes) (L : List String)
     (ts' : TypeScopes) (hss : StatementsWellTyped P C ts L ss ts')
@@ -814,12 +808,10 @@ theorem spec_complete_chain_ev (P : Program) (imm : List (Identifier Unit)) (pro
         hΓ hl)
     ss C ts L ts' hss ctx hΓ hshape hwr hok hcall hexpr
 
-/-- **Completeness of `genStmt`, for some size and some body-length cap.** Every well-typed
-    statement in generator shape (`InGenShape`) that writes no immutable variable (`WritesOk`) and
-    whose names, `init` types, call recipes and expressions meet the size-free conditions
-    `AlphabetOkE`, `CallOkE` and `ExprOkE` is in the support of `genStmt … n k` for some size `n` and
-    some body-length cap `k`, with an output scope equivalent to the typing's. None of the side
-    conditions mentions a size or a body-length cap. -/
+/-- **Completeness of `genStmt`, for some size and body-length cap.** A well-typed statement in
+    generator shape that writes no immutable variable and meets `AlphabetOkE`, `CallOkE` and
+    `ExprOkE` is in the support of `genStmt … n k` for some `n` and `k`, with an output scope
+    equivalent to the typing's. -/
 theorem spec_complete (P : Program) (imm : List (Identifier Unit)) (procs : ProcSigCtx)
     (C : LContext CoreLParams) (ts : TypeScopes) (labels : List String)
     (s : Statement) (ts' : TypeScopes)
@@ -1450,9 +1442,8 @@ theorem callLeafM_complete {maxStmtSeqLen : Nat} (P : Program) (imm : List (Iden
   exact mem_of_bare_call hpname hargs htyArgs hEmpty
     (genCallStmtMatch_mem (maxStmtSeqLen := maxStmtSeqLen) imm procs C ctx n L _ hmatch)
 
-/-- **Completeness of `genStmtChain`, at every large enough size and body-length cap, for calls
-    with free out targets.** The statement of `spec_complete_chain_ev` with the call condition
-    `CallOkM`, which names no particular out target, in place of `CallOkE`. -/
+/-- **`spec_complete_chain_ev` for calls with free out targets**: the call condition is `CallOkM`,
+    which fixes no out target, instead of `CallOkE`. -/
 theorem spec_complete_chain_ev_match (P : Program) (imm : List (Identifier Unit))
     (procs : ProcSigCtx)
     (ss : List Statement) (C : LContext CoreLParams) (ts : TypeScopes) (L : List String)

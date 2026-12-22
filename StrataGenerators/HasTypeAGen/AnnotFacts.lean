@@ -32,7 +32,7 @@ namespace StrataGenerators.AnnotFacts
     every leaf the generator emits satisfies `P` (its constants are primitive), and every term
     former that the generator uses preserves `P`. The polymorphic rule instantiates a scheme of
     `pctx`; the two conditions on it are stated over the types that rule samples from. -/
-structure ClosureHyps (maxNumArgs : Nat) (fctx : FVarCtx) (octx : OpCtx) (pctx : PolyOpCtx)
+structure ClosureHyps (maxPolyArity : Nat) (fctx : FVarCtx) (octx : OpCtx) (pctx : PolyOpCtx)
     (tvars : List TyIdentifier) (T : LMonoTy → Prop) (P : LExpr' → Prop) : Prop where
   arrow : ∀ a b, T (.arrow a b) ↔ T a ∧ T b
   bool : T .bool
@@ -40,15 +40,15 @@ structure ClosureHyps (maxNumArgs : Nat) (fctx : FVarCtx) (octx : OpCtx) (pctx :
   fctxTy : ∀ p ∈ fctx, T p.2
   octxTy : ∀ p ∈ octx.ops, T p.2
   polyArgs : ∀ τ gen sampled name cats, T τ → (∀ t ∈ gen, T t) → (∀ t ∈ sampled, T t) →
-    sampled.length = max maxNumArgs (maxBinders pctx) →
-    (name, cats) ∈ findPolymorphicOps pctx τ gen sampled maxNumArgs → ∀ a ∈ cats, T a
+    sampled.length = max maxPolyArity (maxBinders pctx) →
+    (name, cats) ∈ findPolymorphicOps pctx τ gen sampled maxPolyArity → ∀ a ∈ cats, T a
   const : ∀ c, c.isPrimitive = true → P (.const genLoc c)
   bvar : ∀ i, P (.bvar genLoc i)
   fvar : ∀ p ∈ fctx, P (.read genLoc ⟨p.1, ()⟩ (some p.2))
   op : ∀ p ∈ octx.ops, P (.op genLoc ⟨p.1, ()⟩ (some p.2))
   polyOp : ∀ τ gen sampled name cats, T τ → (∀ t ∈ gen, T t) → (∀ t ∈ sampled, T t) →
-    sampled.length = max maxNumArgs (maxBinders pctx) →
-    (name, cats) ∈ findPolymorphicOps pctx τ gen sampled maxNumArgs →
+    sampled.length = max maxPolyArity (maxBinders pctx) →
+    (name, cats) ∈ findPolymorphicOps pctx τ gen sampled maxPolyArity →
     P (.op genLoc ⟨name, ()⟩ (some (cats.foldr (fun σ acc => LMonoTy.arrow σ acc) τ)))
   abs : ∀ τ body, T τ → P body → P (.abs genLoc "" (some τ) body)
   app : ∀ f a, P f → P a → P (.app genLoc f a)
@@ -64,7 +64,7 @@ def GenClosed (T : LMonoTy → Prop) (P : LExpr' → Prop)
 
 section Closure
 
-variable {maxNumArgs : Nat} {fctx : FVarCtx} {octx : OpCtx} {pctx : PolyOpCtx}
+variable {maxPolyArity : Nat} {fctx : FVarCtx} {octx : OpCtx} {pctx : PolyOpCtx}
   {tvars : List TyIdentifier}
   {T : LMonoTy → Prop} {P : LExpr' → Prop}
 
@@ -92,7 +92,7 @@ theorem pickBaseType_mem_genLMonoTy (tvars : List TyIdentifier) {t : LMonoTy}
   · exact ht
 
 /-- Every syntactic subtype of a type satisfying `T` satisfies `T`. -/
-theorem ClosureHyps.subtypes (H : ClosureHyps maxNumArgs fctx octx pctx tvars T P) :
+theorem ClosureHyps.subtypes (H : ClosureHyps maxPolyArity fctx octx pctx tvars T P) :
     ∀ t, T t → ∀ s ∈ syntacticSubtypes t, T s := by
   intro t
   induction t using syntacticSubtypes.induct with
@@ -113,7 +113,7 @@ theorem ClosureHyps.subtypes (H : ClosureHyps maxNumArgs fctx octx pctx tvars T 
     · exact hne
 
 /-- `addNewTypes` adds only result types of arrows already present, so it keeps `T`. -/
-theorem ClosureHyps.newTypes (H : ClosureHyps maxNumArgs fctx octx pctx tvars T P) :
+theorem ClosureHyps.newTypes (H : ClosureHyps maxPolyArity fctx octx pctx tvars T P) :
     ∀ (fuel : Nat) (tys : List LMonoTy), (∀ t ∈ tys, T t) → ∀ t ∈ addNewTypes fuel tys, T t := by
   intro fuel
   induction fuel with
@@ -142,7 +142,8 @@ theorem ClosureHyps.newTypes (H : ClosureHyps maxNumArgs fctx octx pctx tvars T 
         · exact absurd hsome (by simp)
 
 /-- Every type the context can generate satisfies `T`. -/
-theorem ClosureHyps.generable (H : ClosureHyps maxNumArgs fctx octx pctx tvars T P) {bctx : BVarCtx}
+theorem ClosureHyps.generable (H : ClosureHyps maxPolyArity fctx octx pctx tvars T P)
+    {bctx : BVarCtx}
     (hb : ∀ t ∈ bctx, T t) : ∀ t ∈ generableTypesFromCtx bctx fctx octx, T t := by
   unfold generableTypesFromCtx
   refine H.newTypes _ _ ?_
@@ -161,7 +162,7 @@ theorem ClosureHyps.generable (H : ClosureHyps maxNumArgs fctx octx pctx tvars T
 /-! ### Leaves -/
 
 /-- A bound variable drawn from the binder context satisfies `P`. -/
-theorem closed_pickBVar (H : ClosureHyps maxNumArgs fctx octx pctx tvars T P) (bctx : BVarCtx)
+theorem closed_pickBVar (H : ClosureHyps maxPolyArity fctx octx pctx tvars T P) (bctx : BVarCtx)
     (τ : LMonoTy) : ∀ hv, IsSoundFor (pickBVar (G := SPMF) bctx τ hv) P := by
   intro hv
   rw [IsSoundFor.iff_obs]; unfold pickBVar; walk
@@ -169,7 +170,7 @@ theorem closed_pickBVar (H : ClosureHyps maxNumArgs fctx octx pctx tvars T P) (b
   exact H.bvar i
 
 /-- A free variable drawn from `fctx` satisfies `P`. -/
-theorem closed_pickFVar (H : ClosureHyps maxNumArgs fctx octx pctx tvars T P) (τ : LMonoTy) :
+theorem closed_pickFVar (H : ClosureHyps maxPolyArity fctx octx pctx tvars T P) (τ : LMonoTy) :
     ∀ hf, IsSoundFor (pickFVar (G := SPMF) fctx τ hf) P := by
   intro hf
   rw [IsSoundFor.iff_obs]; unfold pickFVar; walk
@@ -177,7 +178,7 @@ theorem closed_pickFVar (H : ClosureHyps maxNumArgs fctx octx pctx tvars T P) (�
   exact H.fvar (x, τ) ((fvarsOfType_mem_iff fctx τ x).mp hx)
 
 /-- An operator drawn from `octx` at its type satisfies `P`. -/
-theorem closed_pickOp (H : ClosureHyps maxNumArgs fctx octx pctx tvars T P) (τ : LMonoTy) :
+theorem closed_pickOp (H : ClosureHyps maxPolyArity fctx octx pctx tvars T P) (τ : LMonoTy) :
     ∀ ho, IsSoundFor (pickOp (G := SPMF) octx τ ho) P := by
   intro ho
   rw [IsSoundFor.iff_obs]; unfold pickOp; walk
@@ -187,7 +188,7 @@ theorem closed_pickOp (H : ClosureHyps maxNumArgs fctx octx pctx tvars T P) (τ 
 /-! ### Term formers -/
 
 /-- An application spine satisfies `P` when its head and its arguments do. -/
-theorem ClosureHyps.mkApps (H : ClosureHyps maxNumArgs fctx octx pctx tvars T P) :
+theorem ClosureHyps.mkApps (H : ClosureHyps maxPolyArity fctx octx pctx tvars T P) :
     ∀ (args : List LExpr') (base : LExpr'), P base → (∀ a ∈ args, P a) → P (mkApps base args) := by
   intro args
   induction args with
@@ -208,7 +209,7 @@ carry the type conditions in their postcondition. -/
 
 /-- An application whose function is drawn at `τ' → τ` and whose argument is drawn at `τ'`, all
     types satisfying `T`, satisfies `P`. -/
-theorem ClosureHyps.app_of (H : ClosureHyps maxNumArgs fctx octx pctx tvars T P) {b : BVarCtx}
+theorem ClosureHyps.app_of (H : ClosureHyps maxPolyArity fctx octx pctx tvars T P) {b : BVarCtx}
     {τ τ' : LMonoTy} {fn arg : LExpr'}
     (hfn : (∀ x ∈ b, T x) → T (.arrow τ' τ) → P fn) (harg : (∀ x ∈ b, T x) → T τ' → P arg)
     (hb : ∀ x ∈ b, T x) (hτ : T τ) (hτ' : T τ') : P (.app genLoc fn arg) :=
@@ -216,14 +217,14 @@ theorem ClosureHyps.app_of (H : ClosureHyps maxNumArgs fctx octx pctx tvars T P)
 
 /-- A conditional whose condition is drawn at `bool` and whose branches are drawn at a type `τ`
     satisfying `T` satisfies `P`. -/
-theorem ClosureHyps.ite_of (H : ClosureHyps maxNumArgs fctx octx pctx tvars T P) {b : BVarCtx}
+theorem ClosureHyps.ite_of (H : ClosureHyps maxPolyArity fctx octx pctx tvars T P) {b : BVarCtx}
     {τ : LMonoTy} {c t f : LExpr'}
     (hc : (∀ x ∈ b, T x) → T .bool → P c) (ht : (∀ x ∈ b, T x) → T τ → P t)
     (hf : (∀ x ∈ b, T x) → T τ → P f) (hb : ∀ x ∈ b, T x) (hτ : T τ) : P (.ite genLoc c t f) :=
   H.ite c t f (hc hb H.bool) (ht hb hτ) (hf hb hτ)
 
 /-- An equality whose sides are drawn at a type satisfying `T` satisfies `P`. -/
-theorem ClosureHyps.eq_of (H : ClosureHyps maxNumArgs fctx octx pctx tvars T P) {b : BVarCtx}
+theorem ClosureHyps.eq_of (H : ClosureHyps maxPolyArity fctx octx pctx tvars T P) {b : BVarCtx}
     {τ' : LMonoTy} {e₁ e₂ : LExpr'}
     (h₁ : (∀ x ∈ b, T x) → T τ' → P e₁) (h₂ : (∀ x ∈ b, T x) → T τ' → P e₂)
     (hb : ∀ x ∈ b, T x) (hτ' : T τ') : P (.eq genLoc e₁ e₂) :=
@@ -231,7 +232,7 @@ theorem ClosureHyps.eq_of (H : ClosureHyps maxNumArgs fctx octx pctx tvars T P) 
 
 /-- A quantifier whose binder and trigger types satisfy `T`, and whose trigger and body are drawn
     under the extended binder context, satisfies `P`. -/
-theorem ClosureHyps.quant_of (H : ClosureHyps maxNumArgs fctx octx pctx tvars T P) {b : BVarCtx}
+theorem ClosureHyps.quant_of (H : ClosureHyps maxPolyArity fctx octx pctx tvars T P) {b : BVarCtx}
     {k : QuantifierKind} {τ' τtr : LMonoTy} {tr body : LExpr'}
     (htr : (∀ x ∈ τ' :: b, T x) → T τtr → P tr) (hbody : (∀ x ∈ τ' :: b, T x) → T .bool → P body)
     (hb : ∀ x ∈ b, T x) (hτ' : T τ') (hτtr : T τtr) : P (.quant genLoc k "" (some τ') tr body) :=
@@ -240,7 +241,7 @@ theorem ClosureHyps.quant_of (H : ClosureHyps maxNumArgs fctx octx pctx tvars T 
 
 /-- An abstraction whose binder type satisfies `T` and whose body is drawn under the extended
     binder context at a type satisfying `T` satisfies `P`. -/
-theorem ClosureHyps.abs_of (H : ClosureHyps maxNumArgs fctx octx pctx tvars T P) {b : BVarCtx}
+theorem ClosureHyps.abs_of (H : ClosureHyps maxPolyArity fctx octx pctx tvars T P) {b : BVarCtx}
     {τ₁ τ₂ : LMonoTy} {body : LExpr'}
     (hbody : (∀ x ∈ τ₁ :: b, T x) → T τ₂ → P body) (hb : ∀ x ∈ b, T x) (h₁ : T τ₁) (h₂ : T τ₂) :
     P (.abs genLoc "" (some τ₁) body) :=
@@ -249,7 +250,8 @@ theorem ClosureHyps.abs_of (H : ClosureHyps maxNumArgs fctx octx pctx tvars T P)
 /-- Every term the monomorphic Indir rule draws satisfies `P` when the argument generator `g`
     draws only terms satisfying `P`: the rule applies an operator of `octx`, whose type
     satisfies `T`, to arguments that `g` draws at the argument types. -/
-theorem closed_genIndir (H : ClosureHyps maxNumArgs fctx octx pctx tvars T P) (ih : GenClosed T P g)
+theorem closed_genIndir (H : ClosureHyps maxPolyArity fctx octx pctx tvars T P)
+    (ih : GenClosed T P g)
     {bctx : BVarCtx} (hb : ∀ t ∈ bctx, T t) {τ : LMonoTy}
     (hi : (findOpsInCtx octx τ).length > 0) :
     IsSoundFor (genIndir octx τ (g bctx) hi) P := by
@@ -287,19 +289,19 @@ theorem mem_mapM_replicate {γ : Type} {f : Unit → SPMF γ} :
     · exact hmem x hx
 
 /-- The shape of a term of the polymorphic rule, with the facts about the sampled types: there are
-    `max maxNumArgs (maxBinders pctx)` of them, each a generable type of the context or a base
+    `max maxPolyArity (maxBinders pctx)` of them, each a generable type of the context or a base
     type. -/
 theorem genIndirPolyCore_cases {fctx : FVarCtx} {octx : OpCtx} {pctx : PolyOpCtx}
     {bctx : BVarCtx} {τ : LMonoTy} {genArg : LMonoTy → SPMF LExpr'}
-    {fallback : SPMF LExpr'} {maxNumArgs : Nat} {e : LExpr'}
+    {fallback : SPMF LExpr'} {maxPolyArity : Nat} {e : LExpr'}
     (he : e ∈ SPMF.support
-      (genIndirPolyCore (G := SPMF) fctx octx pctx bctx τ genArg fallback maxNumArgs)) :
+      (genIndirPolyCore (G := SPMF) fctx octx pctx bctx τ genArg fallback maxPolyArity)) :
     (∃ (sampled : List LMonoTy) (name : String) (cats : List LMonoTy) (args : List LExpr'),
-       sampled.length = max maxNumArgs (maxBinders pctx) ∧
+       sampled.length = max maxPolyArity (maxBinders pctx) ∧
        (∀ t ∈ sampled, t ∈ generableTypesFromCtx bctx fctx octx ∨
           t ∈ SPMF.support (pickBaseType (G := SPMF))) ∧
        (name, cats) ∈ findPolymorphicOps pctx τ
-         (generableTypesFromCtx bctx fctx octx) sampled maxNumArgs ∧
+         (generableTypesFromCtx bctx fctx octx) sampled maxPolyArity ∧
        List.Forall₂ (fun arg σ => arg ∈ SPMF.support (genArg σ)) args cats ∧
        e = mkApps (.op genLoc ⟨name, ()⟩
          (some (cats.foldr (fun σ acc => LMonoTy.arrow σ acc) τ))) args)
@@ -307,7 +309,7 @@ theorem genIndirPolyCore_cases {fctx : FVarCtx} {octx : OpCtx} {pctx : PolyOpCtx
   unfold genIndirPolyCore at he
   rw [mem_support_bind_iff] at he
   obtain ⟨sampled, hsampled, he⟩ := he
-  obtain ⟨hlen, hmem⟩ := mem_mapM_replicate (max maxNumArgs (maxBinders pctx)) sampled hsampled
+  obtain ⟨hlen, hmem⟩ := mem_mapM_replicate (max maxPolyArity (maxBinders pctx)) sampled hsampled
   have hsam : ∀ t ∈ sampled, t ∈ generableTypesFromCtx bctx fctx octx ∨
       t ∈ SPMF.support (pickBaseType (G := SPMF)) := by
     intro t ht
@@ -331,10 +333,10 @@ theorem genIndirPolyCore_cases {fctx : FVarCtx} {octx : OpCtx} {pctx : PolyOpCtx
 /-- Every term the polymorphic rule draws satisfies `P` when the argument generator `g` and the
     fallback draw only terms satisfying `P`: the rule applies an instance of a scheme of `pctx`
     to arguments that `g` draws at the instantiated argument types. -/
-theorem closed_poly (H : ClosureHyps maxNumArgs fctx octx pctx tvars T P) (ih : GenClosed T P g)
+theorem closed_poly (H : ClosureHyps maxPolyArity fctx octx pctx tvars T P) (ih : GenClosed T P g)
     {bctx : BVarCtx} (hb : ∀ t ∈ bctx, T t) {τ : LMonoTy} (hτ : T τ)
     {fallback : SPMF LExpr'} (hfb : IsSoundFor fallback P) :
-    IsSoundFor (genIndirPolyCore fctx octx pctx bctx τ (g bctx) fallback maxNumArgs) P := by
+    IsSoundFor (genIndirPolyCore fctx octx pctx bctx τ (g bctx) fallback maxPolyArity) P := by
   intro e he
   rcases genIndirPolyCore_cases he with
     ⟨sampled, name, cats, args, hlen, hsam, hmem, hargs, rfl⟩ | hfall
@@ -354,9 +356,9 @@ theorem closed_poly (H : ClosureHyps maxNumArgs fctx octx pctx tvars T P) (ih : 
 /-- Every term `genLExprBase` draws satisfies `P`, at every depth. By induction on the depth;
     above depth 0 the induction hypothesis is used with its type conditions moved into the
     conclusion. -/
-theorem genLExprBase_closed (H : ClosureHyps maxNumArgs fctx octx pctx tvars T P) :
+theorem genLExprBase_closed (H : ClosureHyps maxPolyArity fctx octx pctx tvars T P) :
     ∀ depth, GenClosed T P
-      (fun b t => genLExprBase (G := SPMF) maxNumArgs fctx octx pctx tvars b depth t) := by
+      (fun b t => genLExprBase (G := SPMF) maxPolyArity fctx octx pctx tvars b depth t) := by
   have hB : ∀ bctx τ hv, IsSoundFor (pickBVar (G := SPMF) bctx τ hv) P := closed_pickBVar H
   have hF : ∀ τ hf, IsSoundFor (pickFVar (G := SPMF) fctx τ hf) P := closed_pickFVar H
   have hO : ∀ τ ho, IsSoundFor (pickOp (G := SPMF) octx τ ho) P := closed_pickOp H
@@ -379,7 +381,7 @@ theorem genLExprBase_closed (H : ClosureHyps maxNumArgs fctx octx pctx tvars T P
   | succ n ih =>
     intro bctx τ hb hτ
     -- The induction hypothesis as a fact: its type conditions move into the postcondition.
-    have hQ : ∀ b t, IsSoundFor (genLExprBase (G := SPMF) maxNumArgs fctx octx pctx tvars b n t)
+    have hQ : ∀ b t, IsSoundFor (genLExprBase (G := SPMF) maxPolyArity fctx octx pctx tvars b n t)
         (fun e => (∀ x ∈ b, T x) → T t → P e) := fun b t e he hb' ht' => ih b t hb' ht' e he
     have hA : ∀ τ, IsSoundFor (genAppArgTy (G := SPMF) fctx octx tvars bctx n τ) T :=
       fun τ τ' hτ' => H.genTy n τ' ((genAppArgTy_support fctx octx tvars bctx n τ τ').mp hτ')
@@ -410,9 +412,9 @@ theorem genLExprBase_closed (H : ClosureHyps maxNumArgs fctx octx pctx tvars T P
 
 /-- **Every term `genLExpr` draws satisfies `P`**, at every depth, when the conditions of
     `ClosureHyps` hold. -/
-theorem genLExpr_closed (H : ClosureHyps maxNumArgs fctx octx pctx tvars T P) :
+theorem genLExpr_closed (H : ClosureHyps maxPolyArity fctx octx pctx tvars T P) :
     ∀ depth, GenClosed T P
-      (fun b t => genLExpr (G := SPMF) fctx octx pctx tvars b depth t maxNumArgs) := by
+      (fun b t => genLExpr (G := SPMF) fctx octx pctx tvars b depth t maxPolyArity) := by
   intro depth
   induction depth with
   | zero =>
@@ -438,7 +440,7 @@ namespace StrataGenerators.AnnotFacts
 
 open Core Core.TypeSpec
 
-variable {maxNumArgs : Nat}
+variable {maxPolyArity : Nat}
 
 /-! ## Types -/
 
@@ -963,7 +965,7 @@ theorem annotsOk_op {C : LContext CoreLParams} {ts : TypeScopes}
 theorem closureHyps_annotsOk {C : LContext CoreLParams} {ts : TypeScopes} {fctx : FVarCtx}
     {octx : OpCtx} {pctx : PolyOpCtx} (tvars : List TyIdentifier)
     (hctx : ExprCtxOk C ts fctx octx pctx) :
-    ClosureHyps maxNumArgs fctx octx pctx tvars
+    ClosureHyps maxPolyArity fctx octx pctx tvars
       (fun t => LMonoTy.knownInstance t C.knownTypes = true) (AnnotsOk C ts) where
   arrow := knownInstance_arrow_iff hctx.arities.arrow
   bool := by
@@ -999,7 +1001,7 @@ theorem closureHyps_annotsOk {C : LContext CoreLParams} {ts : TypeScopes} {fctx 
   polyOp := by
     intro τ gen sampled name cats hτ _ hsam _ hmem
     obtain ⟨fn, S, hget, hinst⟩ :=
-      findPolymorphicOps_instanceR C.functions pctx τ gen sampled maxNumArgs hctx.polys name cats
+      findPolymorphicOps_instanceR C.functions pctx τ gen sampled maxPolyArity hctx.polys name cats
           hmem
     have hcats := findPolymorphicOps_args_known hctx.arities.arrow hctx.polysKnown hτ hsam hmem
     have hknown := (foldr_arrow_iff_of_arrow (knownInstance_arrow_iff hctx.arities.arrow)
@@ -1034,7 +1036,7 @@ theorem genLExpr_exprWellTyped {C : LContext CoreLParams} {ts : TypeScopes} {fct
     {octx : OpCtx} {pctx : PolyOpCtx} {tvars : List TyIdentifier}
     (hctx : ExprCtxOk C ts fctx octx pctx) {depth : Nat} {τ : LMonoTy}
     (hτ : LMonoTy.knownInstance τ C.knownTypes = true) {e : LExpr'}
-    (he : e ∈ SPMF.support (genLExpr (G := SPMF) fctx octx pctx tvars [] depth τ maxNumArgs)) :
+    (he : e ∈ SPMF.support (genLExpr (G := SPMF) fctx octx pctx tvars [] depth τ maxPolyArity)) :
     ExprWellTyped C ts e τ := by
   have hok := genLExpr_closed (closureHyps_annotsOk tvars hctx) depth []
     τ (fun _ ht => absurd ht List.not_mem_nil) hτ e he
@@ -1060,7 +1062,7 @@ structure ScopesCtxOk (C : LContext CoreLParams) (ts : TypeScopes) (fctx : FVarC
 theorem closureHyps_scopes {C : LContext CoreLParams} {ts : TypeScopes} {fctx : FVarCtx}
     {octx : OpCtx} {pctx : PolyOpCtx} (tvars : List TyIdentifier)
     (hctx : ScopesCtxOk C ts fctx octx pctx) :
-    ClosureHyps maxNumArgs fctx octx pctx tvars (fun _ => True) (ScopesAnnotAgree C ts) where
+    ClosureHyps maxPolyArity fctx octx pctx tvars (fun _ => True) (ScopesAnnotAgree C ts) where
   arrow := fun _ _ => ⟨fun _ => ⟨trivial, trivial⟩, fun _ => trivial⟩
   bool := trivial
   genTy := fun _ _ _ => trivial
@@ -1089,7 +1091,7 @@ theorem closureHyps_scopes {C : LContext CoreLParams} {ts : TypeScopes} {fctx : 
   polyOp := by
     intro τ gen sampled name cats _ _ _ _ hmem
     obtain ⟨fn, S, hget, hinst⟩ :=
-      findPolymorphicOps_instanceR C.functions pctx τ gen sampled maxNumArgs hctx.polys name cats
+      findPolymorphicOps_instanceR C.functions pctx τ gen sampled maxPolyArity hctx.polys name cats
           hmem
     exact scopesAgree_op hctx.sigs hget hinst
   abs := fun _ body _ hbody =>
@@ -1121,7 +1123,7 @@ theorem closureHyps_scopes {C : LContext CoreLParams} {ts : TypeScopes} {fctx : 
 theorem genLExpr_scopesAnnotAgree {C : LContext CoreLParams} {ts : TypeScopes} {fctx : FVarCtx}
     {octx : OpCtx} {pctx : PolyOpCtx} {tvars : List TyIdentifier}
     (hctx : ScopesCtxOk C ts fctx octx pctx) {depth : Nat} {τ : LMonoTy} {e : LExpr'}
-    (he : e ∈ SPMF.support (genLExpr (G := SPMF) fctx octx pctx tvars [] depth τ maxNumArgs)) :
+    (he : e ∈ SPMF.support (genLExpr (G := SPMF) fctx octx pctx tvars [] depth τ maxPolyArity)) :
     ScopesAnnotAgree C ts e :=
   genLExpr_closed (closureHyps_scopes tvars hctx) depth [] τ (fun _ _ => trivial) trivial e he
 
@@ -1156,7 +1158,7 @@ theorem annotTyVars_of_subterms {tvars : List TyIdentifier} {e : LExpr'} (es : L
     invariant. -/
 theorem closureHyps_annotTyVars {tvars : List TyIdentifier} {fctx : FVarCtx} {octx : OpCtx}
     {pctx : PolyOpCtx} (hsc : ExprScopedCtx tvars fctx octx pctx) :
-    ClosureHyps maxNumArgs fctx octx pctx tvars (fun t => ∀ v ∈ LMonoTy.freeVars t, v ∈ tvars)
+    ClosureHyps maxPolyArity fctx octx pctx tvars (fun t => ∀ v ∈ LMonoTy.freeVars t, v ∈ tvars)
       (fun e => ∀ v ∈ annotTyVars e, v ∈ tvars) where
   arrow := freeVars_arrow_iff tvars
   bool := fun v hv => by simp [LMonoTy.freeVars, LMonoTys.freeVars] at hv
@@ -1220,7 +1222,7 @@ theorem closureHyps_annotTyVars {tvars : List TyIdentifier} {fctx : FVarCtx} {oc
 theorem genLExpr_annotTyVars {tvars : List TyIdentifier} {fctx : FVarCtx} {octx : OpCtx}
     {pctx : PolyOpCtx} (hsc : ExprScopedCtx tvars fctx octx pctx) {depth : Nat} {τ : LMonoTy}
     (hτ : ∀ v ∈ LMonoTy.freeVars τ, v ∈ tvars) {e : LExpr'}
-    (he : e ∈ SPMF.support (genLExpr (G := SPMF) fctx octx pctx tvars [] depth τ maxNumArgs)) :
+    (he : e ∈ SPMF.support (genLExpr (G := SPMF) fctx octx pctx tvars [] depth τ maxPolyArity)) :
     ∀ v ∈ annotTyVars e, v ∈ tvars :=
   genLExpr_closed (closureHyps_annotTyVars hsc) depth [] τ
     (fun _ ht => absurd ht List.not_mem_nil) hτ e he

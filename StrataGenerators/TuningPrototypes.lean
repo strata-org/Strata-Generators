@@ -18,14 +18,11 @@ open StrataGenerators.TuningProfiles
 # The shipping generators, tuned
 
 This file makes every generator that the test suite draws from tunable, and proves one theorem per
-generator that the conversion preserves behaviour. At `SPMF` the tuned generator is **equal** to
-the untuned one for every `θ` at the same body-length cap, so every soundness and completeness result
-about the original applies to every tuning of it at that cap. The tuned statement entry points take
-the cap `TuningProfiles.maxStmtSeqLenFor θ` by default, which is shorter than the default cap for a
-profile with heavy nesting. Such a profile does not reach the longer nested bodies.
-`StrataGenerators.TuningProfiles` holds the weights themselves, which `θ` to use for which family of
-properties, and the measurements behind them. This file is the guarantee that no choice made there
-can cost coverage.
+generator that the conversion preserves behaviour. At `SPMF` the tuned generator has the support of
+the untuned one for every `θ` at the same body-length and arity caps, so every soundness and
+completeness result transfers. The tuned statement entry points default the body-length cap to
+`TuningProfiles.maxStmtSeqLenFor θ`, which is shorter for a profile with heavy nesting.
+`StrataGenerators.TuningProfiles` holds the weights and the measurements behind them.
 
 * **§1 `PrecondElim`: the shape of a precondition, with no edit to the source.**
   `StrataGenerators.TuningProfiles` tags `genPrecondition` rather than its definition site does. The
@@ -33,13 +30,10 @@ can cost coverage.
   finds is `genPrecondition`'s existing 3 to 1 split between a clause that mentions an input and a
   plain `.bool` draw, and `genPrecondition.tuned θ` moves that ratio at run time.
 
-* **§2 `LoopElim`: the real statement generator.** `StrataGenerators.Stmt.genStmt` carries the tag at
-  its definition site, and `genStmt_mutual_tuned_eq` proves θ-invariance for the *whole mutual block*.
-  So `loop` is flat index 10 of a real knob rather than of a mirror. The tag needs every
-  `frequency` branch list written inline with positive literal weights, as in `genCmd` and
-  `genLExprBase`. So `exit` and `call` test for a label or a callee inside the branch and fall back
-  to `genCmdStmt`, which branch 0 already offers: the fallback adds nothing to `genStmt`'s support,
-  and a pruned branch's share goes to `cmd`.
+* **§2 `LoopElim`: the real statement generator.** `StrataGenerators.Stmt.genStmt` carries the
+  tag at its definition site, and `genStmt_mutual_tuned_eq` proves θ-invariance for the *whole
+  mutual block*. So `loop` is flat index 10 of a real knob. `@[tunable]` needs literal positive
+  weights, so `exit` and `call` fall back to `genCmdStmt` inside the branch (see `genStmt`).
 
 * **§3 The rest.** `genCmd`, `genLMonoTy` and `genLExprBase` carry the same θ-invariance guarantee.
   `genLExprBase` has 86 branch weights across eleven per-type sites. The three cover one recursion
@@ -48,7 +42,7 @@ can cost coverage.
 
 namespace TuningPrototypes
 
-variable {maxNumArgs : Nat}
+variable {maxPolyArity : Nat}
 
 open Strata.DL.Util (FuncPrecondition)
 
@@ -381,9 +375,10 @@ theorem support_genIndirPolyCore_congr (fctx : FVarCtx) (octx : OpCtx) (pctx : P
     (bctx : BVarCtx) (τ : LMonoTy)
     {genArg genArg' : LMonoTy → SPMF LExpr'} {fallback fallback' : SPMF LExpr'}
     (hArg : ∀ σ, (genArg σ).support = (genArg' σ).support)
-    (hfb : fallback.support = fallback'.support) (maxNumArgs : Nat) :
-    (genIndirPolyCore (G := SPMF) fctx octx pctx bctx τ genArg fallback maxNumArgs).support
-      = (genIndirPolyCore (G := SPMF) fctx octx pctx bctx τ genArg' fallback' maxNumArgs).support := by
+    (hfb : fallback.support = fallback'.support) (maxPolyArity : Nat) :
+    (genIndirPolyCore (G := SPMF) fctx octx pctx bctx τ genArg fallback maxPolyArity).support
+      = (genIndirPolyCore (G := SPMF) fctx octx pctx bctx τ genArg' fallback'
+          maxPolyArity).support := by
   unfold genIndirPolyCore
   refine SPMF.support_bind_congr rfl (fun sampledTys => ?_)
   refine SPMF.support_dite_congr (fun hops => ?_) (fun _ => hfb)
@@ -404,9 +399,9 @@ private theorem support_genStrCarrierNode_congr (fctx : FVarCtx) (octx : OpCtx)
       (b₆ ()).support = (b₆' ()).support → (b₇ ()).support = (b₇' ()).support →
       (ch b₀ b₁ b₂ b₃ b₄ b₅ b₆ b₇).support = (ch' b₀' b₁' b₂' b₃' b₄' b₅' b₆' b₇').support)
     (hArg : ∀ σ, (genArg σ).support = (genArg' σ).support) :
-    (genStrCarrierNode (G := SPMF) fctx octx pctx tvars bctx n c ch genArg maxNumArgs).support
+    (genStrCarrierNode (G := SPMF) fctx octx pctx tvars bctx n c ch genArg maxPolyArity).support
       = (genStrCarrierNode (G := SPMF) fctx octx pctx tvars bctx n c ch' genArg'
-          maxNumArgs).support := by
+          maxPolyArity).support := by
   unfold genStrCarrierNode
   refine hch _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ rfl ?app ?ite rfl rfl rfl ?indir ?indirPoly
   case app =>
@@ -421,7 +416,7 @@ private theorem support_genStrCarrierNode_congr (fctx : FVarCtx) (octx : OpCtx)
     exact SPMF.support_dite_congr
       (fun _ => support_genIndir_congr _ _ hArg _) (fun _ => hArg _)
   case indirPoly =>
-    exact support_genIndirPolyCore_congr _ _ _ _ _ hArg (hArg _) maxNumArgs
+    exact support_genIndirPolyCore_congr _ _ _ _ _ hArg (hArg _) maxPolyArity
 
 /-- A type that is the string type of no carrier is named after none of the four string types
     other than `string`. -/
@@ -461,11 +456,11 @@ support; pruning one takes an edit to the `frequency` itself. -/
 
 /-- The induction hypothesis of `genLExprBase_tuned_support_eq`, named so that the per-arm lemmas can
     take it as a premise. -/
-abbrev TunedIH (θ : Tuning) (maxNumArgs : Nat) (fctx : FVarCtx) (octx : OpCtx) (pctx : PolyOpCtx)
+abbrev TunedIH (θ : Tuning) (maxPolyArity : Nat) (fctx : FVarCtx) (octx : OpCtx) (pctx : PolyOpCtx)
     (tvars : List TyIdentifier) (k : Nat) : Prop :=
   ∀ (b : BVarCtx) (σ : LMonoTy),
-    (genLExprBase.tuned (G := SPMF) θ maxNumArgs fctx octx pctx tvars b k σ).support
-      = (genLExprBase (G := SPMF) maxNumArgs fctx octx pctx tvars b k σ).support
+    (genLExprBase.tuned (G := SPMF) θ maxPolyArity fctx octx pctx tvars b k σ).support
+      = (genLExprBase (G := SPMF) maxPolyArity fctx octx pctx tvars b k σ).support
 
 /-! ### Why each arm is spelled out rather than searched
 
@@ -491,10 +486,10 @@ definition irreducible. The weight obligations are not where the cost is; only t
     the two have equal supports at the depth one less. -/
 private theorem arm_arrow_succ (θ : Tuning) (fctx : FVarCtx) (octx : OpCtx) (pctx : PolyOpCtx)
     (tvars : List TyIdentifier) (bctx : BVarCtx) (k : Nat) (τ₁ τ₂ : LMonoTy)
-    (ih : TunedIH θ maxNumArgs fctx octx pctx tvars k) :
-    (genLExprBase.tuned (G := SPMF) θ maxNumArgs fctx octx pctx tvars bctx (k + 1)
+    (ih : TunedIH θ maxPolyArity fctx octx pctx tvars k) :
+    (genLExprBase.tuned (G := SPMF) θ maxPolyArity fctx octx pctx tvars bctx (k + 1)
         (LMonoTy.arrow τ₁ τ₂)).support
-      = (genLExprBase (G := SPMF) maxNumArgs fctx octx pctx tvars bctx (k + 1)
+      = (genLExprBase (G := SPMF) maxPolyArity fctx octx pctx tvars bctx (k + 1)
           (LMonoTy.arrow τ₁ τ₂)).support := by
   refine SPMF.support_frequency_congr_branches ?pos ?pos' ?rel ?sum ?sum'
   case pos => intro _ hmem; fin_cases hmem <;> simp [Tuning.weight_pos]
@@ -529,16 +524,16 @@ private theorem arm_arrow_succ (θ : Tuning) (fctx : FVarCtx) (octx : OpCtx) (pc
       exact SPMF.support_dite_congr
         (fun _ => support_genIndir_congr _ _ (fun σ' => ih _ σ') _) (fun _ => ih _ _)
     case indirPoly =>
-      exact support_genIndirPolyCore_congr _ _ _ _ _ (fun σ' => ih _ σ') (ih _ _) maxNumArgs
+      exact support_genIndirPolyCore_congr _ _ _ _ _ (fun σ' => ih _ σ') (ih _ _) maxPolyArity
 
 /-- Above depth 0, at `bool`, the tuned generator has the support of the shipping one when the two
     have equal supports at the depth one less. -/
 private theorem arm_bool_succ (θ : Tuning) (fctx : FVarCtx) (octx : OpCtx) (pctx : PolyOpCtx)
     (tvars : List TyIdentifier) (bctx : BVarCtx) (k : Nat)
-    (ih : TunedIH θ maxNumArgs fctx octx pctx tvars k) :
-    (genLExprBase.tuned (G := SPMF) θ maxNumArgs fctx octx pctx tvars bctx (k + 1)
+    (ih : TunedIH θ maxPolyArity fctx octx pctx tvars k) :
+    (genLExprBase.tuned (G := SPMF) θ maxPolyArity fctx octx pctx tvars bctx (k + 1)
         LMonoTy.bool).support
-      = (genLExprBase (G := SPMF) maxNumArgs fctx octx pctx tvars bctx (k + 1)
+      = (genLExprBase (G := SPMF) maxPolyArity fctx octx pctx tvars bctx (k + 1)
           LMonoTy.bool).support := by
   refine SPMF.support_frequency_congr_branches ?pos ?pos' ?rel ?sum ?sum'
   case pos => intro _ hmem; fin_cases hmem <;> simp [Tuning.weight_pos]
@@ -584,16 +579,16 @@ private theorem arm_bool_succ (θ : Tuning) (fctx : FVarCtx) (octx : OpCtx) (pct
       exact SPMF.support_dite_congr
         (fun _ => support_genIndir_congr _ _ (fun σ' => ih _ σ') _) (fun _ => ih _ _)
     case indirPoly =>
-      exact support_genIndirPolyCore_congr _ _ _ _ _ (fun σ' => ih _ σ') (ih _ _) maxNumArgs
+      exact support_genIndirPolyCore_congr _ _ _ _ _ (fun σ' => ih _ σ') (ih _ _) maxPolyArity
 
 /-- Above depth 0, at `int`, the tuned generator has the support of the shipping one when the two
     have equal supports at the depth one less. -/
 private theorem arm_int_succ (θ : Tuning) (fctx : FVarCtx) (octx : OpCtx) (pctx : PolyOpCtx)
     (tvars : List TyIdentifier) (bctx : BVarCtx) (k : Nat)
-    (ih : TunedIH θ maxNumArgs fctx octx pctx tvars k) :
-    (genLExprBase.tuned (G := SPMF) θ maxNumArgs fctx octx pctx tvars bctx (k + 1)
+    (ih : TunedIH θ maxPolyArity fctx octx pctx tvars k) :
+    (genLExprBase.tuned (G := SPMF) θ maxPolyArity fctx octx pctx tvars bctx (k + 1)
         LMonoTy.int).support
-      = (genLExprBase (G := SPMF) maxNumArgs fctx octx pctx tvars bctx (k + 1)
+      = (genLExprBase (G := SPMF) maxPolyArity fctx octx pctx tvars bctx (k + 1)
           LMonoTy.int).support := by
   refine SPMF.support_frequency_congr_branches ?pos ?pos' ?rel ?sum ?sum'
   case pos => intro _ hmem; fin_cases hmem <;> simp [Tuning.weight_pos]
@@ -620,16 +615,16 @@ private theorem arm_int_succ (θ : Tuning) (fctx : FVarCtx) (octx : OpCtx) (pctx
       exact SPMF.support_dite_congr
         (fun _ => support_genIndir_congr _ _ (fun σ' => ih _ σ') _) (fun _ => ih _ _)
     case indirPoly =>
-      exact support_genIndirPolyCore_congr _ _ _ _ _ (fun σ' => ih _ σ') (ih _ _) maxNumArgs
+      exact support_genIndirPolyCore_congr _ _ _ _ _ (fun σ' => ih _ σ') (ih _ _) maxPolyArity
 
 /-- Above depth 0, at a type variable, the tuned generator has the support of the shipping one
     when the two have equal supports at the depth one less. -/
 private theorem arm_ftvar_succ (θ : Tuning) (fctx : FVarCtx) (octx : OpCtx) (pctx : PolyOpCtx)
     (tvars : List TyIdentifier) (bctx : BVarCtx) (k : Nat) (name : TyIdentifier)
-    (ih : TunedIH θ maxNumArgs fctx octx pctx tvars k) :
-    (genLExprBase.tuned (G := SPMF) θ maxNumArgs fctx octx pctx tvars bctx (k + 1)
+    (ih : TunedIH θ maxPolyArity fctx octx pctx tvars k) :
+    (genLExprBase.tuned (G := SPMF) θ maxPolyArity fctx octx pctx tvars bctx (k + 1)
         (LMonoTy.ftvar name)).support
-      = (genLExprBase (G := SPMF) maxNumArgs fctx octx pctx tvars bctx (k + 1)
+      = (genLExprBase (G := SPMF) maxPolyArity fctx octx pctx tvars bctx (k + 1)
           (LMonoTy.ftvar name)).support := by
   refine SPMF.support_frequency_congr_branches ?pos ?pos' ?rel ?sum ?sum'
   case pos => intro _ hmem; fin_cases hmem <;> simp [Tuning.weight_pos]
@@ -655,16 +650,16 @@ private theorem arm_ftvar_succ (θ : Tuning) (fctx : FVarCtx) (octx : OpCtx) (pc
       exact SPMF.support_dite_congr
         (fun _ => support_genIndir_congr _ _ (fun σ' => ih _ σ') _) (fun _ => ih _ _)
     case indirPoly =>
-      exact support_genIndirPolyCore_congr _ _ _ _ _ (fun σ' => ih _ σ') (ih _ _) maxNumArgs
+      exact support_genIndirPolyCore_congr _ _ _ _ _ (fun σ' => ih _ σ') (ih _ _) maxPolyArity
 
 /-- Above depth 0, at `real`, the tuned generator has the support of the shipping one when the two
     have equal supports at the depth one less. -/
 private theorem arm_real_succ (θ : Tuning) (fctx : FVarCtx) (octx : OpCtx) (pctx : PolyOpCtx)
     (tvars : List TyIdentifier) (bctx : BVarCtx) (k : Nat)
-    (ih : TunedIH θ maxNumArgs fctx octx pctx tvars k) :
-    (genLExprBase.tuned (G := SPMF) θ maxNumArgs fctx octx pctx tvars bctx (k + 1)
+    (ih : TunedIH θ maxPolyArity fctx octx pctx tvars k) :
+    (genLExprBase.tuned (G := SPMF) θ maxPolyArity fctx octx pctx tvars bctx (k + 1)
         LMonoTy.real).support
-      = (genLExprBase (G := SPMF) maxNumArgs fctx octx pctx tvars bctx (k + 1)
+      = (genLExprBase (G := SPMF) maxPolyArity fctx octx pctx tvars bctx (k + 1)
           LMonoTy.real).support := by
   refine SPMF.support_frequency_congr_branches ?pos ?pos' ?rel ?sum ?sum'
   case pos => intro _ hmem; fin_cases hmem <;> simp [Tuning.weight_pos]
@@ -691,16 +686,16 @@ private theorem arm_real_succ (θ : Tuning) (fctx : FVarCtx) (octx : OpCtx) (pct
       exact SPMF.support_dite_congr
         (fun _ => support_genIndir_congr _ _ (fun σ' => ih _ σ') _) (fun _ => ih _ _)
     case indirPoly =>
-      exact support_genIndirPolyCore_congr _ _ _ _ _ (fun σ' => ih _ σ') (ih _ _) maxNumArgs
+      exact support_genIndirPolyCore_congr _ _ _ _ _ (fun σ' => ih _ σ') (ih _ _) maxPolyArity
 
 /-- Above depth 0, at a bitvector type, the tuned generator has the support of the shipping one
     when the two have equal supports at the depth one less. -/
 private theorem arm_bitvec_succ (θ : Tuning) (fctx : FVarCtx) (octx : OpCtx) (pctx : PolyOpCtx)
     (tvars : List TyIdentifier) (bctx : BVarCtx) (k : Nat) (w : Nat)
-    (ih : TunedIH θ maxNumArgs fctx octx pctx tvars k) :
-    (genLExprBase.tuned (G := SPMF) θ maxNumArgs fctx octx pctx tvars bctx (k + 1)
+    (ih : TunedIH θ maxPolyArity fctx octx pctx tvars k) :
+    (genLExprBase.tuned (G := SPMF) θ maxPolyArity fctx octx pctx tvars bctx (k + 1)
         (LMonoTy.bitvec w)).support
-      = (genLExprBase (G := SPMF) maxNumArgs fctx octx pctx tvars bctx (k + 1)
+      = (genLExprBase (G := SPMF) maxPolyArity fctx octx pctx tvars bctx (k + 1)
           (LMonoTy.bitvec w)).support := by
   refine SPMF.support_frequency_congr_branches ?pos ?pos' ?rel ?sum ?sum'
   case pos => intro _ hmem; fin_cases hmem <;> simp [Tuning.weight_pos]
@@ -727,16 +722,16 @@ private theorem arm_bitvec_succ (θ : Tuning) (fctx : FVarCtx) (octx : OpCtx) (p
       exact SPMF.support_dite_congr
         (fun _ => support_genIndir_congr _ _ (fun σ' => ih _ σ') _) (fun _ => ih _ _)
     case indirPoly =>
-      exact support_genIndirPolyCore_congr _ _ _ _ _ (fun σ' => ih _ σ') (ih _ _) maxNumArgs
+      exact support_genIndirPolyCore_congr _ _ _ _ _ (fun σ' => ih _ σ') (ih _ _) maxPolyArity
 
 /-- Above depth 0, at `regex`, the tuned generator has the support of the shipping one when the
     two have equal supports at the depth one less. -/
 private theorem arm_regex_succ (θ : Tuning) (fctx : FVarCtx) (octx : OpCtx) (pctx : PolyOpCtx)
     (tvars : List TyIdentifier) (bctx : BVarCtx) (k : Nat)
-    (ih : TunedIH θ maxNumArgs fctx octx pctx tvars k) :
-    (genLExprBase.tuned (G := SPMF) θ maxNumArgs fctx octx pctx tvars bctx (k + 1)
+    (ih : TunedIH θ maxPolyArity fctx octx pctx tvars k) :
+    (genLExprBase.tuned (G := SPMF) θ maxPolyArity fctx octx pctx tvars bctx (k + 1)
         LMonoTy.regex).support
-      = (genLExprBase (G := SPMF) maxNumArgs fctx octx pctx tvars bctx (k + 1)
+      = (genLExprBase (G := SPMF) maxPolyArity fctx octx pctx tvars bctx (k + 1)
           LMonoTy.regex).support := by
   refine SPMF.support_frequency_congr_branches ?pos ?pos' ?rel ?sum ?sum'
   case pos => intro _ hmem; fin_cases hmem <;> simp [Tuning.weight_pos]
@@ -762,16 +757,16 @@ private theorem arm_regex_succ (θ : Tuning) (fctx : FVarCtx) (octx : OpCtx) (pc
       exact SPMF.support_dite_congr
         (fun _ => support_genIndir_congr _ _ (fun σ' => ih _ σ') _) (fun _ => ih _ _)
     case indirPoly =>
-      exact support_genIndirPolyCore_congr _ _ _ _ _ (fun σ' => ih _ σ') (ih _ _) maxNumArgs
+      exact support_genIndirPolyCore_congr _ _ _ _ _ (fun σ' => ih _ σ') (ih _ _) maxPolyArity
 
 /-- Above depth 0, at a map type, the tuned generator has the support of the shipping one when the
     two have equal supports at the depth one less. -/
 private theorem arm_map_succ (θ : Tuning) (fctx : FVarCtx) (octx : OpCtx) (pctx : PolyOpCtx)
     (tvars : List TyIdentifier) (bctx : BVarCtx) (k : Nat) (τ₁ τ₂ : LMonoTy)
-    (ih : TunedIH θ maxNumArgs fctx octx pctx tvars k) :
-    (genLExprBase.tuned (G := SPMF) θ maxNumArgs fctx octx pctx tvars bctx (k + 1)
+    (ih : TunedIH θ maxPolyArity fctx octx pctx tvars k) :
+    (genLExprBase.tuned (G := SPMF) θ maxPolyArity fctx octx pctx tvars bctx (k + 1)
         (LMonoTy.map τ₁ τ₂)).support
-      = (genLExprBase (G := SPMF) maxNumArgs fctx octx pctx tvars bctx (k + 1)
+      = (genLExprBase (G := SPMF) maxPolyArity fctx octx pctx tvars bctx (k + 1)
           (LMonoTy.map τ₁ τ₂)).support := by
   refine SPMF.support_frequency_congr_branches ?pos ?pos' ?rel ?sum ?sum'
   case pos => intro _ hmem; fin_cases hmem <;> simp [Tuning.weight_pos]
@@ -797,16 +792,16 @@ private theorem arm_map_succ (θ : Tuning) (fctx : FVarCtx) (octx : OpCtx) (pctx
       exact SPMF.support_dite_congr
         (fun _ => support_genIndir_congr _ _ (fun σ' => ih _ σ') _) (fun _ => ih _ _)
     case indirPoly =>
-      exact support_genIndirPolyCore_congr _ _ _ _ _ (fun σ' => ih _ σ') (ih _ _) maxNumArgs
+      exact support_genIndirPolyCore_congr _ _ _ _ _ (fun σ' => ih _ σ') (ih _ _) maxPolyArity
 
 /-- Above depth 0, at a sequence type, the tuned generator has the support of the shipping one
     when the two have equal supports at the depth one less. -/
 private theorem arm_seq_succ (θ : Tuning) (fctx : FVarCtx) (octx : OpCtx) (pctx : PolyOpCtx)
     (tvars : List TyIdentifier) (bctx : BVarCtx) (k : Nat) (σ : LMonoTy)
-    (ih : TunedIH θ maxNumArgs fctx octx pctx tvars k) :
-    (genLExprBase.tuned (G := SPMF) θ maxNumArgs fctx octx pctx tvars bctx (k + 1)
+    (ih : TunedIH θ maxPolyArity fctx octx pctx tvars k) :
+    (genLExprBase.tuned (G := SPMF) θ maxPolyArity fctx octx pctx tvars bctx (k + 1)
         (LMonoTy.seq σ)).support
-      = (genLExprBase (G := SPMF) maxNumArgs fctx octx pctx tvars bctx (k + 1)
+      = (genLExprBase (G := SPMF) maxPolyArity fctx octx pctx tvars bctx (k + 1)
           (LMonoTy.seq σ)).support := by
   refine SPMF.support_frequency_congr_branches ?pos ?pos' ?rel ?sum ?sum'
   case pos => intro _ hmem; fin_cases hmem <;> simp [Tuning.weight_pos]
@@ -832,7 +827,7 @@ private theorem arm_seq_succ (θ : Tuning) (fctx : FVarCtx) (octx : OpCtx) (pctx
       exact SPMF.support_dite_congr
         (fun _ => support_genIndir_congr _ _ (fun σ' => ih _ σ') _) (fun _ => ih _ _)
     case indirPoly =>
-      exact support_genIndirPolyCore_congr _ _ _ _ _ (fun σ' => ih _ σ') (ih _ _) maxNumArgs
+      exact support_genIndirPolyCore_congr _ _ _ _ _ (fun σ' => ih _ σ') (ih _ _) maxPolyArity
 
 /-- Above depth 0, at the string type of every carrier, the tuned generator has the support of the
     shipping one when the two have equal supports at the depth one less. The five string types
@@ -840,10 +835,10 @@ private theorem arm_seq_succ (θ : Tuning) (fctx : FVarCtx) (octx : OpCtx) (pctx
     fixed. -/
 private theorem arm_strOf_succ (θ : Tuning) (fctx : FVarCtx) (octx : OpCtx) (pctx : PolyOpCtx)
     (tvars : List TyIdentifier) (bctx : BVarCtx) (k : Nat) (c : Strata.Str.Carrier)
-    (ih : TunedIH θ maxNumArgs fctx octx pctx tvars k) :
-    (genLExprBase.tuned (G := SPMF) θ maxNumArgs fctx octx pctx tvars bctx (k + 1)
+    (ih : TunedIH θ maxPolyArity fctx octx pctx tvars k) :
+    (genLExprBase.tuned (G := SPMF) θ maxPolyArity fctx octx pctx tvars bctx (k + 1)
         (LMonoTy.strOf c)).support
-      = (genLExprBase (G := SPMF) maxNumArgs fctx octx pctx tvars bctx (k + 1)
+      = (genLExprBase (G := SPMF) maxPolyArity fctx octx pctx tvars bctx (k + 1)
           (LMonoTy.strOf c)).support := by
   -- The tuned weights of `string` are reads of `θ`; the other four types keep `strCarrierChoice`.
   cases c
@@ -881,9 +876,9 @@ private theorem arm_other_succ (θ : Tuning) (fctx : FVarCtx) (octx : OpCtx) (pc
     (hRegex : τ = LMonoTy.tcons "regex" [] → False)
     (hMap : ∀ τ₁ τ₂, τ = LMonoTy.tcons "Map" [τ₁, τ₂] → False)
     (hSeq : ∀ σ, τ = LMonoTy.tcons "Sequence" [σ] → False)
-    (ih : TunedIH θ maxNumArgs fctx octx pctx tvars k) :
-    (genLExprBase.tuned (G := SPMF) θ maxNumArgs fctx octx pctx tvars bctx (k + 1) τ).support
-      = (genLExprBase (G := SPMF) maxNumArgs fctx octx pctx tvars bctx (k + 1) τ).support := by
+    (ih : TunedIH θ maxPolyArity fctx octx pctx tvars k) :
+    (genLExprBase.tuned (G := SPMF) θ maxPolyArity fctx octx pctx tvars bctx (k + 1) τ).support
+      = (genLExprBase (G := SPMF) maxPolyArity fctx octx pctx tvars bctx (k + 1) τ).support := by
   by_cases hStrOf : ∃ c, τ = LMonoTy.strOf c
   · obtain ⟨c, rfl⟩ := hStrOf
     exact arm_strOf_succ θ fctx octx pctx tvars bctx k c ih
@@ -916,7 +911,7 @@ private theorem arm_other_succ (θ : Tuning) (fctx : FVarCtx) (octx : OpCtx) (pc
       exact SPMF.support_dite_congr
         (fun _ => support_genIndir_congr _ _ (fun σ' => ih _ σ') _) (fun _ => ih _ _)
     case indirPoly =>
-      exact support_genIndirPolyCore_congr _ _ _ _ _ (fun σ' => ih _ σ') (ih _ _) maxNumArgs
+      exact support_genIndirPolyCore_congr _ _ _ _ _ (fun σ' => ih _ σ') (ih _ _) maxPolyArity
 
 /-- The depth-0 catch-all. Same shape as `arm_other_succ`; at depth 0 the two `oneOf`s
     carry no weight, so the branches agree by reflexivity. -/
@@ -932,13 +927,13 @@ private theorem arm_other_zero (θ : Tuning) (fctx : FVarCtx) (octx : OpCtx) (pc
     (hRegex : τ = LMonoTy.tcons "regex" [] → False)
     (hMap : ∀ τ₁ τ₂, τ = LMonoTy.tcons "Map" [τ₁, τ₂] → False)
     (hSeq : ∀ σ, τ = LMonoTy.tcons "Sequence" [σ] → False) :
-    (genLExprBase.tuned (G := SPMF) θ maxNumArgs fctx octx pctx tvars bctx 0 τ).support
-      = (genLExprBase (G := SPMF) maxNumArgs fctx octx pctx tvars bctx 0 τ).support := by
+    (genLExprBase.tuned (G := SPMF) θ maxPolyArity fctx octx pctx tvars bctx 0 τ).support
+      = (genLExprBase (G := SPMF) maxPolyArity fctx octx pctx tvars bctx 0 τ).support := by
   -- At the literal `0` the depth is an `OfNat` numeral, so `Nat.brecOn.go`'s `Nat.rec` does not
   -- iota-reduce the way it does at `k + 1`. Restating the depth as `Nat.zero` — the same term up to
   -- defeq — puts a constructor there and lets the reduction fire.
-  show (genLExprBase.tuned (G := SPMF) θ maxNumArgs fctx octx pctx tvars bctx Nat.zero τ).support
-    = (genLExprBase (G := SPMF) maxNumArgs fctx octx pctx tvars bctx Nat.zero τ).support
+  show (genLExprBase.tuned (G := SPMF) θ maxPolyArity fctx octx pctx tvars bctx Nat.zero τ).support
+    = (genLExprBase (G := SPMF) maxPolyArity fctx octx pctx tvars bctx Nat.zero τ).support
   by_cases hStrOf : ∃ c, τ = LMonoTy.strOf c
   · obtain ⟨c, rfl⟩ := hStrOf
     cases c <;> rfl
@@ -955,12 +950,12 @@ private theorem arm_other_zero (θ : Tuning) (fctx : FVarCtx) (octx : OpCtx) (pc
     side is never reduced and each arm's goal keeps the shape the lemmas are stated in. -/
 private theorem arm_zero_all (θ : Tuning) (fctx : FVarCtx) (octx : OpCtx) (pctx : PolyOpCtx)
     (tvars : List TyIdentifier) (bctx : BVarCtx) (τ : LMonoTy) :
-    (genLExprBase.tuned (G := SPMF) θ maxNumArgs fctx octx pctx tvars bctx 0 τ).support
-      = (genLExprBase (G := SPMF) maxNumArgs fctx octx pctx tvars bctx 0 τ).support := by
+    (genLExprBase.tuned (G := SPMF) θ maxPolyArity fctx octx pctx tvars bctx 0 τ).support
+      = (genLExprBase (G := SPMF) maxPolyArity fctx octx pctx tvars bctx 0 τ).support := by
   refine genLExprBase.induct
     (motive := fun b m t => m = 0 →
-      (genLExprBase.tuned (G := SPMF) θ maxNumArgs fctx octx pctx tvars b m t).support
-        = (genLExprBase (G := SPMF) maxNumArgs fctx octx pctx tvars b m t).support)
+      (genLExprBase.tuned (G := SPMF) θ maxPolyArity fctx octx pctx tvars b m t).support
+        = (genLExprBase (G := SPMF) maxPolyArity fctx octx pctx tvars b m t).support)
     ?arrowZ ?arrowS ?boolZ ?boolS ?intZ ?intS ?ftvarZ ?ftvarS ?stringZ ?stringS ?realZ ?realS
     ?bitvecZ ?bitvecS ?regexZ ?regexS ?mapZ ?mapS ?seqZ ?seqS ?cpZ ?u16Z ?u8Z ?u32Z ?cpS ?u16S
     ?u8S ?u32S ?otherZ ?otherS bctx 0 τ rfl
@@ -992,18 +987,14 @@ private theorem arm_zero_all (θ : Tuning) (fctx : FVarCtx) (octx : OpCtx) (pctx
       hRegex hMap hSeq
   case otherS => intro _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ h; omega
 
-/-- **At every `θ`, the tuned base expression generator has the support `genLExprBase` has.**
-    Eleven sites, 86 branch weights, and a match on the target type as well as on the depth. The
-    proof case-splits with `genLExprBase.induct`, so both sides reduce to the same arm, and proves
-    each arm by its own lemma; this theorem is only the dispatch, one line per arm.
-
-    The motive carries `m = k + 1` so that the depth-0 cases are discharged by `omega` rather
-    than proved twice; `arm_zero_all` handles depth 0 on its own. -/
-theorem genLExprBase_tuned_support_eq (θ : Tuning) (fctx : FVarCtx) (octx : OpCtx)
-    (pctx : PolyOpCtx) (tvars : List TyIdentifier) :
+/-- **At every `θ`, the tuned base expression generator has the support of `genLExprBase`**, at
+    every arity cap, depth, bound context and type. By induction on the depth, then by cases on the
+    target type. -/
+theorem genLExprBase_tuned_support_eq (θ : Tuning) (maxPolyArity : Nat) (fctx : FVarCtx)
+    (octx : OpCtx) (pctx : PolyOpCtx) (tvars : List TyIdentifier) :
     ∀ (n : Nat) (bctx : BVarCtx) (τ : LMonoTy),
-      SPMF.support (genLExprBase.tuned (G := SPMF) θ maxNumArgs fctx octx pctx tvars bctx n τ)
-        = SPMF.support (genLExprBase (G := SPMF) maxNumArgs fctx octx pctx tvars bctx n τ) := by
+      SPMF.support (genLExprBase.tuned (G := SPMF) θ maxPolyArity fctx octx pctx tvars bctx n τ)
+        = SPMF.support (genLExprBase (G := SPMF) maxPolyArity fctx octx pctx tvars bctx n τ) := by
   intro n
   induction n with
   | zero => intro bctx τ; exact arm_zero_all θ fctx octx pctx tvars bctx τ
@@ -1011,8 +1002,8 @@ theorem genLExprBase_tuned_support_eq (θ : Tuning) (fctx : FVarCtx) (octx : OpC
     intro bctx τ
     refine genLExprBase.induct
       (motive := fun b m t => m = k + 1 →
-        (genLExprBase.tuned (G := SPMF) θ maxNumArgs fctx octx pctx tvars b m t).support
-          = (genLExprBase (G := SPMF) maxNumArgs fctx octx pctx tvars b m t).support)
+        (genLExprBase.tuned (G := SPMF) θ maxPolyArity fctx octx pctx tvars b m t).support
+          = (genLExprBase (G := SPMF) maxPolyArity fctx octx pctx tvars b m t).support)
       ?arrowZ ?arrowS ?boolZ ?boolS ?intZ ?intS ?ftvarZ ?ftvarS ?stringZ ?stringS ?realZ ?realS
       ?bitvecZ ?bitvecS ?regexZ ?regexS ?mapZ ?mapS ?seqZ ?seqS ?cpZ ?u16Z ?u8Z ?u32Z ?cpS ?u16S
       ?u8S ?u32S ?otherZ ?otherS bctx (k + 1) τ rfl
@@ -1094,9 +1085,10 @@ theorem genLExprBase_tuned_support_eq (θ : Tuning) (fctx : FVarCtx) (octx : OpC
 example (θ : Tuning) (fctx : FVarCtx) (octx : OpCtx) (pctx : PolyOpCtx)
     (tvars : List TyIdentifier) (bctx : BVarCtx) (n : Nat) (τ : LMonoTy) (P : LExpr' → Prop)
     (h : IsSoundAndComplete
-      (genLExprBase (G := SPMF) maxNumArgs fctx octx pctx tvars bctx n τ) P) :
+      (genLExprBase (G := SPMF) maxPolyArity fctx octx pctx tvars bctx n τ) P) :
     IsSoundAndComplete
-      (genLExprBase.tuned (G := SPMF) θ maxNumArgs fctx octx pctx tvars bctx n τ) P :=
-  IsSoundAndComplete.of_support_eq (genLExprBase_tuned_support_eq θ fctx octx pctx tvars n bctx τ) h
+      (genLExprBase.tuned (G := SPMF) θ maxPolyArity fctx octx pctx tvars bctx n τ) P :=
+  IsSoundAndComplete.of_support_eq
+    (genLExprBase_tuned_support_eq θ maxPolyArity fctx octx pctx tvars n bctx τ) h
 
 end TuningPrototypes

@@ -140,18 +140,18 @@ theorem corePolyOps_closed :
     `IndirPoly` rule, so it makes an application of an operator to each of its arguments. -/
 def genLExprWithFactory [Gen G] (fctx : FVarCtx) (F : @Factory LExprParams')
     (tvars : List TyIdentifier) (bctx : BVarCtx) (depth : Nat) (τ : LMonoTy)
-    (pctx : PolyOpCtx := factoryPolyOps F) (maxNumArgs : Nat := defaultMaxPolyArity) :
+    (pctx : PolyOpCtx := factoryPolyOps F) (maxPolyArity : Nat := defaultMaxPolyArity) :
     G LExpr' :=
-  genLExpr fctx (factoryOps F) pctx tvars bctx depth τ maxNumArgs
+  genLExpr fctx (factoryOps F) pctx tvars bctx depth τ maxPolyArity
 
 /-- Makes a well-typed closed expression, which holds no free variable, and takes its operators from
     the given factory. -/
 def genClosedLExprWithFactory [Gen G] (F : @Factory LExprParams')
     (tvars : List TyIdentifier) (depth : Nat)
-    (pctx : PolyOpCtx := factoryPolyOps F) (maxNumArgs : Nat := defaultMaxPolyArity) :
+    (pctx : PolyOpCtx := factoryPolyOps F) (maxPolyArity : Nat := defaultMaxPolyArity) :
     G LExpr' := do
   let τ ← genLMonoTy tvars depth
-  genLExprWithFactory [] F tvars [] depth τ pctx maxNumArgs
+  genLExprWithFactory [] F tvars [] depth τ pctx maxPolyArity
 
 /-- Makes a well-typed `LExpr` from an operator context and a context of polymorphic operators that
     the caller gives. This wrapper around `genLExpr` needs no `Factory` value.
@@ -162,6 +162,6 @@ def genClosedLExprWithFactory [Gen G] (F : @Factory LExprParams')
     gives the full reason. -/
 def genLExprWithOps [Gen G] (fctx : FVarCtx) (octx : OpCtx)
     (pctx : PolyOpCtx) (tvars : List TyIdentifier) (bctx : BVarCtx)
-    (depth : Nat) (τ : LMonoTy) (maxNumArgs : Nat := defaultMaxPolyArity)
+    (depth : Nat) (τ : LMonoTy) (maxPolyArity : Nat := defaultMaxPolyArity)
     (retryCont : (LMonoTy → G LExpr') → (LMonoTy → G LExpr') := id) : G LExpr' :=
-  genLExpr fctx octx pctx tvars bctx depth τ maxNumArgs retryCont
+  genLExpr fctx octx pctx tvars bctx depth τ maxPolyArity retryCont

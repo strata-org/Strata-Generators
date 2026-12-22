@@ -121,7 +121,7 @@ theorem GenStmtSoundEnv.exprWellTyped {octx tvars pctx}
     (hops : ExprCtxOk C [] [] octx pctx) {ctx : VarCtx} (hFun : Map.Functional ctx)
     (hwk : ∀ ty ∈ ctx.values, C.WellKindedTy ty) {d : Nat} {τ : LMonoTy} {e : LExpr'}
     (hτ : LMonoTy.knownInstance τ C.knownTypes = true)
-    (he : e ∈ SPMF.support (genLExpr (G := SPMF) (maxNumArgs := maxPolyArity) ctx.toFVarCtx octx
+    (he : e ∈ SPMF.support (genLExpr (G := SPMF) (maxPolyArity := maxPolyArity) ctx.toFVarCtx octx
         pctx tvars [] d τ)) :
     ExprWellTyped C (env.toTCtx ctx).types e τ :=
   genLExpr_exprWellTyped (exprCtxOk_of_corresponds hops (env.corr ctx) hFun hwk) hτ he
@@ -388,7 +388,7 @@ theorem genCallTail_support
       ∧ (StrataGenerators.Stmt.substSig σ s.M ++ T).keys.Nodup) ∧
     ∃ (exprs : List Expression.Expr) (mask : List Bool),
       List.Forall₂
-        (fun e τ => e ∈ SPMF.support (genLExpr (G := SPMF) (maxNumArgs := maxPolyArity)
+        (fun e τ => e ∈ SPMF.support (genLExpr (G := SPMF) (maxPolyArity := maxPolyArity)
             ctx.toFVarCtx octx pctx tvars [] d τ))
         exprs (StrataGenerators.Stmt.substSig σ s.I).values ∧
       exprs.all (annotsKnownIn C.knownTypes) = true ∧
@@ -426,7 +426,7 @@ theorem genCallTail_mem
     (hNodup : (StrataGenerators.Stmt.substSig σ s.M ++ T).keys.Nodup)
     (exprs : List Expression.Expr) (mask : List Bool)
     (hexprs : List.Forall₂
-      (fun e τ => e ∈ SPMF.support (genLExpr (G := SPMF) (maxNumArgs := maxPolyArity)
+      (fun e τ => e ∈ SPMF.support (genLExpr (G := SPMF) (maxPolyArity := maxPolyArity)
           ctx.toFVarCtx octx pctx tvars [] d τ))
       exprs (StrataGenerators.Stmt.substSig σ s.I).values)
     (hgen : exprs.all (annotsKnownIn C.knownTypes) = true) :
@@ -653,7 +653,7 @@ theorem genCallTail_sound (P : Program) (env : GenStmtSoundEnv maxPolyArity octx
       rw [← hIσ, lm_values_length, StrataGenerators.Stmt.substSig_length, ← lm_values_length]
       exact hj
     have hmem : exprs[i]'hi ∈ SPMF.support
-        (genLExpr (G := SPMF) (maxNumArgs := maxPolyArity) ctx.toFVarCtx octx pctx tvars [] d
+        (genLExpr (G := SPMF) (maxPolyArity := maxPolyArity) ctx.toFVarCtx octx pctx tvars [] d
             (Iσ.values[i]'hjσ)) := by
       simpa only [List.get_eq_getElem] using hF₂.get hi hjσ
     -- `Iσ.values[i] = subst [σ] (s.I.values[i])` (as a value equation, so the
@@ -755,12 +755,9 @@ theorem genCallStmt_sound (P : Program) (env : GenStmtSoundEnv maxPolyArity octx
     output of the recipe of the generator, which is the chain of the `init` statements for each missing name
     followed by the assembled call, is in the support of `genCallStmt`.
 
-    This is the completeness analogue of `genCallStmt_sound`: it runs the
-    `genCallStmt` `do`-block *forward* (`elements` membership of `s`, the
-    type-instantiation sampling, the guard branch, `mapM` membership of `exprs`,
-    `pure`), rather than inverting it. The chosen instantiation is `σ := s.typeArgs.zip σvals`
-    for a sampled `σvals` (`hσvals` places it in the sampling step's support), and
-    the emitted group/output scope are stated over the instantiated blocks
+    This is the completeness analogue of `genCallStmt_sound`. The chosen instantiation is
+    `σ := s.typeArgs.zip σvals` for a sampled `σvals` (`hσvals` places it in the sampling step's
+    support), and the emitted group/output scope are stated over the instantiated blocks
     `substSig σ s.M` / `substSig σ s.O`, with `T := outTargets immutableVars ctx (substSig σ s.O)`.
     A monomorphic callee (`s.typeArgs = []`) forces `σvals = []`, `σ = []`, and
     `substSig [] = id`, so the group is over the callee's own blocks.
@@ -783,7 +780,7 @@ theorem genCallStmt_mem_complete (procs : ProcSigCtx)
       ++ outTargets immutableVars ctx (StrataGenerators.Stmt.substSig (s.typeArgs.zip σvals) s.O)
         ).keys.Nodup)
     (hexprs : List.Forall₂
-      (fun e τ => e ∈ SPMF.support (genLExpr (G := SPMF) (maxNumArgs := maxPolyArity)
+      (fun e τ => e ∈ SPMF.support (genLExpr (G := SPMF) (maxPolyArity := maxPolyArity)
           ctx.toFVarCtx octx pctx tvars [] d τ))
       exprs (StrataGenerators.Stmt.substSig (s.typeArgs.zip σvals) s.I).values)
     (hgen : exprs.all (annotsKnownIn C.knownTypes) = true) :
@@ -1553,7 +1550,7 @@ theorem ite_det_mem (procs : ProcSigCtx) (C : LContext CoreLParams) (ctx : VarCt
     (cond : Expression.Expr) (thenb elseb : List Statement)
     (Γt Γe : VarCtx)
     (tlen elen : Nat) (htlen : tlen ≤ maxStmtSeqLen) (helen : elen ≤ maxStmtSeqLen)
-    (hcond : cond ∈ SPMF.support (genLExpr (G := SPMF) (maxNumArgs := maxPolyArity) ctx.toFVarCtx
+    (hcond : cond ∈ SPMF.support (genLExpr (G := SPMF) (maxPolyArity := maxPolyArity) ctx.toFVarCtx
         octx pctx tvars [] (size + 1) .bool))
     (hthen : (thenb, Γt) ∈
       SPMF.support (genStmtChain (G := SPMF) (maxPolyArity := maxPolyArity) octx tvars
@@ -1660,7 +1657,7 @@ theorem genStmtChain_cons_mem (procs : ProcSigCtx) (C : LContext CoreLParams) (c
 theorem genCondOrNondet_complete (depth : Nat) (ctx : VarCtx)
     (cond : ExprOrNondet Expression)
     (hcond : ∀ g, cond = .det g →
-      g ∈ SPMF.support (genLExpr (G := SPMF) (maxNumArgs := maxPolyArity) ctx.toFVarCtx octx pctx
+      g ∈ SPMF.support (genLExpr (G := SPMF) (maxPolyArity := maxPolyArity) ctx.toFVarCtx octx pctx
           tvars [] depth .bool)) :
     cond ∈ SPMF.support (genCondOrNondet (G := SPMF) (maxPolyArity := maxPolyArity) octx tvars ctx
         depth pctx) := by
@@ -1679,7 +1676,7 @@ theorem genCondOrNondet_complete (depth : Nat) (ctx : VarCtx)
 theorem genOptMeasure_complete (depth : Nat) (ctx : VarCtx)
     (measure : Option Expression.Expr)
     (hmeasure : ∀ m, measure = some m →
-      m ∈ SPMF.support (genLExpr (G := SPMF) (maxNumArgs := maxPolyArity) ctx.toFVarCtx octx pctx
+      m ∈ SPMF.support (genLExpr (G := SPMF) (maxPolyArity := maxPolyArity) ctx.toFVarCtx octx pctx
           tvars [] depth .int)) :
     measure ∈ SPMF.support (genOptMeasure (G := SPMF) (maxPolyArity := maxPolyArity) octx tvars
         ctx depth pctx) := by
@@ -1696,7 +1693,7 @@ theorem genInvariant_complete (depth : Nat) (ctx : VarCtx)
     (p : String × Expression.Expr)
     (hlabel : p.1 ∈ SPMF.support (genIdentName (G := SPMF)))
     (hexpr : p.2 ∈ SPMF.support
-      (genLExpr (G := SPMF) (maxNumArgs := maxPolyArity) ctx.toFVarCtx octx pctx tvars []
+      (genLExpr (G := SPMF) (maxPolyArity := maxPolyArity) ctx.toFVarCtx octx pctx tvars []
           depth .bool)) :
     p ∈ SPMF.support (genInvariant (G := SPMF) (maxPolyArity := maxPolyArity) octx tvars ctx depth
         pctx) := by
@@ -1710,7 +1707,7 @@ theorem genInvariants_complete (maxLen depth : Nat) (ctx : VarCtx)
     (hlen : invs.length ≤ maxLen)
     (hinvs : ∀ p ∈ invs, p.1 ∈ SPMF.support (genIdentName (G := SPMF)) ∧
       p.2 ∈ SPMF.support
-        (genLExpr (G := SPMF) (maxNumArgs := maxPolyArity) ctx.toFVarCtx octx pctx tvars []
+        (genLExpr (G := SPMF) (maxPolyArity := maxPolyArity) ctx.toFVarCtx octx pctx tvars []
             depth .bool)) :
     invs ∈ SPMF.support (genInvariants (G := SPMF) (maxPolyArity := maxPolyArity) octx tvars ctx
         maxLen depth pctx) := by

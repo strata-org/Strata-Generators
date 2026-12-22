@@ -454,12 +454,12 @@ def genProcedureT [_root_.Gen G] (θ : Tuning) (octx : OpCtx) (procs : ProcSigCt
 `StrataGenerators.genIndirPoly`'s body, with both `genLExprBase`-valued defaults tuned. -/
 def genIndirPolyT [_root_.Gen G] (θ : Tuning) (fctx : FVarCtx) (octx : OpCtx) (pctx : PolyOpCtx)
     (tvars : List TyIdentifier) (bctx : BVarCtx) (depth : Nat) (τ : LMonoTy)
-    (maxNumArgs : Nat := defaultMaxPolyArity)
-    (genArg : LMonoTy → G LExpr' := genLExprBase.tuned θ maxNumArgs fctx octx pctx tvars bctx
+    (maxPolyArity : Nat := defaultMaxPolyArity)
+    (genArg : LMonoTy → G LExpr' := genLExprBase.tuned θ maxPolyArity fctx octx pctx tvars bctx
         depth) :
     G LExpr' :=
   genIndirPolyCore fctx octx pctx bctx τ genArg
-    (genLExprBase.tuned θ maxNumArgs fctx octx pctx tvars bctx depth τ) maxNumArgs
+    (genLExprBase.tuned θ maxPolyArity fctx octx pctx tvars bctx depth τ) maxPolyArity
 
 /-- `genLExpr` with `genLExprBase`'s branch weights read from `θ`, threaded through its own recursion
 on `depth`.
@@ -475,25 +475,25 @@ generator's sites in the same flat index space would move every `ExprIdx` name t
 branch. -/
 def genLExprT [_root_.Gen G] (θ : Tuning) (fctx : FVarCtx) (octx : OpCtx) (pctx : PolyOpCtx)
     (tvars : List TyIdentifier) (bctx : BVarCtx) (depth : Nat) (τ : LMonoTy)
-    (maxNumArgs : Nat := defaultMaxPolyArity)
+    (maxPolyArity : Nat := defaultMaxPolyArity)
     (retryCont : (LMonoTy → G LExpr') → (LMonoTy → G LExpr') := id) : G LExpr' :=
   let genArg : LMonoTy → G LExpr' :=
     retryCont <|
       match depth with
-      | 0 => genLExprBase.tuned θ maxNumArgs fctx octx pctx tvars bctx 0
-      | n + 1 => fun σ => genLExprT θ fctx octx pctx tvars bctx n σ maxNumArgs retryCont
+      | 0 => genLExprBase.tuned θ maxPolyArity fctx octx pctx tvars bctx 0
+      | n + 1 => fun σ => genLExprT θ fctx octx pctx tvars bctx n σ maxPolyArity retryCont
   if h : (findOpsInCtx octx τ).length > 0 then
     frequency
-      [ (1, fun () => genLExprBase.tuned θ maxNumArgs fctx octx pctx tvars bctx depth τ),
+      [ (1, fun () => genLExprBase.tuned θ maxPolyArity fctx octx pctx tvars bctx depth τ),
         (9, fun () =>
         oneOf
           [ fun () => genIndir octx τ genArg h,
-            fun () => genIndirPolyT θ fctx octx pctx tvars bctx depth τ maxNumArgs genArg ]) ]
+            fun () => genIndirPolyT θ fctx octx pctx tvars bctx depth τ maxPolyArity genArg ]) ]
       (by simp)
   else
     oneOf
-      [ fun () => genLExprBase.tuned θ maxNumArgs fctx octx pctx tvars bctx depth τ,
-        fun () => genIndirPolyT θ fctx octx pctx tvars bctx depth τ maxNumArgs genArg ]
+      [ fun () => genLExprBase.tuned θ maxPolyArity fctx octx pctx tvars bctx depth τ,
+        fun () => genIndirPolyT θ fctx octx pctx tvars bctx depth τ maxPolyArity genArg ]
 
 -- ══════════════════════════════════════════════════════════════════════════
 -- The plumbing is the shipping generator
@@ -555,27 +555,27 @@ unseal StrataGenerators.Stmt.genStmt StrataGenerators.Stmt.genStmtChain
 /-- At the shipping weights, the tuned base expression generator is `genLExprBase`, as a *function*
 of the target type. `@[tunable]` states its own version at full application, and `genLExprT` needs
 this partially applied form for its argument generator. -/
-theorem genLExprBase_tuned_defaults_fn [_root_.Gen G] (maxNumArgs : Nat) (fctx : FVarCtx)
+theorem genLExprBase_tuned_defaults_fn [_root_.Gen G] (maxPolyArity : Nat) (fctx : FVarCtx)
     (octx : OpCtx) (pctx : PolyOpCtx) (tvars : List TyIdentifier) (bctx : BVarCtx) (n : Nat) :
-    genLExprBase.tuned (G := G) exprBreadth maxNumArgs fctx octx pctx tvars bctx n
-      = genLExprBase maxNumArgs fctx octx pctx tvars bctx n :=
+    genLExprBase.tuned (G := G) exprBreadth maxPolyArity fctx octx pctx tvars bctx n
+      = genLExprBase maxPolyArity fctx octx pctx tvars bctx n :=
   funext fun _ => genLExprBase.tuned_defaults ..
 
 /-- At the shipping weights, the tuned expression generator is `genLExpr`, at every depth. Proved by
 induction on the depth: the argument generator recurses, so the weights alone do not settle it. -/
 @[simp] theorem genLExprT_defaults [_root_.Gen G] (fctx : FVarCtx) (octx : OpCtx)
     (pctx : PolyOpCtx) (tvars : List TyIdentifier) (bctx : BVarCtx) (depth : Nat) (τ : LMonoTy)
-    (maxNumArgs : Nat) (retryCont : (LMonoTy → G LExpr') → (LMonoTy → G LExpr')) :
-    genLExprT (G := G) exprBreadth fctx octx pctx tvars bctx depth τ maxNumArgs retryCont
-      = genLExpr fctx octx pctx tvars bctx depth τ maxNumArgs retryCont := by
+    (maxPolyArity : Nat) (retryCont : (LMonoTy → G LExpr') → (LMonoTy → G LExpr')) :
+    genLExprT (G := G) exprBreadth fctx octx pctx tvars bctx depth τ maxPolyArity retryCont
+      = genLExpr fctx octx pctx tvars bctx depth τ maxPolyArity retryCont := by
   induction depth generalizing τ with
   | zero =>
     simp only [genLExprT, genLExpr, genIndirPolyT, genIndirPoly,
       genLExprBase_tuned_defaults_fn]
   | succ n ih =>
     have hArg : (fun σ => genLExprT (G := G) exprBreadth fctx octx pctx tvars bctx n σ
-                            maxNumArgs retryCont)
-              = (fun σ => genLExpr (G := G) fctx octx pctx tvars bctx n σ maxNumArgs retryCont) :=
+                            maxPolyArity retryCont)
+              = (fun σ => genLExpr (G := G) fctx octx pctx tvars bctx n σ maxPolyArity retryCont) :=
       funext fun σ => ih σ
     simp only [genLExprT, genLExpr, genIndirPolyT, genIndirPoly, hArg,
       genLExprBase_tuned_defaults_fn]
