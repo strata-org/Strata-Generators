@@ -325,7 +325,7 @@ instance : TunableGen GenCmdWithCtx where
     let avoid : List String := []
     let (_, baseCtx) ← genCmdsT (G := Plausible.Gen) θ coreMonoOps [] [] [] 2 3 avoid
     let ⟨cmd, ctx'⟩ ← genCmd.tuned (G := Plausible.Gen) θ coreMonoOps [] [] baseCtx 2 [] avoid
-      Core.KnownTypes
+      Core.KnownTypes defaultMaxPolyArity
     pure ⟨cmd, baseCtx, ctx'⟩
   sites := genCmd.sites
 
@@ -340,7 +340,7 @@ instance : TunableGen TypedExpr where
     let depth := max 1 s
     let τ ← genLMonoTy (G := Plausible.Gen) [] depth
     let e ← genLExprT (G := Plausible.Gen) θ defaultFCtx coreMonoOps corePolyOps [] []
-      depth τ 3 (retryGenArg 20)
+      depth τ defaultMaxPolyArity (retryGenArg 20)
     pure ⟨e, τ⟩
   sites := genLExprBase.sites
 
@@ -353,7 +353,7 @@ instance : TunableGen ClosedTypedExpr where
       let depth := max 1 s
       let τ ← genLMonoTy (G := Plausible.Gen) [] depth
       let e ← genLExprT (G := Plausible.Gen) θ [] coreMonoOps corePolyOps [] []
-        depth τ 3 (retryGenArg 20)
+        depth τ defaultMaxPolyArity (retryGenArg 20)
       pure (⟨e, τ⟩ : TypedExpr))
   sites := genLExprBase.sites
 
@@ -376,7 +376,8 @@ instance : TunableGen ResolveTypedExpr where
   genWith θ := retryGen 500 <| Gen.sized fun s => do
     let depth := max 1 s
     let τ ← genLMonoTy (G := Plausible.Gen) [] depth
-    let e ← genLExprT (G := Plausible.Gen) θ [] coreOpCtx [] [] [] depth τ 3 (retryGenArg 20)
+    let e ← genLExprT (G := Plausible.Gen) θ [] coreOpCtx [] [] [] depth τ defaultMaxPolyArity
+      (retryGenArg 20)
     pure ⟨e, τ⟩
   sites := genLExprBase.sites
 

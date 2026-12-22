@@ -25,6 +25,8 @@ no formal shadows, so each keeps its declared type. `genLExpr_exprWellTyped` and
 
 namespace StrataGenerators.Function
 
+variable {maxPolyArity : Nat}
+
 -- ── The lemmas about a free variable ─────────────────────────────────
 
 set_option linter.unusedSimpArgs false in
@@ -193,8 +195,10 @@ theorem mem_values_of_mem_toList {α β : Type} {m : ListMap α β} {x : α} {τ
 /-- A drawn optional expression is drawn by `genLExpr`. -/
 theorem genOptExpr_mem {fctx : FVarCtx} {octx : OpCtx} {tvars : List TyIdentifier} {depth : Nat}
     {τ : LMonoTy} {pctx : PolyOpCtx} {e : LExpr'}
-    (ho : some e ∈ SPMF.support (genOptExpr (G := SPMF) fctx octx tvars depth τ pctx)) :
-    e ∈ SPMF.support (genLExpr (G := SPMF) fctx octx pctx tvars [] depth τ) := by
+    (ho : some e ∈ SPMF.support (genOptExpr (G := SPMF) (maxPolyArity := maxPolyArity) fctx octx
+        tvars depth τ pctx)) :
+    e ∈ SPMF.support (genLExpr (G := SPMF) (maxPolyArity := maxPolyArity) fctx octx pctx tvars []
+        depth τ) := by
   simp only [genOptExpr,
     mem_support_biasedOptionGen_iff (r := 3/4) (by decide +kernel) (by decide +kernel)] at ho
   rcases ho with hnone | ⟨e', he', ho⟩
@@ -256,13 +260,15 @@ theorem genPreconditions_sound {C : LContext CoreLParams} {ts : TypeScopes} {oct
     (hsc : ExprScopedCtx tvars (inputsAsFVarCtx inputs ++ ambient) octx pctx)
     {ps : List (Strata.DL.Util.FuncPrecondition LExpr' ExprSourceLoc)}
     (hps : ps ∈ SPMF.support
-      (genPreconditions (G := SPMF) octx inputs tvars depth pctx ambient)) :
+      (genPreconditions (G := SPMF) (maxPolyArity := maxPolyArity) octx inputs tvars depth pctx
+          ambient)) :
     ∀ p ∈ ps, ExprWellTyped C ts p.expr .bool ∧ ∀ v ∈ annotTyVars p.expr, v ∈ tvars := by
-  have hA := closureHyps_annotsOk tvars hctx
-  have hB := closureHyps_annotTyVars hsc
+  have hA := closureHyps_annotsOk (maxPolyArity := maxPolyArity) tvars hctx
+  have hB := closureHyps_annotTyVars (maxPolyArity := maxPolyArity) hsc
   have hdraw : ∀ τ e, LMonoTy.knownInstance τ C.knownTypes = true →
       (∀ v ∈ LMonoTy.freeVars τ, v ∈ tvars) →
-      e ∈ SPMF.support (genLExpr (G := SPMF) (inputsAsFVarCtx inputs ++ ambient) octx pctx
+      e ∈ SPMF.support (genLExpr (G := SPMF) (maxPolyArity := maxPolyArity)
+          (inputsAsFVarCtx inputs ++ ambient) octx pctx
         tvars [] depth τ) →
       ExprWellTyped C ts e τ ∧ ∀ v ∈ annotTyVars e, v ∈ tvars :=
     fun τ e hk hv he => ⟨genLExpr_exprWellTyped hctx hk he, genLExpr_annotTyVars hsc hv he⟩
@@ -353,9 +359,11 @@ theorem mem_datatypeFormals {dts : List (String × Nat)} {inputs : ListMap (Iden
 theorem genIntMeasure_mem {fctx : FVarCtx} {octx : OpCtx} {tvars : List TyIdentifier}
     {depth : Nat} {pctx : PolyOpCtx} {inputs : ListMap (Identifier Unit) LMonoTy} {m : LExpr'}
     (h : some m ∈ SPMF.support
-      (genIntMeasure (G := SPMF) fctx octx tvars depth pctx inputs)) :
+      (genIntMeasure (G := SPMF) (maxPolyArity := maxPolyArity) fctx octx tvars depth pctx
+          inputs)) :
     measureOnFormal inputs m = true ∧
-      m ∈ SPMF.support (genLExpr (G := SPMF) fctx octx pctx tvars [] depth .int) := by
+      m ∈ SPMF.support (genLExpr (G := SPMF) (maxPolyArity := maxPolyArity) fctx octx pctx tvars []
+          depth .int) := by
   rw [genIntMeasure, mem_support_map_iff] at h
   obtain ⟨o, ho, hfo⟩ := h
   cases o with
@@ -372,9 +380,11 @@ theorem genMeasure_mem {dts : List (String × Nat)} {fctx : FVarCtx} {octx : OpC
     {tvars : List TyIdentifier} {depth : Nat} {pctx : PolyOpCtx}
     {inputs : ListMap (Identifier Unit) LMonoTy} {m : LExpr'}
     (h : some m ∈ SPMF.support
-      (genMeasure (G := SPMF) dts fctx octx tvars depth pctx inputs)) :
+      (genMeasure (G := SPMF) (maxPolyArity := maxPolyArity) dts fctx octx tvars depth pctx
+          inputs)) :
     (measureOnFormal inputs m = true ∧
-      m ∈ SPMF.support (genLExpr (G := SPMF) fctx octx pctx tvars [] depth .int)) ∨
+      m ∈ SPMF.support (genLExpr (G := SPMF) (maxPolyArity := maxPolyArity) fctx octx pctx tvars []
+          depth .int)) ∨
       ∃ p ∈ datatypeFormals dts inputs, m = .read genLoc p.1 (some p.2) := by
   unfold genMeasure at h
   split at h
@@ -439,7 +449,8 @@ theorem genFuncSig_stub {name : String} {depth : Nat} {avoid : String → Bool}
 theorem genFuncParts_shape {genRecursive : SPMF Bool} {fctx : FVarCtx} {octx : OpCtx}
     {depth : Nat} {pctx : PolyOpCtx} {dts : List (String × Nat)} {sig func : Function}
     (hfunc : func ∈ SPMF.support
-      (genFuncParts (G := SPMF) genRecursive fctx octx depth pctx dts sig)) :
+      (genFuncParts (G := SPMF) (maxPolyArity := maxPolyArity) genRecursive fctx octx depth pctx
+          dts sig)) :
     func.name = sig.name ∧ func.typeArgs = sig.typeArgs ∧ func.inputs = sig.inputs ∧
       func.output = sig.output ∧ func.isRecursive ∈ SPMF.support genRecursive := by
   simp only [genFuncParts, mem_support_bind_iff, mem_support_pure_iff] at hfunc
@@ -538,7 +549,8 @@ theorem genFuncParts_sound (genRecursive : SPMF Bool) (fctx : FVarCtx) (octx : O
     (hdts : ∀ kc ∈ dts, (C.datatypes.getType kc.1).isSome)
     (sig : Function) (hsig : FuncSigOk C sig) (func : Function)
     (hfunc : func ∈ SPMF.support
-      (genFuncParts (G := SPMF) genRecursive fctx octx depth pctx dts sig)) :
+      (genFuncParts (G := SPMF) (maxPolyArity := maxPolyArity) genRecursive fctx octx depth pctx
+          dts sig)) :
     FuncWellTyped C ts func := by
   simp only [genFuncParts, mem_support_bind_iff, mem_support_pure_iff] at hfunc
   obtain ⟨body, hbody, preconditions, hpre, axioms, haxioms, isRecursive, _,
@@ -603,7 +615,8 @@ theorem genFuncParts_sound (genRecursive : SPMF Bool) (fctx : FVarCtx) (octx : O
       exact List.contains_iff_mem.mp (List.all_eq_true.mp hkeep.2 v hv)
   have hdraw : ∀ τ e, LMonoTy.knownInstance τ C.knownTypes = true →
       (∀ v ∈ LMonoTy.freeVars τ, v ∈ func.typeArgs) →
-      e ∈ SPMF.support (genLExpr (G := SPMF) (funcFctx fctx func.inputs func.typeArgs)
+      e ∈ SPMF.support (genLExpr (G := SPMF) (maxPolyArity := maxPolyArity)
+          (funcFctx fctx func.inputs func.typeArgs)
         (opsOver func.typeArgs octx) pctx func.typeArgs [] depth τ) →
       ExprWellTyped C (funcScopes ts func) e τ ∧ ∀ v ∈ annotTyVars e, v ∈ func.typeArgs :=
     fun τ e hk hv he => ⟨genLExpr_exprWellTyped hctxE hk he, genLExpr_annotTyVars hscE hv he⟩
@@ -613,7 +626,8 @@ theorem genFuncParts_sound (genRecursive : SPMF Bool) (fctx : FVarCtx) (octx : O
     fun v hv => by simp [LMonoTy.freeVars, LMonoTys.freeVars] at hv
   have hpreOk := genPreconditions_sound (ambient := ambientFctx fctx func.inputs func.typeArgs)
     hctxE hscE hpre
-  have hbodyMem : ∀ b, func.body = some b → b ∈ SPMF.support (genLExpr (G := SPMF)
+  have hbodyMem : ∀ b, func.body = some b → b ∈ SPMF.support
+      (genLExpr (G := SPMF) (maxPolyArity := maxPolyArity)
       (funcFctx fctx func.inputs func.typeArgs) (opsOver func.typeArgs octx) pctx func.typeArgs []
       depth func.output) := by
     intro b hb
@@ -621,13 +635,15 @@ theorem genFuncParts_sound (genRecursive : SPMF Bool) (fctx : FVarCtx) (octx : O
     rw [hb] at hbody
     exact genOptExpr_mem hbody
   have haxMem : ∀ ax ∈ func.axioms, ax ∈ SPMF.support (genLExpr (G := SPMF)
+      (maxPolyArity := maxPolyArity)
       (funcFctx fctx func.inputs func.typeArgs) (opsOver func.typeArgs octx) pctx func.typeArgs []
       depth .bool) := by
     intro ax hax
     rw [hAx] at hax
     exact (mem_support_listOfMaxLength_iff.mp haxioms).2 ax hax
   have hmeasMem : ∀ m, func.measure = some m →
-      (measureOnFormal func.inputs m = true ∧ m ∈ SPMF.support (genLExpr (G := SPMF)
+      (measureOnFormal func.inputs m = true ∧ m ∈ SPMF.support
+          (genLExpr (G := SPMF) (maxPolyArity := maxPolyArity)
         (funcFctx fctx func.inputs func.typeArgs) (opsOver func.typeArgs octx) pctx func.typeArgs []
         depth .int)) ∨ ∃ p ∈ datatypeFormals dts func.inputs, m = .read genLoc p.1 (some p.2) := by
     intro m hm
@@ -674,7 +690,8 @@ theorem genFuncParts_sound (genRecursive : SPMF Bool) (fctx : FVarCtx) (octx : O
           ExprWellTyped C (funcScopes ts func) (.read genLoc p.1 (some p.2)) (.tcons n args) := by
         rw [← hty]
         exact ⟨LExpr.HasTypeA.read (by simp),
-          (closureHyps_annotsOk func.typeArgs hctxE).fvar _ (hfx p hpIn)⟩
+          (closureHyps_annotsOk (maxPolyArity := maxPolyArity) func.typeArgs hctxE).fvar _
+              (hfx p hpIn)⟩
       dsimp only
       exact ⟨p.2, find?_of_mem_nodup hkeysNodup hpIn, Or.inr ⟨n, args, hty, hget, htyped⟩⟩
   case preconditionsTyped =>
@@ -695,7 +712,8 @@ theorem genFuncParts_sound (genRecursive : SPMF Bool) (fctx : FVarCtx) (octx : O
       exact (hpreOk p hp).2 v hv
     · rcases hmeasMem e hm with ⟨_, hmem⟩ | ⟨p, hp, rfl⟩
       · exact (hdraw .int e (knownInstance_int hctx.arities) hintVars hmem).2 v hv
-      · exact (closureHyps_annotTyVars hscE).fvar _ (hfx p (mem_datatypeFormals hp).1) v hv
+      · exact (closureHyps_annotTyVars (maxPolyArity := maxPolyArity) hscE).fvar _
+          (hfx p (mem_datatypeFormals hp).1) v hv
   case notConstr => rw [hfeq]
 
 /-- **Soundness of `genFunction`.** Every function the generator makes is well-typed in
@@ -711,7 +729,7 @@ theorem genFunction_sound (fctx : FVarCtx) (octx : OpCtx) (depth : Nat)
     (hdts : ∀ kc ∈ dts, (C.datatypes.getType kc.1).isSome ∧ C.knownTypes[kc.1]? = some kc.2)
     (func : Function)
     (hfunc : func ∈ SPMF.support
-      (genFunction (G := SPMF) fctx octx depth pctx avoid dts)) :
+      (genFunction (G := SPMF) (maxPolyArity := maxPolyArity) fctx octx depth pctx avoid dts)) :
     FuncWellTyped C ts func := by
   simp only [genFunction, mem_support_bind_iff] at hfunc
   obtain ⟨name, _, sig, hsig, hparts⟩ := hfunc
@@ -724,7 +742,8 @@ theorem genFunction_sound (fctx : FVarCtx) (octx : OpCtx) (depth : Nat)
 theorem genFunction_sound_nil (fctx : FVarCtx) (depth : Nat)
     (C : LContext CoreLParams) (ts : TypeScopes) (avoid : String → Bool)
     (hctx : ExprCtxOk C ts fctx ∅ []) (func : Function)
-    (hfunc : func ∈ SPMF.support (genFunction (G := SPMF) fctx ∅ depth [] avoid)) :
+    (hfunc : func ∈ SPMF.support (genFunction (G := SPMF) (maxPolyArity := maxPolyArity) fctx ∅
+        depth [] avoid)) :
     FuncWellTyped C ts func :=
   genFunction_sound fctx ∅ depth C ts [] avoid [] hctx (fun _ _ _ h => absurd h List.not_mem_nil)
     (fun _ h => absurd h List.not_mem_nil) func hfunc
@@ -813,8 +832,10 @@ theorem genInputs_complete (genTy : SPMF LMonoTy) (depth : Nat)
 theorem genOptExpr_complete (fctx : FVarCtx) (octx : OpCtx) (tvars : List TyIdentifier)
     (depth : Nat) (τ : LMonoTy) (o : Option LExpr') {pctx : PolyOpCtx}
     (ho : ∀ e, o = some e →
-      e ∈ SPMF.support (genLExpr (G := SPMF) fctx octx pctx tvars [] depth τ)) :
-    o ∈ SPMF.support (genOptExpr (G := SPMF) fctx octx tvars depth τ pctx) := by
+      e ∈ SPMF.support (genLExpr (G := SPMF) (maxPolyArity := maxPolyArity) fctx octx pctx tvars []
+          depth τ)) :
+    o ∈ SPMF.support (genOptExpr (G := SPMF) (maxPolyArity := maxPolyArity) fctx octx tvars depth
+        τ pctx) := by
   rw [SPMF.mem_support_iff_may, genOptExpr]; walk
   cases o <;> simp_all
 
@@ -826,11 +847,12 @@ theorem genPreconditions_complete (octx : OpCtx)
     (depth : Nat) (ambient : FVarCtx)
     (ps : List (Strata.DL.Util.FuncPrecondition LExpr' ExprSourceLoc))
     {pctx : PolyOpCtx} (hlen : ps.length ≤ maxFuncClauses depth)
-    (hreach : ∀ p ∈ ps, p.expr ∈ SPMF.support (genLExpr (G := SPMF)
+    (hreach : ∀ p ∈ ps, p.expr ∈ SPMF.support (genLExpr (G := SPMF) (maxPolyArity := maxPolyArity)
       (inputsAsFVarCtx inputs ++ ambient) octx pctx tvars [] depth .bool))
     (hmd : ∀ p ∈ ps, p.md = genLoc) :
     ps ∈ SPMF.support
-      (genPreconditions (G := SPMF) octx inputs tvars depth pctx ambient) := by
+      (genPreconditions (G := SPMF) (maxPolyArity := maxPolyArity) octx inputs tvars depth pctx
+          ambient) := by
   rw [genPreconditions, mem_support_listOfMaxLength_iff]
   refine ⟨hlen, fun p hp => ?_⟩
   have hpeq : ({ expr := p.expr, md := genLoc } :
@@ -849,13 +871,14 @@ theorem genPreconditions_complete (octx : OpCtx)
 theorem mem_support_genPrecondition_iff (octx : OpCtx)
     (inputs : ListMap (Identifier Unit) LMonoTy) (tvars : List TyIdentifier)
     (depth : Nat) (ambient : FVarCtx) (p : Strata.DL.Util.FuncPrecondition LExpr' ExprSourceLoc) :
-    p ∈ SPMF.support (genPrecondition (G := SPMF) octx inputs tvars depth [] ambient)
+    p ∈ SPMF.support (genPrecondition (G := SPMF) (maxPolyArity := maxPolyArity) octx inputs tvars
+        depth [] ambient)
       ↔ ∃ e,
-          (e ∈ SPMF.support (genLExpr (G := SPMF)
+          (e ∈ SPMF.support (genLExpr (G := SPMF) (maxPolyArity := maxPolyArity)
              (inputsAsFVarCtx inputs ++ ambient) octx [] tvars [] depth .bool)
            ∨ (∃ (x : Identifier Unit) (τ : LMonoTy) (e' : LExpr'),
              (x, τ) ∈ inputs.toList ∧
-             e' ∈ SPMF.support (genLExpr (G := SPMF)
+             e' ∈ SPMF.support (genLExpr (G := SPMF) (maxPolyArity := maxPolyArity)
                (inputsAsFVarCtx inputs ++ ambient) octx [] tvars [] depth τ) ∧
              e = .eq genLoc (.read genLoc x (some τ)) e'))
           ∧ p = { expr := e, md := genLoc } := by
@@ -863,7 +886,8 @@ theorem mem_support_genPrecondition_iff (octx : OpCtx)
   · revert p; show IsSoundFor _ _
     rw [IsSoundFor.iff_obs, genPrecondition]; unfold genInputMentioningPrecond
     walk [fun τ => (isSoundFor_self_support
-      (genLExpr (G := SPMF) (inputsAsFVarCtx inputs ++ ambient) octx [] tvars [] depth τ)).obs]
+      (genLExpr (G := SPMF) (maxPolyArity := maxPolyArity) (inputsAsFVarCtx inputs ++ ambient) octx
+          [] tvars [] depth τ)).obs]
     all_goals first
       | exact ⟨_, .inl ‹_›, rfl⟩
       | exact ⟨_, .inr ⟨_, _, _, ‹_›, ‹_›, rfl⟩, rfl⟩
@@ -912,7 +936,7 @@ theorem genFunction_names_not_keyword (fctx : FVarCtx) (octx : OpCtx) (depth : N
     (pctx : PolyOpCtx) (avoid : String → Bool) (dts : List (String × Nat))
     (func : Function)
     (hfunc : func ∈ SPMF.support
-      (genFunction (G := SPMF) fctx octx depth pctx avoid dts)) :
+      (genFunction (G := SPMF) (maxPolyArity := maxPolyArity) fctx octx depth pctx avoid dts)) :
     isReservedKeyword func.name.name = false ∧
     (∀ s ∈ func.typeArgs, isReservedKeyword s = false) ∧
     (∀ x ∈ func.inputs.keys, isReservedKeyword x.name = false) := by

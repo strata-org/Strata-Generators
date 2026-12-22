@@ -139,20 +139,23 @@ theorem procToTCtx_insert (ctx : VarCtx) (x : Identifier Unit) (mty : LMonoTy) :
 /-- **The concrete statement-generator soundness environment**, for any operator
     context `octx` and type-variable list `tvars`.
 
-    - `toTCtx` / `corr` / `toTCtx_insert`: the single-scope construction above.
-    - `freshNamesDisjointFromExprs_toFVarCtx` discharges the field `freshDisjoint`. That lemma holds at *each*
-      scope, because each generated free variable comes from `ctx.toFVarCtx`, whose names are the names of the
-      scope, and a fresh name of an `init` differs from each name of the scope. That fact is what
-      lets a generated procedure body genuinely *read* its parameters. -/
-def procStmtEnv (octx : OpCtx) (tvars : List TyIdentifier) (pctx : PolyOpCtx := []) :
-    GenStmtSoundEnv octx tvars pctx where
+    - `toTCtx` is `procToTCtx`, which puts every variable in one scope; `corr` and
+      `toTCtx_insert` are its lemmas.
+    - `freshNamesDisjointFromExprs_toFVarCtx` discharges the field `freshDisjoint`. That lemma
+      holds at *each* scope, because each generated free variable comes from `ctx.toFVarCtx`,
+      whose names are the names of the scope, and a fresh name of an `init` differs from each
+      name of the scope. That fact is what lets a generated procedure body genuinely *read* its
+      parameters. -/
+def procStmtEnv (maxPolyArity : Nat) (octx : OpCtx) (tvars : List TyIdentifier)
+    (pctx : PolyOpCtx := []) : GenStmtSoundEnv maxPolyArity octx tvars pctx where
   toTCtx := procToTCtx
   corr := procToTCtx_corr
   freshDisjoint := fun d ctx => freshNamesDisjointFromExprs_toFVarCtx octx tvars ctx d pctx
   toTCtx_insert := procToTCtx_insert
 
-@[simp] theorem procStmtEnv_toTCtx (octx : OpCtx) (tvars : List TyIdentifier)
-    (pctx : PolyOpCtx) :
-    (procStmtEnv octx tvars pctx).toTCtx = procToTCtx := rfl
+/-- The scopes of `procStmtEnv` are those of `procToTCtx`. -/
+@[simp] theorem procStmtEnv_toTCtx (maxPolyArity : Nat) (octx : OpCtx)
+    (tvars : List TyIdentifier) (pctx : PolyOpCtx) :
+    (procStmtEnv maxPolyArity octx tvars pctx).toTCtx = procToTCtx := rfl
 
 end StrataGenerators.Procedure

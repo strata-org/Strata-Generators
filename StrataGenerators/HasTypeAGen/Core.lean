@@ -846,6 +846,10 @@ def freshenBoundVars (boundVars : List TyIdentifier) (monoTy : LMonoTy)
   (renamedBoundVars, renamedTy)
 
 
+/-- The default cap on the arity of the type scheme of a polymorphic operator that a generator
+    may draw. -/
+def defaultMaxPolyArity : Nat := 3
+
 /-- The concrete candidates that come from an instantiation of a polymorphic operator against the
     target type `τ`. Each candidate is a name together with the concrete types of the arguments that
     the term applies. The result therefore says which polymorphic factory functions can build a term of
@@ -867,11 +871,10 @@ def freshenBoundVars (boundVars : List TyIdentifier) (monoTy : LMonoTy)
     `generableTys` holds the types that the context can generate. `sampledTys` holds random types to
     instantiate a type variable with.
 
-    `maxNumArgs` is an upper limit on the **arity** of the scheme of a polymorphic factory function.
-    Its default value is 3. It limits the number of arguments that the scheme takes, and not the number
-    that a candidate applies. -/
+    `maxPolyArity` caps the arity of a scheme: a scheme with more arguments gives no candidate, not
+    even a partial application. -/
 def findPolymorphicOps (pctx : PolyOpCtx) (τ : LMonoTy)
-    (generableTys : List LMonoTy) (sampledTys : List LMonoTy) (maxNumArgs : Nat := 3)
+    (generableTys : List LMonoTy) (sampledTys : List LMonoTy) (maxPolyArity : Nat)
     : List (String × List LMonoTy) :=
 
    -- Collect all type variables in the set of generable types
@@ -892,8 +895,8 @@ def findPolymorphicOps (pctx : PolyOpCtx) (τ : LMonoTy)
     -- Obtain the type of its arguments
     let (argTys, retTy) := decomposeArrow freshMonoTy
 
-    -- Skip over factory functions whose arity exceeds `maxNumArgs`
-    if argTys.length > maxNumArgs then []
+    -- Skip over factory functions whose arity exceeds `maxPolyArity`
+    if argTys.length > maxPolyArity then []
     else
     -- Handle partial application: Consider appplying only `k` arguments for each `k ∈ [0, argTys.length]`.
     -- Specifically, apply the first `k` args and leave the remaining args as the result type to
@@ -967,9 +970,6 @@ def findOpsInCtx (octx : OpCtx) (τ : LMonoTy) : List (String × List LMonoTy) :
 -- used when no polymorphic candidate matches. Being non-recursive and
 -- generator-parametric, they impose no termination obligation of their own — the
 -- recursion measure lives entirely in the caller.
---
--- `genIndirPoly` (the depth-indexed wrapper that restores the historical
--- defaults) is defined *after* `genLExprBase`, further down this file.
 
 /-- The **monomorphic Indir rule** (Pałka et al. 2011): pick an operator from
     `octx` whose result type is `τ` after full application, then generate all of
@@ -1011,24 +1011,22 @@ def maxBinders (pctx : PolyOpCtx) : Nat :=
 
     **The argument generator `genArg` and the fallback are both parameters.** This is the same open
     style of recursion as in `genApp`, `genIte` and `genEq`. It removes each mention of `genLExprBase`
-    from this definition, and that is what lets `genLExprBase` call this function. `genIndirPoly` below
-    gives a default value to each of the two parameters.
+    from this definition, and that is what lets `genLExprBase` call this function.
 
     This function takes **no `depth` parameter**, because only the argument generator and the fallback
     need a depth, and the caller supplies both of them. -/
 def genIndirPolyCore [Gen G] (fctx : FVarCtx) (octx : OpCtx)
     (pctx : PolyOpCtx) (bctx : BVarCtx) (τ : LMonoTy)
-    (genArg : LMonoTy → G LExpr') (fallback : G LExpr')
-    (maxNumArgs : Nat := 3) : G LExpr' := do
+    (genArg : LMonoTy → G LExpr') (fallback : G LExpr') (maxPolyArity : Nat) : G LExpr' := do
   -- Compute the set of generable types from the current context
   let generableTys := generableTypesFromCtx bctx fctx octx
 
   -- Sample one random type for each binder that unification can leave open: as many as the scheme
-  -- of `pctx` with the most binders has, and never fewer than `maxNumArgs`.
+  -- of `pctx` with the most binders has, and never fewer than `maxPolyArity`.
   -- When no generable types exist, fall back to an arbitrary base type
   -- (`pickBaseType`: bool/int/a string type/real/regex/bitvec) rather than always `.bool`,
   -- so the empty-context case still explores every ground type.
-  let sampledTys ← List.replicate (max maxNumArgs (maxBinders pctx)) ()
+  let sampledTys ← List.replicate (max maxPolyArity (maxBinders pctx)) ()
     |>.mapM (fun _ =>
       if hg : generableTys.length > 0 then do
         elements generableTys (by
@@ -1036,7 +1034,7 @@ def genIndirPolyCore [Gen G] (fctx : FVarCtx) (octx : OpCtx)
           assumption)
       else pickBaseType)
   -- Find all polymorphic library functions that result in the target type `τ`
-  let ops := findPolymorphicOps pctx τ generableTys sampledTys maxNumArgs
+  let ops := findPolymorphicOps pctx τ generableTys sampledTys maxPolyArity
   if h : ops.length > 0 then do
     -- Randomly choose a polymorphic library function, and obtain its argument types
     let (functionName, argTys) ← elements ops (by
@@ -1088,10 +1086,11 @@ abbrev StrNodeChoice (G : Type → Type u) : Type u :=
     (Unit → G LExpr') → (Unit → G LExpr') → (Unit → G LExpr') → (Unit → G LExpr') → G LExpr'
 
 /-- The compound case at the string type of carrier `c`, with `choose` weighing its branches.
-    `genArg` generates a term of a given type at the smaller depth. -/
+    `genArg` generates a term of a given type at the smaller depth. `maxPolyArity` is the
+    scheme-arity cap of `findPolymorphicOps`. -/
 def genStrCarrierNode [Gen G] (fctx : FVarCtx) (octx : OpCtx) (pctx : PolyOpCtx)
     (tvars : List TyIdentifier) (bctx : BVarCtx) (n : Nat) (c : Strata.Str.Carrier)
-    (choose : StrNodeChoice G) (genArg : LMonoTy → G LExpr') : G LExpr' :=
+    (choose : StrNodeChoice G) (genArg : LMonoTy → G LExpr') (maxPolyArity : Nat) : G LExpr' :=
   choose
     (fun () => genStrConstOf c)
     (fun () => genApp (genAppArgTy fctx octx tvars bctx n (.strOf c)) genArg (.strOf c))
@@ -1113,7 +1112,8 @@ def genStrCarrierNode [Gen G] (fctx : FVarCtx) (octx : OpCtx) (pctx : PolyOpCtx)
       then genIndir octx (.strOf c) genArg hi
       else genArg (.strOf c))
     -- The polymorphic IndirPoly rule.
-    (fun () => genIndirPolyCore fctx octx pctx bctx (.strOf c) genArg (genArg (.strOf c)))
+    (fun () =>
+      genIndirPolyCore fctx octx pctx bctx (.strOf c) genArg (genArg (.strOf c)) maxPolyArity)
 
 /-- The fixed branch weights of the compound case at the string types other than `string`. They
     are the default weights of the `string` case, which `genLExprBase` tunes. -/
@@ -1124,10 +1124,11 @@ def strCarrierChoice [Gen G] : StrNodeChoice G :=
         (4, indirPoly) ]
       (by show 0 < 1+1+2+2+2+2+4+4; omega)
 
-/-- Generate a well-typed `LExpr` of the type `τ`. The first `Nat` argument is an upper limit on the
-    depth of the term. At the depth 0, the generator gives a leaf only, which is a bound variable, a
-    free variable, an operator or a constant. At the depth `n + 1`, it can give a compound expression
-    whose subexpressions have the depth `n`.
+/-- Generate a well-typed `LExpr` of the type `τ`. The `Nat` argument before the target type is
+    an upper limit on the depth of the term. At the depth 0, the generator gives a leaf only, which
+    is a bound variable, a free variable, an operator or a constant. At the depth `n + 1`, it can
+    give a compound expression whose subexpressions have the depth `n`. `maxPolyArity` is the
+    scheme-arity cap of `findPolymorphicOps`.
 
     Each generated term satisfies `HasTypeA' bctx e τ`.
 
@@ -1157,7 +1158,7 @@ def strCarrierChoice [Gen G] : StrNodeChoice G :=
     Set a weight *per rule across every site* rather than per site. The `ExprIdx` role lists in
     `StrataGenerators.TuningProfiles` do exactly that. -/
 @[tunable (depth := n)]
-def genLExprBase [Gen G] (fctx : FVarCtx) (octx : OpCtx) (pctx : PolyOpCtx)
+def genLExprBase [Gen G] (maxPolyArity : Nat) (fctx : FVarCtx) (octx : OpCtx) (pctx : PolyOpCtx)
     (tvars : List TyIdentifier) (bctx : BVarCtx) : Nat → LMonoTy → G LExpr'
   -- ── Arrow type ────────────────────────────────────────────────────
   | 0, .arrow τ₁ τ₂ =>
@@ -1178,32 +1179,35 @@ def genLExprBase [Gen G] (fctx : FVarCtx) (octx : OpCtx) (pctx : PolyOpCtx)
   | n + 1, .arrow τ₁ τ₂ =>
     let bvars := bvarsOfType bctx (.arrow τ₁ τ₂)
     frequency
-      [ (4, fun () => genAbs (genLExprBase fctx octx pctx tvars (τ₁ :: bctx) n τ₂) τ₁),
-        (1, fun () => genApp (genAppArgTy fctx octx tvars bctx n (.arrow τ₁ τ₂)) (genLExprBase fctx octx pctx tvars bctx n) (.arrow τ₁ τ₂)),
-        (2, fun () => genIte (genLExprBase fctx octx pctx tvars bctx n .bool)
-                              (genLExprBase fctx octx pctx tvars bctx n (.arrow τ₁ τ₂))
-                              (genLExprBase fctx octx pctx tvars bctx n (.arrow τ₁ τ₂))),
+      [ (4, fun () => genAbs (genLExprBase maxPolyArity fctx octx pctx tvars (τ₁ :: bctx) n τ₂) τ₁),
+        (1, fun () => genApp (genAppArgTy fctx octx tvars bctx n (.arrow τ₁ τ₂))
+            (genLExprBase maxPolyArity fctx octx pctx tvars bctx n) (.arrow τ₁ τ₂)),
+        (2, fun () => genIte (genLExprBase maxPolyArity fctx octx pctx tvars bctx n .bool)
+                              (genLExprBase maxPolyArity fctx octx pctx tvars bctx n (.arrow τ₁ τ₂))
+                              (genLExprBase maxPolyArity fctx octx pctx tvars bctx n
+                                (.arrow τ₁ τ₂))),
         (2, fun () =>
           if hv : bvars.length > 0 then pickBVar bctx _ hv
-          else genAbs (genLExprBase fctx octx pctx tvars (τ₁ :: bctx) n τ₂) τ₁),
+          else genAbs (genLExprBase maxPolyArity fctx octx pctx tvars (τ₁ :: bctx) n τ₂) τ₁),
         (2, fun () =>
           if hf : (fvarsOfType fctx (.arrow τ₁ τ₂)).length > 0
           then pickFVar fctx _ hf
-          else genAbs (genLExprBase fctx octx pctx tvars (τ₁ :: bctx) n τ₂) τ₁),
+          else genAbs (genLExprBase maxPolyArity fctx octx pctx tvars (τ₁ :: bctx) n τ₂) τ₁),
         (2, fun () =>
           if ho : (opsOfType octx (.arrow τ₁ τ₂)).length > 0
           then pickOp octx _ ho
-          else genAbs (genLExprBase fctx octx pctx tvars (τ₁ :: bctx) n τ₂) τ₁),
+          else genAbs (genLExprBase maxPolyArity fctx octx pctx tvars (τ₁ :: bctx) n τ₂) τ₁),
         -- The monomorphic Indir rule.
         (4, fun () =>
           if hi : (findOpsInCtx octx (.arrow τ₁ τ₂)).length > 0
-          then genIndir octx (.arrow τ₁ τ₂) (genLExprBase fctx octx pctx tvars bctx n) hi
-          else genLExprBase fctx octx pctx tvars bctx n (.arrow τ₁ τ₂)),
+          then genIndir octx (.arrow τ₁ τ₂)
+            (genLExprBase maxPolyArity fctx octx pctx tvars bctx n) hi
+          else genLExprBase maxPolyArity fctx octx pctx tvars bctx n (.arrow τ₁ τ₂)),
         -- The polymorphic IndirPoly rule.
         (4, fun () =>
           genIndirPolyCore fctx octx pctx bctx (.arrow τ₁ τ₂)
-            (genLExprBase fctx octx pctx tvars bctx n)
-            (genLExprBase fctx octx pctx tvars bctx n (.arrow τ₁ τ₂))) ]
+            (genLExprBase maxPolyArity fctx octx pctx tvars bctx n)
+            (genLExprBase maxPolyArity fctx octx pctx tvars bctx n (.arrow τ₁ τ₂)) maxPolyArity) ]
       (by show 0 < 4+1+2+2+2+2+4+4; omega)
   -- ── Bool type ─────────────────────────────────────────────────────
   | 0, .bool =>
@@ -1226,17 +1230,19 @@ def genLExprBase [Gen G] (fctx : FVarCtx) (octx : OpCtx) (pctx : PolyOpCtx)
     let bvars := bvarsOfType bctx .bool
     frequency
       [ (1, fun () => genBoolConst),
-        (1, fun () => genApp (genAppArgTy fctx octx tvars bctx n .bool) (genLExprBase fctx octx pctx tvars bctx n) .bool),
-        (2, fun () => genIte (genLExprBase fctx octx pctx tvars bctx n .bool)
-                              (genLExprBase fctx octx pctx tvars bctx n .bool)
-                              (genLExprBase fctx octx pctx tvars bctx n .bool)),
-        (2, fun () => genEq (genGenerableTy fctx octx tvars bctx n) (genLExprBase fctx octx pctx tvars bctx n)),
+        (1, fun () => genApp (genAppArgTy fctx octx tvars bctx n .bool)
+            (genLExprBase maxPolyArity fctx octx pctx tvars bctx n) .bool),
+        (2, fun () => genIte (genLExprBase maxPolyArity fctx octx pctx tvars bctx n .bool)
+                              (genLExprBase maxPolyArity fctx octx pctx tvars bctx n .bool)
+                              (genLExprBase maxPolyArity fctx octx pctx tvars bctx n .bool)),
+        (2, fun () => genEq (genGenerableTy fctx octx tvars bctx n)
+            (genLExprBase maxPolyArity fctx octx pctx tvars bctx n)),
         (2, fun () => genQuant .all (genGenerableTy fctx octx tvars bctx n)
-          (fun τ' => genLExprBase fctx octx pctx tvars (τ' :: bctx) n)
-          (fun τ' => genLExprBase fctx octx pctx tvars (τ' :: bctx) n .bool)),
+          (fun τ' => genLExprBase maxPolyArity fctx octx pctx tvars (τ' :: bctx) n)
+          (fun τ' => genLExprBase maxPolyArity fctx octx pctx tvars (τ' :: bctx) n .bool)),
         (2, fun () => genQuant .exist (genGenerableTy fctx octx tvars bctx n)
-          (fun τ' => genLExprBase fctx octx pctx tvars (τ' :: bctx) n)
-          (fun τ' => genLExprBase fctx octx pctx tvars (τ' :: bctx) n .bool)),
+          (fun τ' => genLExprBase maxPolyArity fctx octx pctx tvars (τ' :: bctx) n)
+          (fun τ' => genLExprBase maxPolyArity fctx octx pctx tvars (τ' :: bctx) n .bool)),
         (2, fun () =>
           if hv : bvars.length > 0 then pickBVar bctx .bool hv
           else genBoolConst),
@@ -1251,13 +1257,13 @@ def genLExprBase [Gen G] (fctx : FVarCtx) (octx : OpCtx) (pctx : PolyOpCtx)
         -- The monomorphic Indir rule.
         (4, fun () =>
           if hi : (findOpsInCtx octx .bool).length > 0
-          then genIndir octx .bool (genLExprBase fctx octx pctx tvars bctx n) hi
-          else genLExprBase fctx octx pctx tvars bctx n .bool),
+          then genIndir octx .bool (genLExprBase maxPolyArity fctx octx pctx tvars bctx n) hi
+          else genLExprBase maxPolyArity fctx octx pctx tvars bctx n .bool),
         -- The polymorphic IndirPoly rule.
         (4, fun () =>
           genIndirPolyCore fctx octx pctx bctx .bool
-            (genLExprBase fctx octx pctx tvars bctx n)
-            (genLExprBase fctx octx pctx tvars bctx n .bool)) ]
+            (genLExprBase maxPolyArity fctx octx pctx tvars bctx n)
+            (genLExprBase maxPolyArity fctx octx pctx tvars bctx n .bool) maxPolyArity) ]
       (by show 0 < 1+1+2+2+2+2+2+2+2+4+4; omega)
   -- ── Int type ──────────────────────────────────────────────────────
   | 0, .int =>
@@ -1280,10 +1286,11 @@ def genLExprBase [Gen G] (fctx : FVarCtx) (octx : OpCtx) (pctx : PolyOpCtx)
     let bvars := bvarsOfType bctx .int
     frequency
       [ (1, fun () => genIntConst),
-        (1, fun () => genApp (genAppArgTy fctx octx tvars bctx n .int) (genLExprBase fctx octx pctx tvars bctx n) .int),
-        (2, fun () => genIte (genLExprBase fctx octx pctx tvars bctx n .bool)
-                              (genLExprBase fctx octx pctx tvars bctx n .int)
-                              (genLExprBase fctx octx pctx tvars bctx n .int)),
+        (1, fun () => genApp (genAppArgTy fctx octx tvars bctx n .int)
+            (genLExprBase maxPolyArity fctx octx pctx tvars bctx n) .int),
+        (2, fun () => genIte (genLExprBase maxPolyArity fctx octx pctx tvars bctx n .bool)
+                              (genLExprBase maxPolyArity fctx octx pctx tvars bctx n .int)
+                              (genLExprBase maxPolyArity fctx octx pctx tvars bctx n .int)),
         (2, fun () =>
           if hv : bvars.length > 0 then pickBVar bctx _ hv
           else genIntConst),
@@ -1298,13 +1305,13 @@ def genLExprBase [Gen G] (fctx : FVarCtx) (octx : OpCtx) (pctx : PolyOpCtx)
         -- The monomorphic Indir rule.
         (4, fun () =>
           if hi : (findOpsInCtx octx .int).length > 0
-          then genIndir octx .int (genLExprBase fctx octx pctx tvars bctx n) hi
-          else genLExprBase fctx octx pctx tvars bctx n .int),
+          then genIndir octx .int (genLExprBase maxPolyArity fctx octx pctx tvars bctx n) hi
+          else genLExprBase maxPolyArity fctx octx pctx tvars bctx n .int),
         -- The polymorphic IndirPoly rule.
         (4, fun () =>
           genIndirPolyCore fctx octx pctx bctx .int
-            (genLExprBase fctx octx pctx tvars bctx n)
-            (genLExprBase fctx octx pctx tvars bctx n .int)) ]
+            (genLExprBase maxPolyArity fctx octx pctx tvars bctx n)
+            (genLExprBase maxPolyArity fctx octx pctx tvars bctx n .int) maxPolyArity) ]
       (by show 0 < 1+1+2+2+2+2+4+4; omega)
   -- ── FtVar type (rigid type variable) ────────────────────────────────
   | 0, .ftvar name =>
@@ -1335,10 +1342,12 @@ def genLExprBase [Gen G] (fctx : FVarCtx) (octx : OpCtx) (pctx : PolyOpCtx)
   | n + 1, .ftvar name =>
     let bvars := bvarsOfType bctx (.ftvar name)
     frequency
-      [ (1, fun () => genApp (genAppArgTy fctx octx tvars bctx n (.ftvar name)) (genLExprBase fctx octx pctx tvars bctx n) (.ftvar name)),
-        (2, fun () => genIte (genLExprBase fctx octx pctx tvars bctx n .bool)
-                              (genLExprBase fctx octx pctx tvars bctx n (.ftvar name))
-                              (genLExprBase fctx octx pctx tvars bctx n (.ftvar name))),
+      [ (1, fun () => genApp (genAppArgTy fctx octx tvars bctx n (.ftvar name))
+          (genLExprBase maxPolyArity fctx octx pctx tvars bctx n) (.ftvar name)),
+        (2, fun () => genIte (genLExprBase maxPolyArity fctx octx pctx tvars bctx n .bool)
+                              (genLExprBase maxPolyArity fctx octx pctx tvars bctx n (.ftvar name))
+                              (genLExprBase maxPolyArity fctx octx pctx tvars bctx n
+                                (.ftvar name))),
         (2, fun () =>
           if hv : bvars.length > 0 then pickBVar bctx _ hv
           else if hf : (fvarsOfType fctx (.ftvar name)).length > 0
@@ -1359,13 +1368,14 @@ def genLExprBase [Gen G] (fctx : FVarCtx) (octx : OpCtx) (pctx : PolyOpCtx)
         -- The monomorphic Indir rule.
         (4, fun () =>
           if hi : (findOpsInCtx octx (.ftvar name)).length > 0
-          then genIndir octx (.ftvar name) (genLExprBase fctx octx pctx tvars bctx n) hi
-          else genLExprBase fctx octx pctx tvars bctx n (.ftvar name)),
+          then genIndir octx (.ftvar name)
+            (genLExprBase maxPolyArity fctx octx pctx tvars bctx n) hi
+          else genLExprBase maxPolyArity fctx octx pctx tvars bctx n (.ftvar name)),
         -- The polymorphic IndirPoly rule.
         (4, fun () =>
           genIndirPolyCore fctx octx pctx bctx (.ftvar name)
-            (genLExprBase fctx octx pctx tvars bctx n)
-            (genLExprBase fctx octx pctx tvars bctx n (.ftvar name))) ]
+            (genLExprBase maxPolyArity fctx octx pctx tvars bctx n)
+            (genLExprBase maxPolyArity fctx octx pctx tvars bctx n (.ftvar name)) maxPolyArity) ]
       (by show 0 < 1+2+2+2+2+4+4; omega)
   -- ── String type ────────────────────────────────────────────────────
   --
@@ -1379,7 +1389,7 @@ def genLExprBase [Gen G] (fctx : FVarCtx) (octx : OpCtx) (pctx : PolyOpCtx)
           [ (1, const), (1, app), (2, ite), (2, bvar), (2, fvar), (2, op), (4, indir),
             (4, indirPoly) ]
           (by show 0 < 1+1+2+2+2+2+4+4; omega))
-      (genLExprBase fctx octx pctx tvars bctx n)
+      (genLExprBase maxPolyArity fctx octx pctx tvars bctx n) maxPolyArity
   -- ── Real type ─────────────────────────────────────────────────────
   | 0, .real =>
     let bvars := bvarsOfType bctx .real
@@ -1401,10 +1411,11 @@ def genLExprBase [Gen G] (fctx : FVarCtx) (octx : OpCtx) (pctx : PolyOpCtx)
     let bvars := bvarsOfType bctx .real
     frequency
       [ (1, fun () => genRealConst),
-        (1, fun () => genApp (genAppArgTy fctx octx tvars bctx n .real) (genLExprBase fctx octx pctx tvars bctx n) .real),
-        (2, fun () => genIte (genLExprBase fctx octx pctx tvars bctx n .bool)
-                              (genLExprBase fctx octx pctx tvars bctx n .real)
-                              (genLExprBase fctx octx pctx tvars bctx n .real)),
+        (1, fun () => genApp (genAppArgTy fctx octx tvars bctx n .real)
+            (genLExprBase maxPolyArity fctx octx pctx tvars bctx n) .real),
+        (2, fun () => genIte (genLExprBase maxPolyArity fctx octx pctx tvars bctx n .bool)
+                              (genLExprBase maxPolyArity fctx octx pctx tvars bctx n .real)
+                              (genLExprBase maxPolyArity fctx octx pctx tvars bctx n .real)),
         (2, fun () =>
           if hv : bvars.length > 0 then pickBVar bctx _ hv
           else genRealConst),
@@ -1419,13 +1430,13 @@ def genLExprBase [Gen G] (fctx : FVarCtx) (octx : OpCtx) (pctx : PolyOpCtx)
         -- The monomorphic Indir rule.
         (4, fun () =>
           if hi : (findOpsInCtx octx .real).length > 0
-          then genIndir octx .real (genLExprBase fctx octx pctx tvars bctx n) hi
-          else genLExprBase fctx octx pctx tvars bctx n .real),
+          then genIndir octx .real (genLExprBase maxPolyArity fctx octx pctx tvars bctx n) hi
+          else genLExprBase maxPolyArity fctx octx pctx tvars bctx n .real),
         -- The polymorphic IndirPoly rule.
         (4, fun () =>
           genIndirPolyCore fctx octx pctx bctx .real
-            (genLExprBase fctx octx pctx tvars bctx n)
-            (genLExprBase fctx octx pctx tvars bctx n .real)) ]
+            (genLExprBase maxPolyArity fctx octx pctx tvars bctx n)
+            (genLExprBase maxPolyArity fctx octx pctx tvars bctx n .real) maxPolyArity) ]
       (by show 0 < 1+1+2+2+2+2+4+4; omega)
   -- ── Bitvec type ───────────────────────────────────────────────────
   -- The width binder is `w` and not `n`. `@[tunable (depth := n)]` resolves `n` to the innermost
@@ -1451,10 +1462,11 @@ def genLExprBase [Gen G] (fctx : FVarCtx) (octx : OpCtx) (pctx : PolyOpCtx)
     let bvars := bvarsOfType bctx (.bitvec w)
     frequency
       [ (1, fun () => genBitvecConst w),
-        (1, fun () => genApp (genAppArgTy fctx octx tvars bctx n (.bitvec w)) (genLExprBase fctx octx pctx tvars bctx n) (.bitvec w)),
-        (2, fun () => genIte (genLExprBase fctx octx pctx tvars bctx n .bool)
-                              (genLExprBase fctx octx pctx tvars bctx n (.bitvec w))
-                              (genLExprBase fctx octx pctx tvars bctx n (.bitvec w))),
+        (1, fun () => genApp (genAppArgTy fctx octx tvars bctx n (.bitvec w))
+            (genLExprBase maxPolyArity fctx octx pctx tvars bctx n) (.bitvec w)),
+        (2, fun () => genIte (genLExprBase maxPolyArity fctx octx pctx tvars bctx n .bool)
+                              (genLExprBase maxPolyArity fctx octx pctx tvars bctx n (.bitvec w))
+                              (genLExprBase maxPolyArity fctx octx pctx tvars bctx n (.bitvec w))),
         (2, fun () =>
           if hv : bvars.length > 0 then pickBVar bctx _ hv
           else genBitvecConst w),
@@ -1469,13 +1481,13 @@ def genLExprBase [Gen G] (fctx : FVarCtx) (octx : OpCtx) (pctx : PolyOpCtx)
         -- The monomorphic Indir rule.
         (4, fun () =>
           if hi : (findOpsInCtx octx (.bitvec w)).length > 0
-          then genIndir octx (.bitvec w) (genLExprBase fctx octx pctx tvars bctx n) hi
-          else genLExprBase fctx octx pctx tvars bctx n (.bitvec w)),
+          then genIndir octx (.bitvec w) (genLExprBase maxPolyArity fctx octx pctx tvars bctx n) hi
+          else genLExprBase maxPolyArity fctx octx pctx tvars bctx n (.bitvec w)),
         -- The polymorphic IndirPoly rule.
         (4, fun () =>
           genIndirPolyCore fctx octx pctx bctx (.bitvec w)
-            (genLExprBase fctx octx pctx tvars bctx n)
-            (genLExprBase fctx octx pctx tvars bctx n (.bitvec w))) ]
+            (genLExprBase maxPolyArity fctx octx pctx tvars bctx n)
+            (genLExprBase maxPolyArity fctx octx pctx tvars bctx n (.bitvec w)) maxPolyArity) ]
       (by show 0 < 1+1+2+2+2+2+4+4; omega)
   -- ── Regex type (base type, no constants) ───────────────────────────
   | 0, .regex =>
@@ -1506,10 +1518,11 @@ def genLExprBase [Gen G] (fctx : FVarCtx) (octx : OpCtx) (pctx : PolyOpCtx)
   | n + 1, .regex =>
     let bvars := bvarsOfType bctx .regex
     frequency
-      [ (1, fun () => genApp (genAppArgTy fctx octx tvars bctx n .regex) (genLExprBase fctx octx pctx tvars bctx n) .regex),
-        (2, fun () => genIte (genLExprBase fctx octx pctx tvars bctx n .bool)
-                              (genLExprBase fctx octx pctx tvars bctx n .regex)
-                              (genLExprBase fctx octx pctx tvars bctx n .regex)),
+      [ (1, fun () => genApp (genAppArgTy fctx octx tvars bctx n .regex)
+          (genLExprBase maxPolyArity fctx octx pctx tvars bctx n) .regex),
+        (2, fun () => genIte (genLExprBase maxPolyArity fctx octx pctx tvars bctx n .bool)
+                              (genLExprBase maxPolyArity fctx octx pctx tvars bctx n .regex)
+                              (genLExprBase maxPolyArity fctx octx pctx tvars bctx n .regex)),
         (2, fun () =>
           if hv : bvars.length > 0 then pickBVar bctx _ hv
           else if hf : (fvarsOfType fctx .regex).length > 0
@@ -1530,13 +1543,13 @@ def genLExprBase [Gen G] (fctx : FVarCtx) (octx : OpCtx) (pctx : PolyOpCtx)
         -- The monomorphic Indir rule.
         (4, fun () =>
           if hi : (findOpsInCtx octx .regex).length > 0
-          then genIndir octx .regex (genLExprBase fctx octx pctx tvars bctx n) hi
-          else genLExprBase fctx octx pctx tvars bctx n .regex),
+          then genIndir octx .regex (genLExprBase maxPolyArity fctx octx pctx tvars bctx n) hi
+          else genLExprBase maxPolyArity fctx octx pctx tvars bctx n .regex),
         -- The polymorphic IndirPoly rule.
         (4, fun () =>
           genIndirPolyCore fctx octx pctx bctx .regex
-            (genLExprBase fctx octx pctx tvars bctx n)
-            (genLExprBase fctx octx pctx tvars bctx n .regex)) ]
+            (genLExprBase maxPolyArity fctx octx pctx tvars bctx n)
+            (genLExprBase maxPolyArity fctx octx pctx tvars bctx n .regex) maxPolyArity) ]
       (by show 0 < 1+2+2+2+2+4+4; omega)
   -- ── Map type ──────────────────────────────────────────────────────
   | 0, .map τ₁ τ₂ =>
@@ -1567,10 +1580,11 @@ def genLExprBase [Gen G] (fctx : FVarCtx) (octx : OpCtx) (pctx : PolyOpCtx)
   | n + 1, .map τ₁ τ₂ =>
     let bvars := bvarsOfType bctx (.map τ₁ τ₂)
     frequency
-      [ (1, fun () => genApp (genAppArgTy fctx octx tvars bctx n (.map τ₁ τ₂)) (genLExprBase fctx octx pctx tvars bctx n) (.map τ₁ τ₂)),
-        (2, fun () => genIte (genLExprBase fctx octx pctx tvars bctx n .bool)
-                              (genLExprBase fctx octx pctx tvars bctx n (.map τ₁ τ₂))
-                              (genLExprBase fctx octx pctx tvars bctx n (.map τ₁ τ₂))),
+      [ (1, fun () => genApp (genAppArgTy fctx octx tvars bctx n (.map τ₁ τ₂))
+          (genLExprBase maxPolyArity fctx octx pctx tvars bctx n) (.map τ₁ τ₂)),
+        (2, fun () => genIte (genLExprBase maxPolyArity fctx octx pctx tvars bctx n .bool)
+                              (genLExprBase maxPolyArity fctx octx pctx tvars bctx n (.map τ₁ τ₂))
+                              (genLExprBase maxPolyArity fctx octx pctx tvars bctx n (.map τ₁ τ₂))),
         (2, fun () =>
           if hv : bvars.length > 0 then pickBVar bctx _ hv
           else if hf : (fvarsOfType fctx (.map τ₁ τ₂)).length > 0
@@ -1591,13 +1605,13 @@ def genLExprBase [Gen G] (fctx : FVarCtx) (octx : OpCtx) (pctx : PolyOpCtx)
         -- The monomorphic Indir rule.
         (4, fun () =>
           if hi : (findOpsInCtx octx (.map τ₁ τ₂)).length > 0
-          then genIndir octx (.map τ₁ τ₂) (genLExprBase fctx octx pctx tvars bctx n) hi
-          else genLExprBase fctx octx pctx tvars bctx n (.map τ₁ τ₂)),
+          then genIndir octx (.map τ₁ τ₂) (genLExprBase maxPolyArity fctx octx pctx tvars bctx n) hi
+          else genLExprBase maxPolyArity fctx octx pctx tvars bctx n (.map τ₁ τ₂)),
         -- The polymorphic IndirPoly rule.
         (4, fun () =>
           genIndirPolyCore fctx octx pctx bctx (.map τ₁ τ₂)
-            (genLExprBase fctx octx pctx tvars bctx n)
-            (genLExprBase fctx octx pctx tvars bctx n (.map τ₁ τ₂))) ]
+            (genLExprBase maxPolyArity fctx octx pctx tvars bctx n)
+            (genLExprBase maxPolyArity fctx octx pctx tvars bctx n (.map τ₁ τ₂)) maxPolyArity) ]
       (by show 0 < 1+2+2+2+2+4+4; omega)
   -- ── Sequence type ─────────────────────────────────────────────────
   | 0, .seq τ =>
@@ -1628,10 +1642,11 @@ def genLExprBase [Gen G] (fctx : FVarCtx) (octx : OpCtx) (pctx : PolyOpCtx)
   | n + 1, .seq τ =>
     let bvars := bvarsOfType bctx (.seq τ)
     frequency
-      [ (1, fun () => genApp (genAppArgTy fctx octx tvars bctx n (.seq τ)) (genLExprBase fctx octx pctx tvars bctx n) (.seq τ)),
-        (2, fun () => genIte (genLExprBase fctx octx pctx tvars bctx n .bool)
-                              (genLExprBase fctx octx pctx tvars bctx n (.seq τ))
-                              (genLExprBase fctx octx pctx tvars bctx n (.seq τ))),
+      [ (1, fun () => genApp (genAppArgTy fctx octx tvars bctx n (.seq τ))
+          (genLExprBase maxPolyArity fctx octx pctx tvars bctx n) (.seq τ)),
+        (2, fun () => genIte (genLExprBase maxPolyArity fctx octx pctx tvars bctx n .bool)
+                              (genLExprBase maxPolyArity fctx octx pctx tvars bctx n (.seq τ))
+                              (genLExprBase maxPolyArity fctx octx pctx tvars bctx n (.seq τ))),
         (2, fun () =>
           if hv : bvars.length > 0 then pickBVar bctx _ hv
           else if hf : (fvarsOfType fctx (.seq τ)).length > 0
@@ -1652,13 +1667,13 @@ def genLExprBase [Gen G] (fctx : FVarCtx) (octx : OpCtx) (pctx : PolyOpCtx)
         -- The monomorphic Indir rule.
         (4, fun () =>
           if hi : (findOpsInCtx octx (.seq τ)).length > 0
-          then genIndir octx (.seq τ) (genLExprBase fctx octx pctx tvars bctx n) hi
-          else genLExprBase fctx octx pctx tvars bctx n (.seq τ)),
+          then genIndir octx (.seq τ) (genLExprBase maxPolyArity fctx octx pctx tvars bctx n) hi
+          else genLExprBase maxPolyArity fctx octx pctx tvars bctx n (.seq τ)),
         -- The polymorphic IndirPoly rule.
         (4, fun () =>
           genIndirPolyCore fctx octx pctx bctx (.seq τ)
-            (genLExprBase fctx octx pctx tvars bctx n)
-            (genLExprBase fctx octx pctx tvars bctx n (.seq τ))) ]
+            (genLExprBase maxPolyArity fctx octx pctx tvars bctx n)
+            (genLExprBase maxPolyArity fctx octx pctx tvars bctx n (.seq τ)) maxPolyArity) ]
       (by show 0 < 1+2+2+2+2+4+4; omega)
   -- ── The string types other than `string` ──────────────────────────
   --
@@ -1670,16 +1685,16 @@ def genLExprBase [Gen G] (fctx : FVarCtx) (octx : OpCtx) (pctx : PolyOpCtx)
   | 0, .u32String => genStrCarrierLeaf fctx octx bctx .units32
   | n + 1, .cpString =>
     genStrCarrierNode fctx octx pctx tvars bctx n .codePoints strCarrierChoice
-      (genLExprBase fctx octx pctx tvars bctx n)
+      (genLExprBase maxPolyArity fctx octx pctx tvars bctx n) maxPolyArity
   | n + 1, .u16String =>
     genStrCarrierNode fctx octx pctx tvars bctx n .units strCarrierChoice
-      (genLExprBase fctx octx pctx tvars bctx n)
+      (genLExprBase maxPolyArity fctx octx pctx tvars bctx n) maxPolyArity
   | n + 1, .u8String =>
     genStrCarrierNode fctx octx pctx tvars bctx n .bytes strCarrierChoice
-      (genLExprBase fctx octx pctx tvars bctx n)
+      (genLExprBase maxPolyArity fctx octx pctx tvars bctx n) maxPolyArity
   | n + 1, .u32String =>
     genStrCarrierNode fctx octx pctx tvars bctx n .units32 strCarrierChoice
-      (genLExprBase fctx octx pctx tvars bctx n)
+      (genLExprBase maxPolyArity fctx octx pctx tvars bctx n) maxPolyArity
   -- ── The other type constructors ──────────────────────────────────
   --
   -- Such a type is a datatype, an abstract type or the body of an alias. There is no constant at such a type,
@@ -1720,10 +1735,10 @@ def genLExprBase [Gen G] (fctx : FVarCtx) (octx : OpCtx) (pctx : PolyOpCtx)
     let bvars := bvarsOfType bctx τ
     frequency
       [ (1, fun () => genApp (genAppArgTy fctx octx tvars bctx n τ)
-                      (genLExprBase fctx octx pctx tvars bctx n) τ),
-        (2, fun () => genIte (genLExprBase fctx octx pctx tvars bctx n .bool)
-                              (genLExprBase fctx octx pctx tvars bctx n τ)
-                              (genLExprBase fctx octx pctx tvars bctx n τ)),
+                      (genLExprBase maxPolyArity fctx octx pctx tvars bctx n) τ),
+        (2, fun () => genIte (genLExprBase maxPolyArity fctx octx pctx tvars bctx n .bool)
+                              (genLExprBase maxPolyArity fctx octx pctx tvars bctx n τ)
+                              (genLExprBase maxPolyArity fctx octx pctx tvars bctx n τ)),
         (2, fun () =>
           if hv : bvars.length > 0 then pickBVar bctx _ hv
           else if hf : (fvarsOfType fctx τ).length > 0
@@ -1748,33 +1763,25 @@ def genLExprBase [Gen G] (fctx : FVarCtx) (octx : OpCtx) (pctx : PolyOpCtx)
         -- The monomorphic Indir rule.
         (4, fun () =>
           if hi : (findOpsInCtx octx τ).length > 0
-          then genIndir octx τ (genLExprBase fctx octx pctx tvars bctx n) hi
-          else genLExprBase fctx octx pctx tvars bctx n τ),
+          then genIndir octx τ (genLExprBase maxPolyArity fctx octx pctx tvars bctx n) hi
+          else genLExprBase maxPolyArity fctx octx pctx tvars bctx n τ),
         -- The polymorphic IndirPoly rule.
         (4, fun () =>
           genIndirPolyCore fctx octx pctx bctx τ
-            (genLExprBase fctx octx pctx tvars bctx n)
-            (genLExprBase fctx octx pctx tvars bctx n τ)) ]
+            (genLExprBase maxPolyArity fctx octx pctx tvars bctx n)
+            (genLExprBase maxPolyArity fctx octx pctx tvars bctx n τ) maxPolyArity) ]
       (by show 0 < 1+2+2+2+2+4+4; omega)
 
 
-/-- The depth-indexed IndirPoly rule, which is `genIndirPolyCore` with a default value for each of its
-    two generator parameters.
-
-    The default value of `genArg` is `genLExprBase … depth`, and the default fallback is
-    `genLExprBase … depth τ`. `genLExpr` replaces `genArg` with itself at the smaller depth index, and
-    that is what makes a factory application nest in *argument* position.
-
-    The rule itself is in `genIndirPolyCore`, which comes before `genLExprBase`, because
-    `genLExprBase` calls it. This wrapper holds only the defaults that name `genLExprBase`, and it must
-    therefore come after it. -/
+/-- The IndirPoly rule at a depth index: `genIndirPolyCore` with the fallback
+    `genLExprBase … depth τ` and, by default, the argument generator `genLExprBase … depth`. -/
 def genIndirPoly [Gen G] (fctx : FVarCtx) (octx : OpCtx)
     (pctx : PolyOpCtx) (tvars : List TyIdentifier)
-    (bctx : BVarCtx) (depth : Nat) (τ : LMonoTy) (maxNumArgs : Nat := 3)
-    (genArg : LMonoTy → G LExpr' := genLExprBase fctx octx pctx tvars bctx depth)
+    (bctx : BVarCtx) (depth : Nat) (τ : LMonoTy) (maxPolyArity : Nat := defaultMaxPolyArity)
+    (genArg : LMonoTy → G LExpr' := genLExprBase maxPolyArity fctx octx pctx tvars bctx depth)
     : G LExpr' :=
   genIndirPolyCore fctx octx pctx bctx τ genArg
-    (genLExprBase fctx octx pctx tvars bctx depth τ) maxNumArgs
+    (genLExprBase maxPolyArity fctx octx pctx tvars bctx depth τ) maxPolyArity
 
 /-- Generate a well-typed `LExpr` of the type `τ` with the Indir rule of Pałka et al. 2011, together
     with the standard generation rules.
@@ -1837,14 +1844,11 @@ def genIndirPoly [Gen G] (fctx : FVarCtx) (octx : OpCtx)
     error. There is therefore no failure to observe and nothing to retry. The abstract `Gen` class
     gives no `tryCatch` and no `Alternative`, and that is why the caller supplies this continuation.
 
-    The default value is `id`, which retries nothing. The parameter is **last**, after the optional
-    parameter `maxNumArgs`, so each positional call site elaborates as before. The order matters,
-    because `retryCont` in an earlier position would silently take a positional argument. The theorems
-    about this generator describe the case `retryCont = id`, which is the honest scope. A retry changes
-    the number of attempts that a draw needs, and not the set of reachable terms. -/
+    The default `id` retries nothing. `retryCont` comes last, so a positional argument after `τ`
+    binds `maxPolyArity`. -/
 def genLExpr [Gen G] (fctx : FVarCtx) (octx : OpCtx) (pctx : PolyOpCtx)
     (tvars : List TyIdentifier)
-    (bctx : BVarCtx) (depth : Nat) (τ : LMonoTy) (maxNumArgs : Nat := 3)
+    (bctx : BVarCtx) (depth : Nat) (τ : LMonoTy) (maxPolyArity : Nat := defaultMaxPolyArity)
     (retryCont : (LMonoTy → G LExpr') → (LMonoTy → G LExpr') := id) : G LExpr' :=
   -- The argument generator for the two Indir rules. At the depth floor it is the base generator,
   -- which gives a leaf. Above the floor it is `genLExpr` itself at the smaller index `n`, and that
@@ -1855,11 +1859,11 @@ def genLExpr [Gen G] (fctx : FVarCtx) (octx : OpCtx) (pctx : PolyOpCtx)
   let genArg : LMonoTy → G LExpr' :=
     retryCont <|
       match depth with
-      | 0 => genLExprBase fctx octx pctx tvars bctx 0
-      | n + 1 => fun σ => genLExpr fctx octx pctx tvars bctx n σ maxNumArgs retryCont
+      | 0 => genLExprBase maxPolyArity fctx octx pctx tvars bctx 0
+      | n + 1 => fun σ => genLExpr fctx octx pctx tvars bctx n σ maxPolyArity retryCont
   if h : (findOpsInCtx octx τ).length > 0 then
     frequency
-      [ (1, fun () => genLExprBase fctx octx pctx tvars bctx depth τ),
+      [ (1, fun () => genLExprBase maxPolyArity fctx octx pctx tvars bctx depth τ),
         (9, fun () =>
         oneOf
           [ fun () =>
@@ -1867,22 +1871,22 @@ def genLExpr [Gen G] (fctx : FVarCtx) (octx : OpCtx) (pctx : PolyOpCtx)
               genIndir octx τ genArg h,
             fun () =>
               -- The polymorphic IndirPoly rule.
-              genIndirPoly fctx octx pctx tvars bctx depth τ maxNumArgs genArg ]) ]
+              genIndirPoly fctx octx pctx tvars bctx depth τ maxPolyArity genArg ]) ]
       (by simp)
   else
     -- There is no monomorphic candidate, so try IndirPoly or the base generator.
     oneOf
-      [ fun () => genLExprBase fctx octx pctx tvars bctx depth τ,
-        fun () => genIndirPoly fctx octx pctx tvars bctx depth τ maxNumArgs genArg ]
+      [ fun () => genLExprBase maxPolyArity fctx octx pctx tvars bctx depth τ,
+        fun () => genIndirPoly fctx octx pctx tvars bctx depth τ maxPolyArity genArg ]
 
 -- ── Top-level generators ─────────────────────────────────────────────
 
 /-- Generate a well-typed closed expression of a bounded depth. Such an expression holds no free
     variable and no operator. -/
 def genClosedLExpr [Gen G] (tvars : List TyIdentifier) (depth : Nat)
-    (maxNumArgs : Nat := 3) : G LExpr' := do
+    (maxPolyArity : Nat := defaultMaxPolyArity) : G LExpr' := do
   let τ ← genLMonoTy tvars depth
-  genLExpr [] ∅ [] tvars [] depth τ maxNumArgs
+  genLExpr [] ∅ [] tvars [] depth τ maxPolyArity
 
 /-! ## The operator contexts of Strata Core
 

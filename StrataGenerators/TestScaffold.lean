@@ -114,7 +114,8 @@ instance : Shrinkable TypedExpr where
 def genTypedExprG [Gen G] (mk : LExpr' → LMonoTy → α) (fctx : FVarCtx) (depth : Nat)
     (retryCont : (LMonoTy → G LExpr') → (LMonoTy → G LExpr') := id) : G α := do
   let ty ← genLMonoTy (G := G) [] depth
-  let expr ← genLExprWithOps (G := G) fctx coreMonoOps corePolyOps [] [] depth ty 3 retryCont
+  let expr ← genLExprWithOps (G := G) fctx coreMonoOps corePolyOps [] [] depth ty
+    defaultMaxPolyArity retryCont
   pure (mk expr ty)
 
 /-- As `genTypedExprG`, but over `coreOpCtx` with no polymorphic operators — the context the
@@ -122,7 +123,8 @@ def genTypedExprG [Gen G] (mk : LExpr' → LMonoTy → α) (fctx : FVarCtx) (dep
 def genResolveTypedExprG [Gen G] (mk : LExpr' → LMonoTy → α) (depth : Nat)
     (retryCont : (LMonoTy → G LExpr') → (LMonoTy → G LExpr') := id) : G α := do
   let ty ← genLMonoTy (G := G) [] depth
-  let expr ← genLExprWithOps (G := G) [] coreOpCtx [] [] [] depth ty 3 retryCont
+  let expr ← genLExprWithOps (G := G) [] coreOpCtx [] [] [] depth ty
+    defaultMaxPolyArity retryCont
   pure (mk expr ty)
 
 -- `genLExpr` can fail through `default` when an arrow case at the depth 0 finds no bound variable, free

@@ -20,7 +20,7 @@ blocks, and the operators and the schemes the expressions draw on are over `tvar
 
 namespace StrataGenerators.Procedure
 
-variable {octx : OpCtx} {tvars : List TyIdentifier} {pctx : PolyOpCtx}
+variable {octx : OpCtx} {tvars : List TyIdentifier} {pctx : PolyOpCtx} {maxPolyArity : Nat}
   {immutableVars : List (Identifier Unit)} {maxStmtSeqLen : Nat}
 
 -- ── Types over bounded type variables ────────────────────────────────────
@@ -223,7 +223,8 @@ theorem initChain_tyVarsWithin (news : List (Identifier Unit × LMonoTy))
 theorem annot_of_genLExpr {ctx : VarCtx} (hs : OpsScoped tvars octx pctx)
     (hctx : ∀ ty ∈ ctx.values, tyVarsWithin tvars ty = true) {d : Nat} {τ : LMonoTy}
     (hτ : tyVarsWithin tvars τ = true) {e : Expression.Expr}
-    (he : e ∈ SPMF.support (genLExpr (G := SPMF) ctx.toFVarCtx octx pctx tvars [] d τ)) :
+    (he : e ∈ SPMF.support (genLExpr (G := SPMF) (maxPolyArity := maxPolyArity) ctx.toFVarCtx octx
+        pctx tvars [] d τ)) :
     ∀ v ∈ annotTyVars e, v ∈ tvars :=
   genLExpr_annotTyVars (exprScoped_of_ctx hs hctx) (fun _ hv => mem_of_tyVarsWithin hτ hv) he
 
@@ -261,7 +262,8 @@ theorem genCmd_tyVars (hs : OpsScoped tvars octx pctx) (depth : Nat) (ctx : VarC
     (hctx : ∀ ty ∈ ctx.values, tyVarsWithin tvars ty = true)
     (r : GenCmdResult)
     (hr : r ∈ SPMF.support
-      (genCmd (G := SPMF) octx tvars immutableVars ctx depth pctx avoid kt)) :
+      (genCmd (G := SPMF) (maxPolyArity := maxPolyArity) octx tvars immutableVars ctx depth pctx
+          avoid kt)) :
     DeclsWithin tvars [Stmt.cmd (CmdExt.cmd r.cmd)] r.outCtx := by
   revert r; show IsSoundFor _ _; walk_genCmd
   all_goals refine And.intro (StmtsTyVarsWithin.cmd (cmdCollect_cmd_within _ ?_ ?_)) ?_
@@ -284,14 +286,14 @@ theorem genCmd_tyVars (hs : OpsScoped tvars octx pctx) (depth : Nat) (ctx : VarC
             first
               | exact annot_of_genLExpr hs hctx
                   (tyVarsWithin_of_genLMonoTy ‹_ ∈ SPMF.support (genLMonoTy (G := SPMF) _ _)›)
-                  ‹_ ∈ SPMF.support (genLExpr (G := SPMF) _ _ _ _ _ _ _)›
+                  ‹_ ∈ SPMF.support (genLExpr (G := SPMF) _ _ _ _ _ _ _ _)›
               | exact annot_of_genLExpr hs hctx
                   (tyVarsWithin_of_writable hctx ‹List.Mem _ (VarCtx.writable _ _)›)
-                  ‹_ ∈ SPMF.support (genLExpr (G := SPMF) _ _ _ _ _ _ _)›
+                  ‹_ ∈ SPMF.support (genLExpr (G := SPMF) _ _ _ _ _ _ _ _)›
               | exact annot_of_genLExpr hs hctx tyVarsWithin_bool
-                  ‹_ ∈ SPMF.support (genLExpr (G := SPMF) _ _ _ _ _ _ _)›
+                  ‹_ ∈ SPMF.support (genLExpr (G := SPMF) _ _ _ _ _ _ _ _)›
               | exact annot_knownOrTrue (annot_of_genLExpr hs hctx tyVarsWithin_bool
-                  ‹_ ∈ SPMF.support (genLExpr (G := SPMF) _ _ _ _ _ _ _)›))
+                  ‹_ ∈ SPMF.support (genLExpr (G := SPMF) _ _ _ _ _ _ _ _)›))
          | skip)
 
 /-- A call group declares only within `tvars`: its `init`s and its call use the callee's types
@@ -306,7 +308,8 @@ ProcSig}
     (hT : T.values = (substSig (s.typeArgs.zip σvals) s.O).values)
     (r : GenStmtResult)
     (hr : r ∈ SPMF.support
-      (genCallTail (G := SPMF) octx tvars immutableVars C ctx d pctx s (s.typeArgs.zip σvals) T)) :
+      (genCallTail (G := SPMF) (maxPolyArity := maxPolyArity) octx tvars immutableVars C ctx d
+          pctx s (s.typeArgs.zip σvals) T)) :
     DeclsWithin tvars r.stmts r.outCtx := by
   have hM : ∀ ty ∈ s.M.values, ∀ v ∈ ty.freeVars, v ∈ s.typeArgs := by
     intro ty hty
@@ -372,7 +375,8 @@ theorem genCallStmt_tyVars (hsc : OpsScoped tvars octx pctx) (procs : ProcSigCtx
       v ∈ s.typeArgs)
     (r : GenStmtResult)
     (hr : r ∈ SPMF.support
-      (genCallStmt (G := SPMF) octx tvars immutableVars procs C ctx d pctx)) :
+      (genCallStmt (G := SPMF) (maxPolyArity := maxPolyArity) octx tvars immutableVars procs C ctx
+          d pctx)) :
     DeclsWithin tvars r.stmts r.outCtx := by
   cases procs with
   | nil => simp only [genCallStmt, mem_support_bot_iff] at hr
@@ -397,7 +401,8 @@ theorem genCallStmtMatch_tyVars (hsc : OpsScoped tvars octx pctx) (procs : ProcS
       v ∈ s.typeArgs)
     (r : GenStmtResult)
     (hr : r ∈ SPMF.support
-      (genCallStmtMatch (G := SPMF) octx tvars immutableVars procs C ctx d pctx)) :
+      (genCallStmtMatch (G := SPMF) (maxPolyArity := maxPolyArity) octx tvars immutableVars procs
+          C ctx d pctx)) :
     DeclsWithin tvars r.stmts r.outCtx := by
   obtain ⟨s, chosen, σvals, hs, hlen, _, hσlen, hσ, _, _, hr⟩ :=
     genCallStmtMatch_cases (octx := octx) (tvars := tvars) (pctx := pctx) r hr
@@ -407,10 +412,11 @@ theorem genCallStmtMatch_tyVars (hsc : OpsScoped tvars octx pctx) (procs : ProcS
 /-- The guard of a generated conditional or loop has annotation type variables in `tvars`. -/
 theorem genCondOrNondet_annot (hsc : OpsScoped tvars octx pctx) {ctx : VarCtx} {d : Nat}
     (hctx : ∀ ty ∈ ctx.values, tyVarsWithin tvars ty = true) {c : ExprOrNondet Expression}
-    (hc : c ∈ SPMF.support (genCondOrNondet (G := SPMF) octx tvars ctx d pctx)) :
+    (hc : c ∈ SPMF.support (genCondOrNondet (G := SPMF) (maxPolyArity := maxPolyArity) octx tvars
+        ctx d pctx)) :
     ∀ e ∈ c.toList, ∀ v ∈ annotTyVars e, v ∈ tvars := by
   revert c; show IsSoundFor _ _; rw [IsSoundFor.iff_obs, genCondOrNondet]
-  walk [(isSoundFor_self_support (genLExpr _ _ _ _ _ _ _)).obs]
+  walk [(isSoundFor_self_support (genLExpr _ _ _ _ _ _ _ _)).obs]
   all_goals first
     | (rename_i e he v hv
        simp only [ExprOrNondet.toList, List.not_mem_nil] at he
@@ -419,12 +425,13 @@ theorem genCondOrNondet_annot (hsc : OpsScoped tvars octx pctx) {ctx : VarCtx} {
        simp only [ExprOrNondet.toList, List.mem_singleton] at he
        subst he
        exact annot_of_genLExpr hsc hctx tyVarsWithin_bool
-         ‹_ ∈ SPMF.support (genLExpr (G := SPMF) _ _ _ _ _ _ _)› v hv)
+         ‹_ ∈ SPMF.support (genLExpr (G := SPMF) _ _ _ _ _ _ _ _)› v hv)
 
 /-- The measure of a generated loop has annotation type variables in `tvars`. -/
 theorem genOptMeasure_annot (hsc : OpsScoped tvars octx pctx) {ctx : VarCtx} {d : Nat}
     (hctx : ∀ ty ∈ ctx.values, tyVarsWithin tvars ty = true) {m : Option Expression.Expr}
-    (hm : m ∈ SPMF.support (genOptMeasure (G := SPMF) octx tvars ctx d pctx)) :
+    (hm : m ∈ SPMF.support (genOptMeasure (G := SPMF) (maxPolyArity := maxPolyArity) octx tvars
+        ctx d pctx)) :
     ∀ e ∈ m.toList, ∀ v ∈ annotTyVars e, v ∈ tvars := by
   simp only [genOptMeasure,
     mem_support_biasedOptionGen_iff (r := 3/4) (by decide +kernel) (by decide +kernel)] at hm
@@ -442,7 +449,8 @@ theorem genOptMeasure_annot (hsc : OpsScoped tvars octx pctx) {ctx : VarCtx} {d 
 theorem genInvariants_annot (hsc : OpsScoped tvars octx pctx) {ctx : VarCtx} {m d : Nat}
     (hctx : ∀ ty ∈ ctx.values, tyVarsWithin tvars ty = true)
     {invs : List (String × Expression.Expr)}
-    (hinv : invs ∈ SPMF.support (genInvariants (G := SPMF) octx tvars ctx m d pctx)) :
+    (hinv : invs ∈ SPMF.support (genInvariants (G := SPMF) (maxPolyArity := maxPolyArity) octx
+        tvars ctx m d pctx)) :
     ∀ p ∈ invs, ∀ v ∈ annotTyVars p.2, v ∈ tvars := by
   simp only [genInvariants, mem_support_listOfMaxLength_iff] at hinv
   intro p hp
@@ -455,10 +463,11 @@ theorem genInvariants_annot (hsc : OpsScoped tvars octx pctx) {ctx : VarCtx} {m 
 theorem genCmdStmt_tyVars (hsc : OpsScoped tvars octx pctx) (C : LContext CoreLParams)
   (ctx : VarCtx) (d : Nat)
     (hctx : ∀ ty ∈ ctx.values, tyVarsWithin tvars ty = true) (r : GenStmtResult)
-    (hr : r ∈ SPMF.support (genCmdStmt (G := SPMF) octx tvars immutableVars C ctx d pctx)) :
+    (hr : r ∈ SPMF.support (genCmdStmt (G := SPMF) (maxPolyArity := maxPolyArity) octx tvars
+        immutableVars C ctx d pctx)) :
     DeclsWithin tvars r.stmts r.outCtx := by
   revert r; show IsSoundFor _ _; rw [IsSoundFor.iff_obs, genCmdStmt]
-  walk [(isSoundFor_self_support (genCmd _ _ _ _ _ _ _ _)).obs]
+  walk [(isSoundFor_self_support (genCmd _ _ _ _ _ _ _ _ _)).obs]
   exact genCmd_tyVars hsc d ctx hctx _ ‹_›
 
 /-- A generated `exit` declares nothing and keeps the scope. -/
@@ -482,20 +491,21 @@ theorem genStmt_tyVars (hsc : OpsScoped tvars octx pctx) (procs : ProcSigCtx)
       v ∈ s.typeArgs)
     (r : GenStmtResult)
     (hr : r ∈ SPMF.support
-      (genStmt (G := SPMF) octx tvars immutableVars procs labels C ctx pctx n maxStmtSeqLen)) :
+      (genStmt (G := SPMF) (maxPolyArity := maxPolyArity) octx tvars immutableVars procs labels C
+          ctx pctx n maxStmtSeqLen)) :
     DeclsWithin tvars r.stmts r.outCtx := by
   revert r; show IsSoundFor _ _; rw [IsSoundFor.iff_obs]
   cases n <;> rw [genStmt] <;>
-    walk [(isSoundFor_self_support (genCmdStmt _ _ _ _ _ _ _)).obs,
+    walk [(isSoundFor_self_support (genCmdStmt _ _ _ _ _ _ _ _)).obs,
       (isSoundFor_self_support (genExitStmt _ _)).obs,
-      (isSoundFor_self_support (genCallStmt _ _ _ _ _ _ _ _)).obs,
-      (isSoundFor_self_support (genCallStmtMatch _ _ _ _ _ _ _ _)).obs,
+      (isSoundFor_self_support (genCallStmt _ _ _ _ _ _ _ _ _)).obs,
+      (isSoundFor_self_support (genCallStmtMatch _ _ _ _ _ _ _ _ _)).obs,
       (isSoundFor_self_support (genFreshLabel _)).obs,
-      (isSoundFor_self_support (genStmtChain _ _ _ _ _ _ _ _ _ _ _)).obs,
-      (isSoundFor_self_support (genLExpr _ _ _ _ _ _ _)).obs,
-      (isSoundFor_self_support (genCondOrNondet _ _ _ _ _)).obs,
-      (isSoundFor_self_support (genOptMeasure _ _ _ _ _)).obs,
-      (isSoundFor_self_support (genInvariants _ _ _ _ _ _)).obs]
+      (isSoundFor_self_support (genStmtChain _ _ _ _ _ _ _ _ _ _ _ _)).obs,
+      (isSoundFor_self_support (genLExpr _ _ _ _ _ _ _ _)).obs,
+      (isSoundFor_self_support (genCondOrNondet _ _ _ _ _ _)).obs,
+      (isSoundFor_self_support (genOptMeasure _ _ _ _ _ _)).obs,
+      (isSoundFor_self_support (genInvariants _ _ _ _ _ _ _)).obs]
   all_goals first
     | exact genCmdStmt_tyVars hsc C ctx _ hctx _ ‹_›
     | exact genExitStmt_tyVars labels ctx hctx _ ‹_›
@@ -508,7 +518,7 @@ theorem genStmt_tyVars (hsc : OpsScoped tvars octx pctx) (procs : ProcSigCtx)
           simp only [ExprOrNondet.toList, List.mem_singleton] at he
           subst he
           exact annot_of_genLExpr hsc hctx tyVarsWithin_bool ‹_ ∈ SPMF.support
-            (genLExpr (G := SPMF) _ _ _ _ _ _ _)›)
+            (genLExpr (G := SPMF) (maxPolyArity := maxPolyArity) _ _ _ _ _ _ _)›)
         (genStmtChain_tyVars hsc procs labels C ctx _ _ hctx hsigs _ ‹_›).1
         (genStmtChain_tyVars hsc procs labels C ctx _ _ hctx hsigs _ ‹_›).1) hctx
     | exact And.intro (StmtsTyVarsWithin.ite
@@ -517,11 +527,11 @@ theorem genStmt_tyVars (hsc : OpsScoped tvars octx pctx) (procs : ProcSigCtx)
         (genStmtChain_tyVars hsc procs labels C ctx _ _ hctx hsigs _ ‹_›).1) hctx
     | exact And.intro (StmtsTyVarsWithin.loop
         (genCondOrNondet_annot hsc hctx
-          ‹_ ∈ SPMF.support (genCondOrNondet (G := SPMF) _ _ _ _ _)›)
+          ‹_ ∈ SPMF.support (genCondOrNondet (G := SPMF) _ _ _ _ _ _)›)
         (genOptMeasure_annot hsc hctx
-          ‹_ ∈ SPMF.support (genOptMeasure (G := SPMF) _ _ _ _ _)›)
+          ‹_ ∈ SPMF.support (genOptMeasure (G := SPMF) _ _ _ _ _ _)›)
         (genInvariants_annot hsc hctx
-          ‹_ ∈ SPMF.support (genInvariants (G := SPMF) _ _ _ _ _ _)›)
+          ‹_ ∈ SPMF.support (genInvariants (G := SPMF) _ _ _ _ _ _ _)›)
         (genStmtChain_tyVars hsc procs labels C ctx _ _ hctx hsigs _ ‹_›).1) hctx
 termination_by (n, 0, 0)
 
@@ -534,13 +544,13 @@ theorem genStmtChain_tyVars (hsc : OpsScoped tvars octx pctx) (procs : ProcSigCt
       v ∈ s.typeArgs)
     (result : List Statement × VarCtx)
     (hr : result ∈ SPMF.support
-      (genStmtChain (G := SPMF) octx tvars immutableVars procs labels C ctx pctx size len
-        maxStmtSeqLen)) :
+      (genStmtChain (G := SPMF) (maxPolyArity := maxPolyArity) octx tvars immutableVars procs
+        labels C ctx pctx size len maxStmtSeqLen)) :
     DeclsWithin tvars result.1 result.2 := by
   revert result; show IsSoundFor _ _; rw [IsSoundFor.iff_obs]
   cases len <;> rw [genStmtChain] <;>
-    walk [(isSoundFor_self_support (genStmt _ _ _ _ _ _ _ _ _ _)).obs,
-      (isSoundFor_self_support (genStmtChain _ _ _ _ _ _ _ _ _ _ _)).obs]
+    walk [(isSoundFor_self_support (genStmt _ _ _ _ _ _ _ _ _ _ _)).obs,
+      (isSoundFor_self_support (genStmtChain _ _ _ _ _ _ _ _ _ _ _ _)).obs]
   · exact And.intro StmtsTyVarsWithin.nil hctx
   · have hhead := genStmt_tyVars hsc procs labels C ctx size hctx hsigs _ ‹_›
     have htail := genStmtChain_tyVars hsc procs labels C _ size _ hhead.2 hsigs _ ‹_›

@@ -388,8 +388,8 @@ def hasRedexKind : LExpr' → Bool
 def exprGen (θty θe : Tuning) (fctx : FVarCtx) (s : Nat) : Gen (LExpr' × LMonoTy) := do
   let depth := max 1 s
   let τ ← genLMonoTy.tuned (G := Plausible.Gen) θty [] depth
-  let e ← genLExprT (G := Plausible.Gen) θe fctx coreMonoOps corePolyOps [] [] depth τ 3
-    (retryGenArg 20)
+  let e ← genLExprT (G := Plausible.Gen) θe fctx coreMonoOps corePolyOps [] [] depth τ
+    defaultMaxPolyArity (retryGenArg 20)
   pure (e, τ)
 
 structure ExprStats where

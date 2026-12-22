@@ -22,6 +22,8 @@ attribute [refl] Nat.le_refl
 
 open Lambda RandomChoice ArbNat ArbChar ArbString
 
+variable {maxPolyArity : Nat}
+
 /-- The generator that produces nothing is sound for every postcondition, since its support is
     empty. A generator that selects a branch on a `dite` writes `else default` for each branch
     whose guard fails; with this rule, `walk` closes such a branch without a fact from the caller. -/
@@ -946,7 +948,7 @@ private theorem norm_seq (τ : LMonoTy) : LMonoTy.seq τ = LMonoTy.tcons "Sequen
 /-- At the string type of every carrier, `genLExprBase` at the depth floor is the shared leaf. -/
 private theorem genLExprBase_strOf_zero [Gen G] (fctx : FVarCtx) (octx : OpCtx)
     (pctx : PolyOpCtx) (tvars : List TyIdentifier) (bctx : BVarCtx) (c : Strata.Str.Carrier) :
-    genLExprBase (G := G) fctx octx pctx tvars bctx 0 (.strOf c) =
+    genLExprBase (G := G) maxPolyArity fctx octx pctx tvars bctx 0 (.strOf c) =
       genStrCarrierLeaf fctx octx bctx c := by
   cases c <;> (simp only [LMonoTy.strOf, strTyName]; rw [genLExprBase])
 
@@ -956,9 +958,9 @@ private theorem genLExprBase_strOf_zero [Gen G] (fctx : FVarCtx) (octx : OpCtx)
 private theorem genLExprBase_strOf_succ [Gen G] (fctx : FVarCtx) (octx : OpCtx)
     (pctx : PolyOpCtx) (tvars : List TyIdentifier) (bctx : BVarCtx) (n : Nat)
     (c : Strata.Str.Carrier) :
-    genLExprBase (G := G) fctx octx pctx tvars bctx (n + 1) (.strOf c) =
+    genLExprBase (G := G) maxPolyArity fctx octx pctx tvars bctx (n + 1) (.strOf c) =
       genStrCarrierNode fctx octx pctx tvars bctx n c strCarrierChoice
-        (genLExprBase fctx octx pctx tvars bctx n) := by
+        (genLExprBase maxPolyArity fctx octx pctx tvars bctx n) maxPolyArity := by
   cases c <;> (simp only [LMonoTy.strOf, strTyName]; rw [genLExprBase])
   -- The `string` arm passes its own weight lambda, which is `strCarrierChoice` by definition.
   rfl
@@ -1022,16 +1024,15 @@ macro_rules
       (true_law (StrataGenerators.PrimitiveGens.natArbGeom (G := SPMF))).obs,
       fun c => (true_law (StrataGenerators.PrimitiveGens.genCarrierUnit (G := SPMF) c)).obs])
 
-/-- `genLExprBase_sound` as a law, by induction on the depth. `split` exposes one arm of
-    `genLExprBase` per goal; the arms of the other depth are refuted by `omega`. `walk` then leaves one
-    typing goal per path, closed by the leaf's typing rule.
-
-    The `pick*` facts are instantiated at `bctx`: a fact quantified over a variable that occurs only in
-    its postcondition makes `walk` fail. -/
+/-- Every expression `genLExprBase` draws has the target type in the binder context; by induction
+    on the depth. -/
 private theorem genLExprBase_sound_aux (fctx : FVarCtx) (octx : OpCtx) (pctx : PolyOpCtx)
     (tvars : List TyIdentifier) :
-    ∀ depth bctx τ, IsSoundFor (genLExprBase (G := SPMF) fctx octx pctx tvars bctx depth τ)
+    ∀ depth bctx τ, IsSoundFor (genLExprBase (G := SPMF) maxPolyArity fctx octx pctx tvars bctx
+        depth τ)
       (fun e => HasTypeA' bctx e τ) := by
+  -- The `pick*` facts are instantiated at `bctx` inside `walk`: a fact quantified over a variable
+  -- that occurs only in its postcondition makes `walk` fail.
   -- The leaves: a constant, a variable or an operator types by its own rule.
   have hB : ∀ bctx τ hv, IsSoundFor (pickBVar (G := SPMF) bctx τ hv) (HasTypeA' bctx · τ) :=
     fun bctx τ hv e he => pickBVar_sound bctx τ hv e he
@@ -1057,12 +1058,14 @@ private theorem genLExprBase_sound_aux (fctx : FVarCtx) (octx : OpCtx) (pctx : P
     intro bctx τ
     -- The two `Indir` branches, typed by the recursive call at each argument.
     have hI : ∀ σ h, IsSoundFor (genIndir (G := SPMF) octx σ
-        (genLExprBase (G := SPMF) fctx octx pctx tvars bctx n) h) (HasTypeA' bctx · σ) :=
+        (genLExprBase (G := SPMF) maxPolyArity fctx octx pctx tvars bctx n) h)
+        (HasTypeA' bctx · σ) :=
       fun σ h e he => StrataGenerators.IndirSupport.genIndir_hasType octx bctx _ _
         (fun σ a ha => ih bctx σ a ha) h e he
     have hP : ∀ σ, IsSoundFor (genIndirPolyCore (G := SPMF) fctx octx pctx bctx σ
-        (genLExprBase (G := SPMF) fctx octx pctx tvars bctx n)
-        (genLExprBase (G := SPMF) fctx octx pctx tvars bctx n σ) 3) (HasTypeA' bctx · σ) :=
+        (genLExprBase (G := SPMF) maxPolyArity fctx octx pctx tvars bctx n)
+        (genLExprBase (G := SPMF) maxPolyArity fctx octx pctx tvars bctx n σ) maxPolyArity)
+            (HasTypeA' bctx · σ) :=
       fun σ e he => StrataGenerators.IndirSupport.genIndirPolyCore_hasType fctx octx pctx bctx _ _ _ _
         (fun σ a ha => ih bctx σ a ha) (fun a ha => ih bctx σ a ha) e he
     -- A drawn type constrains nothing.
@@ -1095,7 +1098,8 @@ theorem genLExprBase_sound (fctx : FVarCtx) (octx : OpCtx) (pctx : PolyOpCtx)
     (tvars : List TyIdentifier)
     (bctx : BVarCtx) (depth : Nat) (τ : LMonoTy)
     (e : LExpr')
-    (he : e ∈ SPMF.support (genLExprBase (G := SPMF) fctx octx pctx tvars bctx depth τ)) :
+    (he : e ∈ SPMF.support (genLExprBase (G := SPMF) maxPolyArity fctx octx pctx tvars bctx depth
+        τ)) :
     HasTypeA' bctx e τ :=
   genLExprBase_sound_aux fctx octx pctx tvars depth bctx τ e he
 
@@ -1524,39 +1528,37 @@ local macro "termDepth_arm_succ " bctx:term ", " ihW:term ", " hIndir:term ", "
 -- This proof runs on the default heartbeat budget, and deliberately carries no `set_option`: the walk
 -- is what keeps it there, so an edit that pushes it over should break the build and be looked at
 -- rather than be absorbed by a larger number. `#count_heartbeats` reports the current figure.
-/-- **The `termDepth` bound, by induction on the depth.** This is the statement
-`genLExprBase_termDepth_bound` below reports; the induction needs it quantified over `bctx` and `τ`,
-because the `abs` and `quant` arms recurse under an extended binder context and at a drawn type.
-
-The generability premise `GenTy tvars τ` is what lets `genLMonoTy_mem_cases` pick the arm. It is also
-what the `IndirPoly` fallback needs, since that branch recurses at the arm's own target type. -/
+/-- Every expression `genLExprBase` draws at a generable type has `termDepth` at most
+    `depthBudget K depth`, at every binder context; by induction on the depth. -/
 private theorem genLExprBase_termDepth_bound_aux (fctx : FVarCtx) (octx : OpCtx) (pctx : PolyOpCtx)
     (tvars : List TyIdentifier) (K : Nat)
-    (hK : 1 ≤ K) (hKops : opCtxArity octx ≤ K) (hKpoly : 3 ≤ K)
-    (hSimpleArgs : ∀ bc σ m,
+    (hK : 1 ≤ K) (hKops : opCtxArity octx ≤ K) (hKpoly : maxPolyArity ≤ K)
+    (hSimpleArgs : ∀ bc σ,
       (∀ (name : String) (argTys : List LMonoTy),
         (name, argTys) ∈ findOpsInCtx octx σ →
         ∀ σ' ∈ argTys, ∃ k, σ' ∈ SPMF.support (genLMonoTy (G := SPMF) tvars k)) ∧
       (∀ (sampledTys : List LMonoTy) (name : String) (argTys : List LMonoTy),
         (name, argTys) ∈ findPolymorphicOps pctx σ
-          (generableTypesFromCtx bc fctx octx) sampledTys m →
+          (generableTypesFromCtx bc fctx octx) sampledTys maxPolyArity →
         ∀ σ' ∈ argTys, ∃ k, σ' ∈ SPMF.support (genLMonoTy (G := SPMF) tvars k))) :
     ∀ depth bctx τ, GenTy tvars τ →
-      IsSoundFor (genLExprBase (G := SPMF) fctx octx pctx tvars bctx depth τ)
+      IsSoundFor (genLExprBase (G := SPMF) maxPolyArity fctx octx pctx tvars bctx depth τ)
         (fun e => termDepth bctx e ≤ depthBudget K depth) := by
   intro depth
   induction depth with
   | zero =>
     intro bctx τ hτ
     -- The five string types share one leaf.
-    have hstr : ∀ c, IsSoundFor (genLExprBase (G := SPMF) fctx octx pctx tvars bctx 0 (.strOf c))
+    have hstr : ∀ c, IsSoundFor (genLExprBase (G := SPMF) maxPolyArity fctx octx pctx tvars bctx 0
+        (.strOf c))
         (fun e => termDepth bctx e ≤ depthBudget K 0) := by
       intro c
       rw [genLExprBase_strOf_zero fctx octx pctx tvars bctx c]
       dsimp only [genStrCarrierLeaf]
       termDepth_arm_zero bctx
     refine genLMonoTy_mem_cases
-      (motive := fun σ => IsSoundFor (genLExprBase (G := SPMF) fctx octx pctx tvars bctx 0 σ)
+      (motive := fun σ => IsSoundFor (genLExprBase (G := SPMF) maxPolyArity fctx octx pctx tvars
+          bctx 0 σ)
         (fun e => termDepth bctx e ≤ depthBudget K 0))
       ?bool ?int ?string ?real ?regex ?bitvec ?ftvar ?arrow ?map ?seq ?strOf hτ
     case bool => termDepth_arm_zero bctx
@@ -1575,7 +1577,8 @@ private theorem genLExprBase_termDepth_bound_aux (fctx : FVarCtx) (octx : OpCtx)
     -- The induction hypothesis with its generability side condition moved into the postcondition. A
     -- `walk` fact may not take a hypothesis, and the condition is owed at the leaf anyway, where the
     -- surrounding type draw has already supplied it.
-    have ihW : ∀ bc σ, IsSoundFor (genLExprBase (G := SPMF) fctx octx pctx tvars bc n σ)
+    have ihW : ∀ bc σ,
+        IsSoundFor (genLExprBase (G := SPMF) maxPolyArity fctx octx pctx tvars bc n σ)
         (fun e => GenTy tvars σ → termDepth bc e ≤ depthBudget K n) :=
       fun bc σ e he hgen => ih bc σ hgen e he
     -- The `quant` arm charges `monoTyDepth τ'` for the binder's type, and a drawn `τ'` has
@@ -1592,23 +1595,24 @@ private theorem genLExprBase_termDepth_bound_aux (fctx : FVarCtx) (octx : OpCtx)
     -- the walk never has to enter the spine.
     have hIndir : ∀ σ (h : (findOpsInCtx octx σ).length > 0),
         IsSoundFor (genIndir (G := SPMF) octx σ
-            (genLExprBase (G := SPMF) fctx octx pctx tvars bctx n) h)
+            (genLExprBase (G := SPMF) maxPolyArity fctx octx pctx tvars bctx n) h)
           (fun e => termDepth bctx e ≤ depthBudget K n + opCtxArity octx) :=
       fun σ h e he =>
         genIndir_measure_le (m := termDepth bctx) (tvars := tvars) octx σ _ (depthBudget K n)
-          (hSimpleArgs bctx σ 3).1 (fun σ' hσ' a ha => ih bctx σ' hσ' a ha) hspine h e he
+          (hSimpleArgs bctx σ).1 (fun σ' hσ' a ha => ih bctx σ' hσ' a ha) hspine h e he
     have hIndirPoly : ∀ σ, GenTy tvars σ →
         IsSoundFor (genIndirPolyCore (G := SPMF) fctx octx pctx bctx σ
-            (genLExprBase (G := SPMF) fctx octx pctx tvars bctx n)
-            (genLExprBase (G := SPMF) fctx octx pctx tvars bctx n σ) 3)
-          (fun e => termDepth bctx e ≤ max (depthBudget K n + 3) (depthBudget K n)) :=
+            (genLExprBase (G := SPMF) maxPolyArity fctx octx pctx tvars bctx n)
+            (genLExprBase (G := SPMF) maxPolyArity fctx octx pctx tvars bctx n σ) maxPolyArity)
+          (fun e => termDepth bctx e ≤ max (depthBudget K n + maxPolyArity) (depthBudget K n)) :=
       fun σ hσ e he =>
         genIndirPolyCore_measure_le (m := termDepth bctx) (tvars := tvars) fctx octx pctx bctx σ
-          _ _ 3 (depthBudget K n) (depthBudget K n) (hSimpleArgs bctx σ 3).2
+          _ _ maxPolyArity (depthBudget K n) (depthBudget K n) (hSimpleArgs bctx σ).2
           (fun σ' hσ' a ha => ih bctx σ' hσ' a ha) (fun a ha => ih bctx σ hσ a ha) hspine e he
     -- The five string types share one compound case.
     have hstr : ∀ c, GenTy tvars (.strOf c) →
-        IsSoundFor (genLExprBase (G := SPMF) fctx octx pctx tvars bctx (n + 1) (.strOf c))
+        IsSoundFor (genLExprBase (G := SPMF) maxPolyArity fctx octx pctx tvars bctx (n + 1)
+            (.strOf c))
           (fun e => termDepth bctx e ≤ depthBudget K (n + 1)) := by
       intro c hg
       rw [genLExprBase_strOf_succ fctx octx pctx tvars bctx n c]
@@ -1616,7 +1620,7 @@ private theorem genLExprBase_termDepth_bound_aux (fctx : FVarCtx) (octx : OpCtx)
       termDepth_arm_succ bctx, ihW, hIndir, hIndirPoly, hg
     refine genLMonoTy_mem_cases
       (motive := fun σ => GenTy tvars σ →
-        IsSoundFor (genLExprBase (G := SPMF) fctx octx pctx tvars bctx (n + 1) σ)
+        IsSoundFor (genLExprBase (G := SPMF) maxPolyArity fctx octx pctx tvars bctx (n + 1) σ)
           (fun e => termDepth bctx e ≤ depthBudget K (n + 1)))
       ?bool ?int ?string ?real ?regex ?bitvec ?ftvar ?arrow ?map ?seq ?strOf hτ hτ
     case bool => intro hg; termDepth_arm_succ bctx, ihW, hIndir, hIndirPoly, hg
@@ -1632,35 +1636,14 @@ private theorem genLExprBase_termDepth_bound_aux (fctx : FVarCtx) (octx : OpCtx)
     case strOf => intro c _; exact hstr c
 
 open StrataGenerators.IndirSupport in
-/-- The `termDepth` of each expression in the support of `genLExprBase` at the depth `depth` is not
-    more than `depthBudget K depth`. Here `K` is `max (opCtxArity octx) maxNumArgs`, and it is 1 or
-    more. `K` is the largest arity that one level can emit.
-
-    ## Why the bound is `depthBudget K depth` and not `depth`
-
-    `termDepth` charges **one level for each `app` node**. Therefore a full application of an operator
-    of the arity `k` is a spine of `k` nested `app` nodes, and it costs `k`. At `depth = 1`, the Indir
-    branch can emit `Int.Add #1 #2`, with two leaf arguments from `genLExprBase` at the depth 0. The
-    `termDepth` of that term is 2, which is more than 1. Therefore a bound of `depth` alone is false for
-    this generator.
-
-    `depthBudget K depth` is the honest bound. Its value is `depth * K`, and the definition is
-    recursive, so that the arithmetic in the proof stays linear. Each of the `depth` levels can spend up
-    to `K` on a spine. The two limits on the arity are real. `findOpsInCtx_length_le` bounds the
-    monomorphic rule by `opCtxArity octx`, which comes from the nesting of the arrows in the context.
-    `findPolymorphicOps_length_le` bounds the polymorphic rule by `maxNumArgs`, because
-    `findPolymorphicOps` skips a scheme of a larger arity.
-
-    ### The consequence for `genLExprBase_complete`
-
-    The premise `hdepth : termDepth bctx e ≤ depth` of `genLExprBase_complete` is enough for
-    completeness, and it describes the terms that the *structural* rules reach. It does not describe
-    reachability exactly, because the support is strictly larger than `{e | termDepth e ≤ depth}`.
-    Completeness is therefore a statement in one direction, and this theorem is its weaker companion. -/
+/-- Every expression `genLExprBase` draws at a generable type has `termDepth` at most
+    `depthBudget K depth` (= `depth * K`), for every `K ≥ 1` bounding the operator arities of
+    `octx` and `maxPolyArity`. The bound is not `depth`: an application of arity `k` costs `k`, so
+    `Int.Add #1 #2` at depth 1 has `termDepth` 2. -/
 theorem genLExprBase_termDepth_bound (fctx : FVarCtx) (octx : OpCtx) (pctx : PolyOpCtx)
     (tvars : List TyIdentifier) (bctx : BVarCtx)
     (depth : Nat) (K : Nat)
-    (hK : 1 ≤ K) (hKops : opCtxArity octx ≤ K) (hKpoly : 3 ≤ K)
+    (hK : 1 ≤ K) (hKops : opCtxArity octx ≤ K) (hKpoly : maxPolyArity ≤ K)
     -- Each argument type of the two Indir rules must be generable, at each target type. The recursion
     -- bounds the depth of an argument by an application of this theorem at the type of that argument,
     -- and this theorem is indexed by generability.
@@ -1676,17 +1659,18 @@ theorem genLExprBase_termDepth_bound (fctx : FVarCtx) (octx : OpCtx) (pctx : Pol
     -- The condition quantifies over the binder context `bc` as well as the target type `σ`. The `abs`
     -- branch and the `quant` branch recurse under an extended binder context, and `bc` goes into
     -- `generableTypesFromCtx`, and therefore into the sampled types of the polymorphic rule.
-    (hSimpleArgs : ∀ bc σ m,
+    (hSimpleArgs : ∀ bc σ,
       (∀ (name : String) (argTys : List LMonoTy),
         (name, argTys) ∈ findOpsInCtx octx σ →
         ∀ σ' ∈ argTys, ∃ k, σ' ∈ SPMF.support (genLMonoTy (G := SPMF) tvars k)) ∧
       (∀ (sampledTys : List LMonoTy) (name : String) (argTys : List LMonoTy),
         (name, argTys) ∈ findPolymorphicOps pctx σ
-          (generableTypesFromCtx bc fctx octx) sampledTys m →
+          (generableTypesFromCtx bc fctx octx) sampledTys maxPolyArity →
         ∀ σ' ∈ argTys, ∃ k, σ' ∈ SPMF.support (genLMonoTy (G := SPMF) tvars k)))
     (τ : LMonoTy) (hτ : ∃ m, τ ∈ SPMF.support (genLMonoTy (G := SPMF) tvars m))
     (e : LExpr')
-    (he : e ∈ SPMF.support (genLExprBase (G := SPMF) fctx octx pctx tvars bctx depth τ)) :
+    (he : e ∈ SPMF.support (genLExprBase (G := SPMF) maxPolyArity fctx octx pctx tvars bctx depth
+        τ)) :
     termDepth bctx e ≤ depthBudget K depth :=
   genLExprBase_termDepth_bound_aux fctx octx pctx tvars K hK hKops hKpoly hSimpleArgs
     depth bctx τ hτ e he
@@ -1775,50 +1759,58 @@ private theorem sampledTys_mem_support (generableTys : List LMonoTy)
 /-- A polymorphic operator `name` that `genIndirPolyCore` can draw at the target `τ` with no
     argument applied: some valid list of sampled types makes `findPolymorphicOps` offer the
     operator at the split point 0. The operator node then carries `τ` as its annotation. -/
-def PolyLeafAt (fctx : FVarCtx) (octx : OpCtx) (pctx : PolyOpCtx) (bctx : BVarCtx)
+def PolyLeafAt (maxPolyArity : Nat) (fctx : FVarCtx) (octx : OpCtx) (pctx : PolyOpCtx)
+    (bctx : BVarCtx)
     (name : String) (τ : LMonoTy) : Prop :=
-  ∃ sampledTys : List LMonoTy, sampledTys.length = max 3 (maxBinders pctx) ∧
+  ∃ sampledTys : List LMonoTy, sampledTys.length = max maxPolyArity (maxBinders pctx) ∧
     (∀ σ ∈ sampledTys,
       ((generableTypesFromCtx bctx fctx octx).length > 0 →
         σ ∈ generableTypesFromCtx bctx fctx octx) ∧
       (¬((generableTypesFromCtx bctx fctx octx).length > 0) →
         σ ∈ SPMF.support (pickBaseType (G := SPMF)))) ∧
-    (name, []) ∈ findPolymorphicOps pctx τ (generableTypesFromCtx bctx fctx octx) sampledTys 3
+    (name, []) ∈ findPolymorphicOps pctx τ (generableTypesFromCtx bctx fctx octx) sampledTys
+        maxPolyArity
 
 /-- An operator node with a type annotation is either an entry of the operator context, or, when
     the depth allows one `genIndirPolyCore` step, a polymorphic leaf at its own annotation. -/
-def OpLeafOk (fctx : FVarCtx) (octx : OpCtx) (pctx : PolyOpCtx) (depth : Nat) (bctx : BVarCtx)
+def OpLeafOk (maxPolyArity : Nat) (fctx : FVarCtx) (octx : OpCtx) (pctx : PolyOpCtx) (depth : Nat)
+    (bctx : BVarCtx)
     (name : String) (τ : LMonoTy) : Prop :=
-  (name, τ) ∈ octx.ops ∨ (1 ≤ depth ∧ PolyLeafAt fctx octx pctx bctx name τ)
+  (name, τ) ∈ octx.ops ∨ (1 ≤ depth ∧ PolyLeafAt maxPolyArity fctx octx pctx bctx name τ)
 
 /-- `allVarsInCtx`, where an operator node may also be a polymorphic leaf of `pctx`. The leaf
     needs the generator depth to be positive, and the predicate tracks the depth and the binder
     context as the generator does. -/
-def allVarsInCtxP (fctx : FVarCtx) (octx : OpCtx) (pctx : PolyOpCtx) :
+def allVarsInCtxP (maxPolyArity : Nat) (fctx : FVarCtx) (octx : OpCtx) (pctx : PolyOpCtx) :
     Nat → BVarCtx → LExpr' → Prop
   | _, _, .read _ x (some τ)        => (x.name, τ) ∈ fctx
-  | d, bctx, .op _ o (some τ)       => OpLeafOk fctx octx pctx d bctx o.name τ
-  | d, bctx, .abs _ _ (some τ₁) body => allVarsInCtxP fctx octx pctx (d - 1) (τ₁ :: bctx) body
-  | d, bctx, .abs _ _ none body     => allVarsInCtxP fctx octx pctx (d - 1) bctx body
+  | d, bctx, .op _ o (some τ)       => OpLeafOk maxPolyArity fctx octx pctx d bctx o.name τ
+  | d, bctx, .abs _ _ (some τ₁) body => allVarsInCtxP maxPolyArity fctx octx pctx (d - 1)
+      (τ₁ :: bctx) body
+  | d, bctx, .abs _ _ none body     => allVarsInCtxP maxPolyArity fctx octx pctx (d - 1) bctx body
   | d, bctx, .app _ fn arg          =>
-    allVarsInCtxP fctx octx pctx (d - 1) bctx fn ∧ allVarsInCtxP fctx octx pctx (d - 1) bctx arg
+    allVarsInCtxP maxPolyArity fctx octx pctx (d - 1) bctx fn ∧ allVarsInCtxP maxPolyArity fctx octx
+        pctx (d - 1) bctx arg
   | d, bctx, .ite _ c t e           =>
-    allVarsInCtxP fctx octx pctx (d - 1) bctx c ∧ allVarsInCtxP fctx octx pctx (d - 1) bctx t ∧
-      allVarsInCtxP fctx octx pctx (d - 1) bctx e
+    allVarsInCtxP maxPolyArity fctx octx pctx (d - 1) bctx c ∧ allVarsInCtxP maxPolyArity fctx octx
+        pctx (d - 1) bctx t ∧
+      allVarsInCtxP maxPolyArity fctx octx pctx (d - 1) bctx e
   | d, bctx, .eq _ e₁ e₂            =>
-    allVarsInCtxP fctx octx pctx (d - 1) bctx e₁ ∧ allVarsInCtxP fctx octx pctx (d - 1) bctx e₂
+    allVarsInCtxP maxPolyArity fctx octx pctx (d - 1) bctx e₁ ∧ allVarsInCtxP maxPolyArity fctx octx
+        pctx (d - 1) bctx e₂
   | d, bctx, .quant _ _ _ (some τ) tr body =>
-    allVarsInCtxP fctx octx pctx (d - 1) (τ :: bctx) tr ∧
-      allVarsInCtxP fctx octx pctx (d - 1) (τ :: bctx) body
+    allVarsInCtxP maxPolyArity fctx octx pctx (d - 1) (τ :: bctx) tr ∧
+      allVarsInCtxP maxPolyArity fctx octx pctx (d - 1) (τ :: bctx) body
   | d, bctx, .quant _ _ _ none tr body =>
-    allVarsInCtxP fctx octx pctx (d - 1) bctx tr ∧ allVarsInCtxP fctx octx pctx (d - 1) bctx body
+    allVarsInCtxP maxPolyArity fctx octx pctx (d - 1) bctx tr ∧ allVarsInCtxP maxPolyArity fctx octx
+        pctx (d - 1) bctx body
   | _, _, _                         => True
 
 /-- A term whose operators and variables are in the contexts, with no polymorphic leaf, satisfies
     the predicate that allows polymorphic leaves, at each depth. -/
 theorem allVarsInCtxP_of_allVarsInCtx (fctx : FVarCtx) (octx : OpCtx) (pctx : PolyOpCtx)
     (e : LExpr') (h : allVarsInCtx fctx octx e) :
-    ∀ (d : Nat) (bctx : BVarCtx), allVarsInCtxP fctx octx pctx d bctx e := by
+    ∀ (d : Nat) (bctx : BVarCtx), allVarsInCtxP maxPolyArity fctx octx pctx d bctx e := by
   induction e with
   | const => intros; trivial
   | op m o ty =>
@@ -1849,7 +1841,8 @@ theorem allVarsInCtxP_of_allVarsInCtx (fctx : FVarCtx) (octx : OpCtx) (pctx : Po
 /-- At the depth 0 no polymorphic leaf is allowed, so the predicate is `allVarsInCtx`. -/
 theorem allVarsInCtx_of_allVarsInCtxP_zero (fctx : FVarCtx) (octx : OpCtx) (pctx : PolyOpCtx)
     (e : LExpr') :
-    ∀ (bctx : BVarCtx), allVarsInCtxP fctx octx pctx 0 bctx e → allVarsInCtx fctx octx e := by
+    ∀ (bctx : BVarCtx), allVarsInCtxP maxPolyArity fctx octx pctx 0 bctx e → allVarsInCtx fctx octx
+        e := by
   induction e with
   | const m c => intros; cases c <;> exact True.intro
   | op m o ty =>
@@ -1886,8 +1879,8 @@ open StrataGenerators.IndirSupport in
     the core, at any target `τ` and any limit on the arity. -/
 theorem genIndirPolyCore_mem_support (fctx : FVarCtx) (octx : OpCtx) (pctx : PolyOpCtx)
     (bctx : BVarCtx) (τ : LMonoTy) (genArg : LMonoTy → SPMF LExpr') (fallback : SPMF LExpr')
-    (maxNumArgs : Nat) (sampledTys : List LMonoTy)
-    (hLen : sampledTys.length = max maxNumArgs (maxBinders pctx))
+    (maxPolyArity : Nat) (sampledTys : List LMonoTy)
+    (hLen : sampledTys.length = max maxPolyArity (maxBinders pctx))
     (hValid : ∀ σ ∈ sampledTys,
       ((generableTypesFromCtx bctx fctx octx).length > 0 →
         σ ∈ generableTypesFromCtx bctx fctx octx) ∧
@@ -1895,12 +1888,12 @@ theorem genIndirPolyCore_mem_support (fctx : FVarCtx) (octx : OpCtx) (pctx : Pol
         σ ∈ SPMF.support (pickBaseType (G := SPMF))))
     (name : String) (argTys : List LMonoTy)
     (hEntry : (name, argTys) ∈ findPolymorphicOps pctx τ
-      (generableTypesFromCtx bctx fctx octx) sampledTys maxNumArgs)
+      (generableTypesFromCtx bctx fctx octx) sampledTys maxPolyArity)
     (args : List LExpr')
     (hArgs : List.Forall₂ (fun arg σ => arg ∈ SPMF.support (genArg σ)) args argTys) :
     mkApps (.op genLoc ⟨name, ()⟩ (some (argTys.foldr (fun σ acc => LMonoTy.arrow σ acc) τ))) args
       ∈ SPMF.support
-        (genIndirPolyCore (G := SPMF) fctx octx pctx bctx τ genArg fallback maxNumArgs) := by
+        (genIndirPolyCore (G := SPMF) fctx octx pctx bctx τ genArg fallback maxPolyArity) := by
   unfold genIndirPolyCore
   simp only [SPMF.mem_support_bind_iff, SPMF.mem_support_pure_iff, SPMF.mem_support_dite_iff]
   refine ⟨sampledTys, sampledTys_mem_support _ _ _ hLen hValid, ?_⟩
@@ -1913,11 +1906,12 @@ theorem genIndirPolyCore_mem_support (fctx : FVarCtx) (octx : OpCtx) (pctx : Pol
     the argument generator and the fallback are. -/
 theorem genIndirPolyCore_leaf_complete (fctx : FVarCtx) (octx : OpCtx) (pctx : PolyOpCtx)
     (bctx : BVarCtx) (τ : LMonoTy) (genArg : LMonoTy → SPMF LExpr') (fallback : SPMF LExpr') :
-    IsCompleteFor (genIndirPolyCore (G := SPMF) fctx octx pctx bctx τ genArg fallback 3)
-      (fun a => ∃ name, PolyLeafAt fctx octx pctx bctx name τ ∧
+    IsCompleteFor (genIndirPolyCore (G := SPMF) fctx octx pctx bctx τ genArg fallback maxPolyArity)
+      (fun a => ∃ name, PolyLeafAt maxPolyArity fctx octx pctx bctx name τ ∧
         a = .op genLoc ⟨name, ()⟩ (some τ)) := by
   rintro a ⟨name, ⟨sampledTys, hLen, hValid, hEntry⟩, rfl⟩
-  exact genIndirPolyCore_mem_support fctx octx pctx bctx τ genArg fallback 3 sampledTys hLen hValid
+  exact genIndirPolyCore_mem_support fctx octx pctx bctx τ genArg fallback maxPolyArity sampledTys
+      hLen hValid
     name [] hEntry [] List.Forall₂.nil
 
 -- ── The completeness walk ─────────────────────────────────────────────
@@ -1992,7 +1986,8 @@ private theorem genLExprBase_complete_strConstOf (fctx : FVarCtx) (octx : OpCtx)
     (pctx : PolyOpCtx) (tvars : List TyIdentifier) (bctx : BVarCtx) (n : Nat)
     (c : Strata.Str.Carrier) (s : Strata.Str.StrOf c) :
     LExpr.strConstOf genLoc c s ∈
-      SPMF.support (genLExprBase (G := SPMF) fctx octx pctx tvars bctx n (.strOf c)) := by
+      SPMF.support (genLExprBase (G := SPMF) maxPolyArity fctx octx pctx tvars bctx n
+          (.strOf c)) := by
   have hconst : LExpr.strConstOf genLoc c s ∈ SPMF.support (genStrConstOf (G := SPMF) c) := by
     rw [genStrConstOf, SPMF.mem_support_bind_iff]
     exact ⟨s, genStrOf_complete c s trivial, SPMF.mem_support_pure_iff.mpr rfl⟩
@@ -2013,7 +2008,7 @@ private theorem genLExprBase_complete_strConst (fctx : FVarCtx) (octx : OpCtx)
     (c : Strata.Str.Carrier) (s : Strata.Str.StrOf c)
     (hwt : HasTypeA' bctx (LExpr.strConstOf genLoc c s) τ) :
     LExpr.strConstOf genLoc c s ∈
-      SPMF.support (genLExprBase (G := SPMF) fctx octx pctx tvars bctx n τ) := by
+      SPMF.support (genLExprBase (G := SPMF) maxPolyArity fctx octx pctx tvars bctx n τ) := by
   obtain rfl := strConstOf_ty hwt
   exact genLExprBase_complete_strConstOf fctx octx pctx tvars bctx n c s
 
@@ -2179,7 +2174,7 @@ private theorem genLExprBase_complete_zero (fctx : FVarCtx) (octx : OpCtx) (pctx
     (e : LExpr') (hwt : HasTypeA' bctx e τ) (hnames : emptyNames e)
     (hvars : allVarsInCtx fctx octx e) (hats : AllTypesSimple tvars 0 bctx e)
     (hdepth : termDepth bctx e ≤ 0) :
-    e ∈ SPMF.support (genLExprBase (G := SPMF) fctx octx pctx tvars bctx 0 τ) := by
+    e ∈ SPMF.support (genLExprBase (G := SPMF) maxPolyArity fctx octx pctx tvars bctx 0 τ) := by
   by_cases hsc : ∃ c s, e = LExpr.strConstOf genLoc c s
   · obtain ⟨c, s, rfl⟩ := hsc
     exact genLExprBase_complete_strConst fctx octx pctx tvars bctx 0 τ c s hwt
@@ -2208,22 +2203,25 @@ private theorem genLExprBase_complete_zero (fctx : FVarCtx) (octx : OpCtx) (pctx
     them. -/
 private theorem genLExprBase_complete_strOf_succ (fctx : FVarCtx) (octx : OpCtx)
     (pctx : PolyOpCtx) (tvars : List TyIdentifier) (n : Nat) (bctx : BVarCtx)
-    (hC : ∀ bctx' σ, IsCompleteFor (genLExprBase (G := SPMF) fctx octx pctx tvars bctx' n σ)
-      (fun a => HasTypeA' bctx' a σ ∧ emptyNames a ∧ allVarsInCtxP fctx octx pctx n bctx' a ∧
+    (hC : ∀ bctx' σ, IsCompleteFor (genLExprBase (G := SPMF) maxPolyArity fctx octx pctx tvars bctx'
+        n σ)
+      (fun a => HasTypeA' bctx' a σ ∧ emptyNames a ∧ allVarsInCtxP maxPolyArity fctx octx pctx n
+          bctx' a ∧
         AllTypesSimple tvars n bctx' a ∧ termDepth bctx' a ≤ n))
     (hP : ∀ bctx' σ, IsCompleteFor (genIndirPolyCore (G := SPMF) fctx octx pctx bctx' σ
-      (genLExprBase fctx octx pctx tvars bctx' n) (genLExprBase fctx octx pctx tvars bctx' n σ) 3)
-      (fun a => ∃ name, PolyLeafAt fctx octx pctx bctx' name σ ∧
+      (genLExprBase maxPolyArity fctx octx pctx tvars bctx' n)
+          (genLExprBase maxPolyArity fctx octx pctx tvars bctx' n σ) maxPolyArity)
+      (fun a => ∃ name, PolyLeafAt maxPolyArity fctx octx pctx bctx' name σ ∧
         a = .op genLoc ⟨name, ()⟩ (some σ)))
     (hA : ∀ τ, IsCompleteFor (genAppArgTy (G := SPMF) fctx octx tvars bctx n τ)
       (· ∈ SPMF.support (genLMonoTy (G := SPMF) tvars n)))
     (c : Strata.Str.Carrier) (e : LExpr') (hsc : ¬∃ c s, e = LExpr.strConstOf genLoc c s)
     (hwt : HasTypeA' bctx e (.strOf c)) (hnames : emptyNames e)
-    (hvars : allVarsInCtxP fctx octx pctx (n + 1) bctx e)
+    (hvars : allVarsInCtxP maxPolyArity fctx octx pctx (n + 1) bctx e)
     (hats : AllTypesSimple tvars (n + 1) bctx e)
     (hdepth : termDepth bctx e ≤ n + 1) :
     e ∈ SPMF.support
-      (genLExprBase (G := SPMF) fctx octx pctx tvars bctx (n + 1) (.strOf c)) := by
+      (genLExprBase (G := SPMF) maxPolyArity fctx octx pctx tvars bctx (n + 1) (.strOf c)) := by
   have hG := genGenerableTy_complete fctx octx tvars bctx n
   rw [genLExprBase_strOf_succ fctx octx pctx tvars bctx n c]
   dsimp only [genStrCarrierNode, strCarrierChoice]
@@ -2234,23 +2232,28 @@ set_option maxHeartbeats 3200000 in
 private theorem genLExprBase_complete_succ (fctx : FVarCtx) (octx : OpCtx) (pctx : PolyOpCtx)
     (tvars : List TyIdentifier) (n : Nat)
     (ih : ∀ bctx σ e,
-      HasTypeA' bctx e σ → emptyNames e → allVarsInCtxP fctx octx pctx n bctx e →
+      HasTypeA' bctx e σ → emptyNames e → allVarsInCtxP maxPolyArity fctx octx pctx n bctx e →
       AllTypesSimple tvars n bctx e →
-      termDepth bctx e ≤ n → e ∈ SPMF.support (genLExprBase (G := SPMF) fctx octx pctx tvars bctx n σ))
+      termDepth bctx e ≤ n → e ∈ SPMF.support (genLExprBase (G := SPMF) maxPolyArity fctx octx pctx
+          tvars bctx n σ))
     (bctx : BVarCtx) (τ : LMonoTy)
     (e : LExpr') (hwt : HasTypeA' bctx e τ) (hnames : emptyNames e)
-    (hvars : allVarsInCtxP fctx octx pctx (n + 1) bctx e)
+    (hvars : allVarsInCtxP maxPolyArity fctx octx pctx (n + 1) bctx e)
     (hats : AllTypesSimple tvars (n + 1) bctx e)
     (hdepth : termDepth bctx e ≤ n + 1) :
-    e ∈ SPMF.support (genLExprBase (G := SPMF) fctx octx pctx tvars bctx (n + 1) τ) := by
+    e ∈ SPMF.support
+      (genLExprBase (G := SPMF) maxPolyArity fctx octx pctx tvars bctx (n + 1) τ) := by
   -- The recursive calls, the type draws and their predicates, as completeness facts for the walk.
-  have hC : ∀ bctx' σ, IsCompleteFor (genLExprBase (G := SPMF) fctx octx pctx tvars bctx' n σ)
-      (fun a => HasTypeA' bctx' a σ ∧ emptyNames a ∧ allVarsInCtxP fctx octx pctx n bctx' a ∧
+  have hC : ∀ bctx' σ, IsCompleteFor (genLExprBase (G := SPMF) maxPolyArity fctx octx pctx tvars
+      bctx' n σ)
+      (fun a => HasTypeA' bctx' a σ ∧ emptyNames a ∧ allVarsInCtxP maxPolyArity fctx octx pctx n
+          bctx' a ∧
         AllTypesSimple tvars n bctx' a ∧ termDepth bctx' a ≤ n) :=
     fun bctx' σ a h => ih bctx' σ a h.1 h.2.1 h.2.2.1 h.2.2.2.1 h.2.2.2.2
   have hP : ∀ bctx' σ, IsCompleteFor (genIndirPolyCore (G := SPMF) fctx octx pctx bctx' σ
-      (genLExprBase fctx octx pctx tvars bctx' n) (genLExprBase fctx octx pctx tvars bctx' n σ) 3)
-      (fun a => ∃ name, PolyLeafAt fctx octx pctx bctx' name σ ∧
+      (genLExprBase maxPolyArity fctx octx pctx tvars bctx' n)
+          (genLExprBase maxPolyArity fctx octx pctx tvars bctx' n σ) maxPolyArity)
+      (fun a => ∃ name, PolyLeafAt maxPolyArity fctx octx pctx bctx' name σ ∧
         a = .op genLoc ⟨name, ()⟩ (some σ)) :=
     fun bctx' σ => genIndirPolyCore_leaf_complete fctx octx pctx bctx' σ _ _
   have hA : ∀ τ, IsCompleteFor (genAppArgTy (G := SPMF) fctx octx tvars bctx n τ)
@@ -2290,10 +2293,10 @@ theorem genLExprBase_complete_poly (fctx : FVarCtx) (octx : OpCtx) (pctx : PolyO
     (e : LExpr')
     (hwt : HasTypeA' bctx e τ)
     (hnames : emptyNames e)
-    (hvars : allVarsInCtxP fctx octx pctx depth bctx e)
+    (hvars : allVarsInCtxP maxPolyArity fctx octx pctx depth bctx e)
     (hats : AllTypesSimple tvars depth bctx e)
     (hdepth : termDepth bctx e ≤ depth) :
-    e ∈ SPMF.support (genLExprBase (G := SPMF) fctx octx pctx tvars bctx depth τ) := by
+    e ∈ SPMF.support (genLExprBase (G := SPMF) maxPolyArity fctx octx pctx tvars bctx depth τ) := by
   induction depth generalizing bctx τ e with
   | zero =>
     exact genLExprBase_complete_zero fctx octx pctx tvars bctx τ e hwt hnames
@@ -2314,7 +2317,7 @@ theorem genLExprBase_complete (fctx : FVarCtx) (octx : OpCtx) (pctx : PolyOpCtx)
     (hvars : allVarsInCtx fctx octx e)
     (hats : AllTypesSimple tvars depth bctx e)
     (hdepth : termDepth bctx e ≤ depth) :
-    e ∈ SPMF.support (genLExprBase (G := SPMF) fctx octx pctx tvars bctx depth τ) :=
+    e ∈ SPMF.support (genLExprBase (G := SPMF) maxPolyArity fctx octx pctx tvars bctx depth τ) :=
   genLExprBase_complete_poly fctx octx pctx tvars bctx depth τ e hwt hnames
     (allVarsInCtxP_of_allVarsInCtx fctx octx pctx e hvars depth bctx) hats hdepth
 
@@ -2325,7 +2328,8 @@ open StrataGenerators.PrimitiveGens in
     to produce. -/
 theorem genLExprBase_strOf_support_nonempty (fctx : FVarCtx) (octx : OpCtx) (pctx : PolyOpCtx)
     (tvars : List TyIdentifier) (bctx : BVarCtx) (n : Nat) (c : Strata.Str.Carrier) :
-    (SPMF.support (genLExprBase (G := SPMF) fctx octx pctx tvars bctx n (.strOf c))).Nonempty :=
+    (SPMF.support (genLExprBase (G := SPMF) maxPolyArity fctx octx pctx tvars bctx n
+        (.strOf c))).Nonempty :=
   ⟨_, genLExprBase_complete_strConstOf fctx octx pctx tvars bctx n c
     (.mk [] (Strata.Str.Carrier.wf_nil c))⟩
 
@@ -2368,6 +2372,16 @@ attribute [local instance] unitToFormat
     ("const", .forAll ["a", "b"] (.arrow (.ftvar "a") (.arrow (.ftvar "b") (.ftvar "a"))))
   ]
   IO.println <| Std.format (← genLExpr [] [] pctx [] [] 3 .bool) |>.pretty : IO Unit)
+
+-- The arity cap filters schemes: at cap 0 the unary `id` gives no candidate at `int`.
+/-- info: [] -/
+#guard_msgs in
+#eval findPolymorphicOps [("id", .forAll ["a"] (.arrow (.ftvar "a") (.ftvar "a")))] .int [.int] [] 0
+
+/-- info: [("id", [Lambda.LMonoTy.tcons "int" []])] -/
+#guard_msgs in
+#eval findPolymorphicOps [("id", .forAll ["a"] (.arrow (.ftvar "a") (.ftvar "a")))] .int [.int] []
+  defaultMaxPolyArity
 
 -- ── Indir rule soundness ─────────────────────────────────────────────
 
@@ -2627,12 +2641,12 @@ theorem findPolymorphicOps_complete
     (hmem : (name, LTy.forAll boundVars monoTy) ∈ pctx)
     (freshBoundVars : List TyIdentifier) (freshMonoTy : LMonoTy)
     (argTys : List LMonoTy) (retTy : LMonoTy) (subst : Lambda.Subst)
-    (concreteArgTys : List LMonoTy) (k : Nat) (maxNumArgs : Nat)
+    (concreteArgTys : List LMonoTy) (k : Nat) (maxPolyArity : Nat)
     (hfresh : freshenBoundVars boundVars monoTy
       ((LMonoTy.freeVars τ ++ generableTys.flatMap LMonoTy.freeVars).eraseDups)
       = (freshBoundVars, freshMonoTy))
     (hdec : decomposeArrow freshMonoTy = (argTys, retTy))
-    (harity : argTys.length ≤ maxNumArgs)
+    (harity : argTys.length ≤ maxPolyArity)
     (hk : k < argTys.length + 1)
     (hunify : unifyTypes
       ((argTys.drop k).foldr (fun σ acc => LMonoTy.arrow σ acc) retTy) τ = some subst)
@@ -2642,7 +2656,7 @@ theorem findPolymorphicOps_complete
       ((argTys.drop k).foldr (fun σ acc => LMonoTy.arrow σ acc) retTy) = τ)
     (hcat : concreteArgTys = (argTys.take k).map
       (LMonoTy.subst (substScope ((findFreeTyVars freshBoundVars subst).zip sampledTys) ++ subst))) :
-    (name, concreteArgTys) ∈ findPolymorphicOps pctx τ generableTys sampledTys maxNumArgs := by
+    (name, concreteArgTys) ∈ findPolymorphicOps pctx τ generableTys sampledTys maxPolyArity := by
   unfold findPolymorphicOps
   rw [List.mem_flatMap]
   refine ⟨(name, LTy.forAll boundVars monoTy), hmem, ?_⟩
@@ -3402,28 +3416,28 @@ theorem genIndir_sound (octx : OpCtx) (bctx : BVarCtx) (τ : LMonoTy)
 theorem genIndirPoly_sound (fctx : FVarCtx) (octx : OpCtx)
     (pctx : PolyOpCtx) (tvars : List TyIdentifier)
     (bctx : BVarCtx) (depth : Nat) (τ : LMonoTy)
-    (maxNumArgs : Nat)
+    (maxPolyArity : Nat)
     (genArg : LMonoTy → SPMF LExpr')
     (hArg : ∀ σ a, a ∈ SPMF.support (genArg σ) → HasTypeA' bctx a σ)
     (e : LExpr')
     (he : e ∈ SPMF.support
-      (genIndirPoly (G := SPMF) fctx octx pctx tvars bctx depth τ maxNumArgs genArg)) :
+      (genIndirPoly (G := SPMF) fctx octx pctx tvars bctx depth τ maxPolyArity genArg)) :
     HasTypeA' bctx e τ := by
   -- `genIndirPoly` is the wrapper around `genIndirPolyCore`, so the result for an arbitrary argument
   -- generator applies directly. `hArg` gives the soundness of `genArg`, and the fallback is
   -- `genLExprBase` at the same depth, which `genLExprBase_sound` handles.
   exact StrataGenerators.IndirSupport.genIndirPolyCore_hasType fctx octx pctx bctx τ
-    genArg _ maxNumArgs hArg
+    genArg _ maxPolyArity hArg
     (fun a ha => genLExprBase_sound fctx octx pctx tvars bctx depth τ a ha) e he
 
 /-- The soundness of `genLExpr`. Each generated expression is well-typed. The proof joins the soundness
     of the Indir rule and of the IndirPoly rule with the soundness of `genLExprBase`. -/
 theorem genLExpr_sound (fctx : FVarCtx) (octx : OpCtx) (pctx : PolyOpCtx)
     (tvars : List TyIdentifier) (bctx : BVarCtx) (depth : Nat)
-    (τ : LMonoTy) (maxNumArgs : Nat)
+    (τ : LMonoTy) (maxPolyArity : Nat)
     (e : LExpr')
     (he : e ∈ SPMF.support
-      (genLExpr (G := SPMF) fctx octx pctx tvars bctx depth τ maxNumArgs)) :
+      (genLExpr (G := SPMF) fctx octx pctx tvars bctx depth τ maxPolyArity)) :
     HasTypeA' bctx e τ := by
   -- The induction is on the depth index: each *argument* of an Indir rule comes from `genLExpr` at
   -- the smaller index, so its soundness is the inductive hypothesis. At the floor it is `genLExprBase`.
@@ -3431,16 +3445,19 @@ theorem genLExpr_sound (fctx : FVarCtx) (octx : OpCtx) (pctx : PolyOpCtx)
   show IsSoundFor _ (HasTypeA' bctx · τ)
   induction depth generalizing τ with
   | zero =>
-    have hArg := fun σ => genLExprBase_sound fctx octx pctx tvars bctx 0 σ
+    have hArg := fun σ => genLExprBase_sound (maxPolyArity := maxPolyArity) fctx octx pctx tvars
+        bctx 0 σ
     have hI : ∀ h, IsSoundFor (genIndir (G := SPMF) octx τ _ h) _ := genIndir_sound octx bctx τ _ hArg
-    have hP : IsSoundFor (genIndirPoly (G := SPMF) fctx octx pctx tvars bctx 0 τ maxNumArgs _) _ :=
+    have hP :
+        IsSoundFor (genIndirPoly (G := SPMF) fctx octx pctx tvars bctx 0 τ maxPolyArity _) _ :=
       genIndirPoly_sound fctx octx pctx tvars bctx 0 τ _ _ hArg
     rw [IsSoundFor.iff_obs]; unfold genLExpr; dsimp only [id]
     walk [(genLExprBase_sound_aux fctx octx pctx tvars 0 bctx τ).obs, (hI _).obs, hP.obs]
     all_goals assumption
   | succ n ih =>
     have hI : ∀ h, IsSoundFor (genIndir (G := SPMF) octx τ _ h) _ := genIndir_sound octx bctx τ _ ih
-    have hP : IsSoundFor (genIndirPoly (G := SPMF) fctx octx pctx tvars bctx (n + 1) τ maxNumArgs _) _ :=
+    have hP : IsSoundFor
+        (genIndirPoly (G := SPMF) fctx octx pctx tvars bctx (n + 1) τ maxPolyArity _) _ :=
       genIndirPoly_sound fctx octx pctx tvars bctx _ τ _ _ ih
     rw [IsSoundFor.iff_obs]; unfold genLExpr; dsimp only [id]
     walk [(genLExprBase_sound_aux fctx octx pctx tvars _ bctx τ).obs, (hI _).obs, hP.obs]
@@ -3500,7 +3517,8 @@ private theorem genStrCarrierNode_fvars_subset (fctx : FVarCtx) (octx : OpCtx)
       LExpr.getVars a ⊆ fctx.map (fun p => (⟨p.1, ()⟩ : Lambda.Identifier Unit)))
     (e : LExpr')
     (he : e ∈ SPMF.support
-      (genStrCarrierNode (G := SPMF) fctx octx pctx tvars bctx n c strCarrierChoice genArg)) :
+      (genStrCarrierNode (G := SPMF) fctx octx pctx tvars bctx n c strCarrierChoice genArg
+          maxPolyArity)) :
     LExpr.getVars e ⊆ fctx.map (fun p => (⟨p.1, ()⟩ : Lambda.Identifier Unit)) := by
   dsimp only [genStrCarrierNode, strCarrierChoice] at he
   rw [mem_support_frequency_iff] at he
@@ -3544,12 +3562,14 @@ set_option linter.unusedSimpArgs false in
     free variables of each argument. The IndirPoly branch is the same, and it includes the fallback. -/
 theorem genLExprBase_fvars_subset (fctx : FVarCtx) (octx : OpCtx) (pctx : PolyOpCtx) (tvars : List TyIdentifier)
     (bctx : BVarCtx) (depth : Nat) (τ : LMonoTy) (e : LExpr')
-    (he : e ∈ SPMF.support (genLExprBase (G := SPMF) fctx octx pctx tvars bctx depth τ)) :
+    (he : e ∈ SPMF.support (genLExprBase (G := SPMF) maxPolyArity fctx octx pctx tvars bctx depth
+        τ)) :
     LExpr.getVars e ⊆ fctx.map (fun p => (⟨p.1, ()⟩ : Lambda.Identifier Unit)) := by
   rw [genLExprBase.eq_def] at he
   split at he
   case h_1 τ₁ τ₂ =>
-    replace he : e ∈ SPMF.support (genLExprBase (G := SPMF) fctx octx pctx tvars bctx 0 (.arrow τ₁ τ₂)) := by
+    replace he : e ∈ SPMF.support (genLExprBase (G := SPMF) maxPolyArity fctx octx pctx tvars bctx 0
+        (.arrow τ₁ τ₂)) := by
       rw [genLExprBase.eq_def]; exact he
     rw [norm_arrow] at he
     simp only [mem_support_pure_iff, genLExprBase, mem_support_oneOf_iff, List.mem_cons, List.not_mem_nil,
@@ -3563,7 +3583,8 @@ theorem genLExprBase_fvars_subset (fctx : FVarCtx) (octx : OpCtx) (pctx : PolyOp
     · rw [mem_support_pickOp_iff] at h; obtain ⟨nm, _, rfl⟩ := h; simp [LExpr.getVars]
     · exact h.elim
   case h_3 =>
-    replace he : e ∈ SPMF.support (genLExprBase (G := SPMF) fctx octx pctx tvars bctx 0 .bool) := by
+    replace he : e ∈ SPMF.support (genLExprBase (G := SPMF) maxPolyArity fctx octx pctx tvars bctx
+        0 .bool) := by
       rw [genLExprBase.eq_def]; exact he
     rw [norm_bool] at he
     simp only [mem_support_pure_iff, genLExprBase, mem_support_oneOf_iff, List.mem_cons, List.not_mem_nil,
@@ -3582,7 +3603,8 @@ theorem genLExprBase_fvars_subset (fctx : FVarCtx) (octx : OpCtx) (pctx : PolyOp
     · simp [LExpr.getVars, LExpr.boolConst]
     · simp [LExpr.getVars, LExpr.boolConst]
   case h_5 =>
-    replace he : e ∈ SPMF.support (genLExprBase (G := SPMF) fctx octx pctx tvars bctx 0 .int) := by
+    replace he : e ∈ SPMF.support (genLExprBase (G := SPMF) maxPolyArity fctx octx pctx tvars bctx
+        0 .int) := by
       rw [genLExprBase.eq_def]; exact he
     rw [norm_int] at he
     simp only [genLExprBase, mem_support_oneOf_iff, List.mem_cons, List.not_mem_nil,
@@ -3602,7 +3624,8 @@ theorem genLExprBase_fvars_subset (fctx : FVarCtx) (octx : OpCtx) (pctx : PolyOp
     · simp [LExpr.getVars, LExpr.intConst]
     · simp [LExpr.getVars, LExpr.intConst]
   case h_11 =>
-    replace he : e ∈ SPMF.support (genLExprBase (G := SPMF) fctx octx pctx tvars bctx 0 .real) := by
+    replace he : e ∈ SPMF.support (genLExprBase (G := SPMF) maxPolyArity fctx octx pctx tvars bctx
+        0 .real) := by
       rw [genLExprBase.eq_def]; exact he
     rw [norm_real] at he
     simp only [genLExprBase, mem_support_oneOf_iff, List.mem_cons, List.not_mem_nil,
@@ -3618,7 +3641,8 @@ theorem genLExprBase_fvars_subset (fctx : FVarCtx) (octx : OpCtx) (pctx : PolyOp
     · rw [mem_support_pickOp_iff] at h; obtain ⟨nm, _, rfl⟩ := h; simp [LExpr.getVars]
     · simp [LExpr.getVars, LExpr.rationalConst]
   case h_13 n =>
-    replace he : e ∈ SPMF.support (genLExprBase (G := SPMF) fctx octx pctx tvars bctx 0 (.bitvec n)) := by
+    replace he : e ∈ SPMF.support (genLExprBase (G := SPMF) maxPolyArity fctx octx pctx tvars bctx 0
+        (.bitvec n)) := by
       rw [genLExprBase.eq_def]; exact he
     simp only [genLExprBase, mem_support_oneOf_iff, List.mem_cons, List.not_mem_nil,
       or_false, exists_eq_or_imp, exists_eq_left, mem_support_oneOf_pair_iff, SPMF.mem_support_bind_iff, SPMF.mem_support_pure_iff,
@@ -3634,22 +3658,25 @@ theorem genLExprBase_fvars_subset (fctx : FVarCtx) (octx : OpCtx) (pctx : PolyOp
     · simp [LExpr.getVars, LExpr.bitvecConst]
   case h_4 n =>
     -- bool, depth n+1
-    replace he : e ∈ SPMF.support (genLExprBase (G := SPMF) fctx octx pctx tvars bctx (n + 1) .bool) := by
+    replace he : e ∈ SPMF.support (genLExprBase (G := SPMF) maxPolyArity fctx octx pctx tvars bctx
+        (n + 1) .bool) := by
       rw [genLExprBase.eq_def]; exact he
     rw [norm_bool] at he
     have hfreq : e ∈ SPMF.support (frequency
       ([ (1, fun () => genBoolConst (G := SPMF)),
-         (1, fun () => genApp (genAppArgTy fctx octx tvars bctx n .bool) (genLExprBase fctx octx pctx tvars bctx n) .bool),
-         (2, fun () => genIte (genLExprBase fctx octx pctx tvars bctx n .bool)
-                              (genLExprBase fctx octx pctx tvars bctx n .bool)
-                              (genLExprBase fctx octx pctx tvars bctx n .bool)),
-         (2, fun () => genEq (genGenerableTy fctx octx tvars bctx n) (genLExprBase fctx octx pctx tvars bctx n)),
+         (1, fun () => genApp (genAppArgTy fctx octx tvars bctx n .bool)
+             (genLExprBase maxPolyArity fctx octx pctx tvars bctx n) .bool),
+         (2, fun () => genIte (genLExprBase maxPolyArity fctx octx pctx tvars bctx n .bool)
+                              (genLExprBase maxPolyArity fctx octx pctx tvars bctx n .bool)
+                              (genLExprBase maxPolyArity fctx octx pctx tvars bctx n .bool)),
+         (2, fun () => genEq (genGenerableTy fctx octx tvars bctx n)
+             (genLExprBase maxPolyArity fctx octx pctx tvars bctx n)),
          (2, fun () => genQuant .all (genGenerableTy fctx octx tvars bctx n)
-           (fun τ' => genLExprBase fctx octx pctx tvars (τ' :: bctx) n)
-           (fun τ' => genLExprBase fctx octx pctx tvars (τ' :: bctx) n .bool)),
+           (fun τ' => genLExprBase maxPolyArity fctx octx pctx tvars (τ' :: bctx) n)
+           (fun τ' => genLExprBase maxPolyArity fctx octx pctx tvars (τ' :: bctx) n .bool)),
          (2, fun () => genQuant .exist (genGenerableTy fctx octx tvars bctx n)
-           (fun τ' => genLExprBase fctx octx pctx tvars (τ' :: bctx) n)
-           (fun τ' => genLExprBase fctx octx pctx tvars (τ' :: bctx) n .bool)),
+           (fun τ' => genLExprBase maxPolyArity fctx octx pctx tvars (τ' :: bctx) n)
+           (fun τ' => genLExprBase maxPolyArity fctx octx pctx tvars (τ' :: bctx) n .bool)),
          (2, fun () =>
            if hv : (bvarsOfType bctx .bool).length > 0 then pickBVar bctx .bool hv
            else genBoolConst),
@@ -3661,12 +3688,12 @@ theorem genLExprBase_fvars_subset (fctx : FVarCtx) (octx : OpCtx) (pctx : PolyOp
            else genBoolConst),
          (4, fun () =>
            if hi : (findOpsInCtx octx .bool).length > 0
-           then genIndir octx .bool (genLExprBase fctx octx pctx tvars bctx n) hi
-           else genLExprBase fctx octx pctx tvars bctx n .bool),
+           then genIndir octx .bool (genLExprBase maxPolyArity fctx octx pctx tvars bctx n) hi
+           else genLExprBase maxPolyArity fctx octx pctx tvars bctx n .bool),
          (4, fun () =>
            genIndirPolyCore fctx octx pctx bctx .bool
-             (genLExprBase fctx octx pctx tvars bctx n)
-             (genLExprBase fctx octx pctx tvars bctx n .bool)) ]
+             (genLExprBase maxPolyArity fctx octx pctx tvars bctx n)
+             (genLExprBase maxPolyArity fctx octx pctx tvars bctx n .bool) maxPolyArity) ]
       ) (by show 0 < 1+1+2+2+2+2+2+2+2+4+4; omega)) := he
     rw [mem_support_frequency_iff] at hfreq
     obtain ⟨_, g, hg, _, he⟩ := hfreq
@@ -3725,15 +3752,17 @@ theorem genLExprBase_fvars_subset (fctx : FVarCtx) (octx : OpCtx) (pctx : PolyOp
         (fun σ a ha => genLExprBase_fvars_subset fctx octx pctx tvars bctx n σ a ha)
         (fun a ha => genLExprBase_fvars_subset fctx octx pctx tvars bctx n _ a ha) e he
   case h_6 n =>
-    replace he : e ∈ SPMF.support (genLExprBase (G := SPMF) fctx octx pctx tvars bctx (n + 1) .int) := by
+    replace he : e ∈ SPMF.support (genLExprBase (G := SPMF) maxPolyArity fctx octx pctx tvars bctx
+        (n + 1) .int) := by
       rw [genLExprBase.eq_def]; exact he
     rw [norm_int] at he
     have hfreq : e ∈ SPMF.support (frequency
       ([ (1, fun () => genIntConst (G := SPMF)),
-         (1, fun () => genApp (genAppArgTy fctx octx tvars bctx n .int) (genLExprBase fctx octx pctx tvars bctx n) .int),
-         (2, fun () => genIte (genLExprBase fctx octx pctx tvars bctx n .bool)
-                              (genLExprBase fctx octx pctx tvars bctx n .int)
-                              (genLExprBase fctx octx pctx tvars bctx n .int)),
+         (1, fun () => genApp (genAppArgTy fctx octx tvars bctx n .int)
+             (genLExprBase maxPolyArity fctx octx pctx tvars bctx n) .int),
+         (2, fun () => genIte (genLExprBase maxPolyArity fctx octx pctx tvars bctx n .bool)
+                              (genLExprBase maxPolyArity fctx octx pctx tvars bctx n .int)
+                              (genLExprBase maxPolyArity fctx octx pctx tvars bctx n .int)),
          (2, fun () =>
            if hv : (bvarsOfType bctx .int).length > 0 then pickBVar bctx .int hv
            else genIntConst),
@@ -3745,12 +3774,12 @@ theorem genLExprBase_fvars_subset (fctx : FVarCtx) (octx : OpCtx) (pctx : PolyOp
            else genIntConst),
          (4, fun () =>
            if hi : (findOpsInCtx octx .int).length > 0
-           then genIndir octx .int (genLExprBase fctx octx pctx tvars bctx n) hi
-           else genLExprBase fctx octx pctx tvars bctx n .int),
+           then genIndir octx .int (genLExprBase maxPolyArity fctx octx pctx tvars bctx n) hi
+           else genLExprBase maxPolyArity fctx octx pctx tvars bctx n .int),
          (4, fun () =>
            genIndirPolyCore fctx octx pctx bctx .int
-             (genLExprBase fctx octx pctx tvars bctx n)
-             (genLExprBase fctx octx pctx tvars bctx n .int)) ]
+             (genLExprBase maxPolyArity fctx octx pctx tvars bctx n)
+             (genLExprBase maxPolyArity fctx octx pctx tvars bctx n .int) maxPolyArity) ]
       ) (by show 0 < 1+1+2+2+2+2+4+4; omega)) := he
     rw [mem_support_frequency_iff] at hfreq
     obtain ⟨_, g, hg, _, he⟩ := hfreq
@@ -3794,15 +3823,17 @@ theorem genLExprBase_fvars_subset (fctx : FVarCtx) (octx : OpCtx) (pctx : PolyOp
         (fun σ a ha => genLExprBase_fvars_subset fctx octx pctx tvars bctx n σ a ha)
         (fun a ha => genLExprBase_fvars_subset fctx octx pctx tvars bctx n _ a ha) e he
   case h_12 n =>
-    replace he : e ∈ SPMF.support (genLExprBase (G := SPMF) fctx octx pctx tvars bctx (n + 1) .real) := by
+    replace he : e ∈ SPMF.support (genLExprBase (G := SPMF) maxPolyArity fctx octx pctx tvars bctx
+        (n + 1) .real) := by
       rw [genLExprBase.eq_def]; exact he
     rw [norm_real] at he
     have hfreq : e ∈ SPMF.support (frequency
       ([ (1, fun () => genRealConst (G := SPMF)),
-         (1, fun () => genApp (genAppArgTy fctx octx tvars bctx n .real) (genLExprBase fctx octx pctx tvars bctx n) .real),
-         (2, fun () => genIte (genLExprBase fctx octx pctx tvars bctx n .bool)
-                              (genLExprBase fctx octx pctx tvars bctx n .real)
-                              (genLExprBase fctx octx pctx tvars bctx n .real)),
+         (1, fun () => genApp (genAppArgTy fctx octx tvars bctx n .real)
+             (genLExprBase maxPolyArity fctx octx pctx tvars bctx n) .real),
+         (2, fun () => genIte (genLExprBase maxPolyArity fctx octx pctx tvars bctx n .bool)
+                              (genLExprBase maxPolyArity fctx octx pctx tvars bctx n .real)
+                              (genLExprBase maxPolyArity fctx octx pctx tvars bctx n .real)),
          (2, fun () =>
            if hv : (bvarsOfType bctx .real).length > 0 then pickBVar bctx .real hv
            else genRealConst),
@@ -3814,12 +3845,12 @@ theorem genLExprBase_fvars_subset (fctx : FVarCtx) (octx : OpCtx) (pctx : PolyOp
            else genRealConst),
          (4, fun () =>
            if hi : (findOpsInCtx octx .real).length > 0
-           then genIndir octx .real (genLExprBase fctx octx pctx tvars bctx n) hi
-           else genLExprBase fctx octx pctx tvars bctx n .real),
+           then genIndir octx .real (genLExprBase maxPolyArity fctx octx pctx tvars bctx n) hi
+           else genLExprBase maxPolyArity fctx octx pctx tvars bctx n .real),
          (4, fun () =>
            genIndirPolyCore fctx octx pctx bctx .real
-             (genLExprBase fctx octx pctx tvars bctx n)
-             (genLExprBase fctx octx pctx tvars bctx n .real)) ]
+             (genLExprBase maxPolyArity fctx octx pctx tvars bctx n)
+             (genLExprBase maxPolyArity fctx octx pctx tvars bctx n .real) maxPolyArity) ]
       ) (by show 0 < 1+1+2+2+2+2+4+4; omega)) := he
     rw [mem_support_frequency_iff] at hfreq
     obtain ⟨_, g, hg, _, he⟩ := hfreq
@@ -3860,15 +3891,17 @@ theorem genLExprBase_fvars_subset (fctx : FVarCtx) (octx : OpCtx) (pctx : PolyOp
         (fun σ a ha => genLExprBase_fvars_subset fctx octx pctx tvars bctx n σ a ha)
         (fun a ha => genLExprBase_fvars_subset fctx octx pctx tvars bctx n _ a ha) e he
   case h_14 m n =>
-    replace he : e ∈ SPMF.support (genLExprBase (G := SPMF) fctx octx pctx tvars bctx (m + 1) (.bitvec n)) := by
+    replace he : e ∈ SPMF.support (genLExprBase (G := SPMF) maxPolyArity fctx octx pctx tvars bctx
+        (m + 1) (.bitvec n)) := by
       rw [genLExprBase.eq_def]; exact he
     simp only [genLExprBase] at he
     have hfreq : e ∈ SPMF.support (frequency
       ([ (1, fun () => genBitvecConst (G := SPMF) n),
-         (1, fun () => genApp (genAppArgTy fctx octx tvars bctx m (.bitvec n)) (genLExprBase fctx octx pctx tvars bctx m) (.bitvec n)),
-         (2, fun () => genIte (genLExprBase fctx octx pctx tvars bctx m .bool)
-                              (genLExprBase fctx octx pctx tvars bctx m (.bitvec n))
-                              (genLExprBase fctx octx pctx tvars bctx m (.bitvec n))),
+         (1, fun () => genApp (genAppArgTy fctx octx tvars bctx m (.bitvec n))
+             (genLExprBase maxPolyArity fctx octx pctx tvars bctx m) (.bitvec n)),
+         (2, fun () => genIte (genLExprBase maxPolyArity fctx octx pctx tvars bctx m .bool)
+                              (genLExprBase maxPolyArity fctx octx pctx tvars bctx m (.bitvec n))
+                              (genLExprBase maxPolyArity fctx octx pctx tvars bctx m (.bitvec n))),
          (2, fun () =>
            if hv : (bvarsOfType bctx (.bitvec n)).length > 0 then pickBVar bctx (.bitvec n) hv
            else genBitvecConst n),
@@ -3880,12 +3913,12 @@ theorem genLExprBase_fvars_subset (fctx : FVarCtx) (octx : OpCtx) (pctx : PolyOp
            else genBitvecConst n),
          (4, fun () =>
            if hi : (findOpsInCtx octx (.bitvec n)).length > 0
-           then genIndir octx (.bitvec n) (genLExprBase fctx octx pctx tvars bctx m) hi
-           else genLExprBase fctx octx pctx tvars bctx m (.bitvec n)),
+           then genIndir octx (.bitvec n) (genLExprBase maxPolyArity fctx octx pctx tvars bctx m) hi
+           else genLExprBase maxPolyArity fctx octx pctx tvars bctx m (.bitvec n)),
          (4, fun () =>
            genIndirPolyCore fctx octx pctx bctx (.bitvec n)
-             (genLExprBase fctx octx pctx tvars bctx m)
-             (genLExprBase fctx octx pctx tvars bctx m (.bitvec n))) ]
+             (genLExprBase maxPolyArity fctx octx pctx tvars bctx m)
+             (genLExprBase maxPolyArity fctx octx pctx tvars bctx m (.bitvec n)) maxPolyArity) ]
       ) (by show 0 < 1+1+2+2+2+2+4+4; omega)) := he
     rw [mem_support_frequency_iff] at hfreq
     obtain ⟨_, g, hg, _, he⟩ := hfreq
@@ -3926,32 +3959,37 @@ theorem genLExprBase_fvars_subset (fctx : FVarCtx) (octx : OpCtx) (pctx : PolyOp
         (fun σ a ha => genLExprBase_fvars_subset fctx octx pctx tvars bctx m σ a ha)
         (fun a ha => genLExprBase_fvars_subset fctx octx pctx tvars bctx m _ a ha) e he
   case h_2 n τ₁ τ₂ =>
-    replace he : e ∈ SPMF.support (genLExprBase (G := SPMF) fctx octx pctx tvars bctx (n + 1) (.arrow τ₁ τ₂)) := by
+    replace he : e ∈ SPMF.support (genLExprBase (G := SPMF) maxPolyArity fctx octx pctx tvars bctx
+        (n + 1) (.arrow τ₁ τ₂)) := by
       rw [genLExprBase.eq_def]; exact he
     rw [norm_arrow] at he
     have hfreq : e ∈ SPMF.support (frequency
-      ([ (4, fun () => genAbs (G := SPMF) (genLExprBase fctx octx pctx tvars (τ₁ :: bctx) n τ₂) τ₁),
-         (1, fun () => genApp (genAppArgTy fctx octx tvars bctx n (.arrow τ₁ τ₂)) (genLExprBase fctx octx pctx tvars bctx n) (.arrow τ₁ τ₂)),
-         (2, fun () => genIte (genLExprBase fctx octx pctx tvars bctx n .bool)
-                              (genLExprBase fctx octx pctx tvars bctx n (.arrow τ₁ τ₂))
-                              (genLExprBase fctx octx pctx tvars bctx n (.arrow τ₁ τ₂))),
+      ([ (4, fun () => genAbs (G := SPMF) (genLExprBase maxPolyArity fctx octx pctx tvars
+          (τ₁ :: bctx) n τ₂) τ₁),
+         (1, fun () => genApp (genAppArgTy fctx octx tvars bctx n (.arrow τ₁ τ₂))
+             (genLExprBase maxPolyArity fctx octx pctx tvars bctx n) (.arrow τ₁ τ₂)),
+         (2, fun () => genIte (genLExprBase maxPolyArity fctx octx pctx tvars bctx n .bool)
+                              (genLExprBase maxPolyArity fctx octx pctx tvars bctx n (.arrow τ₁ τ₂))
+                              (genLExprBase maxPolyArity fctx octx pctx tvars bctx n
+                                (.arrow τ₁ τ₂))),
          (2, fun () =>
            if hv : (bvarsOfType bctx (.arrow τ₁ τ₂)).length > 0 then pickBVar bctx (.arrow τ₁ τ₂) hv
-           else genAbs (genLExprBase fctx octx pctx tvars (τ₁ :: bctx) n τ₂) τ₁),
+           else genAbs (genLExprBase maxPolyArity fctx octx pctx tvars (τ₁ :: bctx) n τ₂) τ₁),
          (2, fun () =>
            if hf : (fvarsOfType fctx (.arrow τ₁ τ₂)).length > 0 then pickFVar fctx (.arrow τ₁ τ₂) hf
-           else genAbs (genLExprBase fctx octx pctx tvars (τ₁ :: bctx) n τ₂) τ₁),
+           else genAbs (genLExprBase maxPolyArity fctx octx pctx tvars (τ₁ :: bctx) n τ₂) τ₁),
          (2, fun () =>
            if ho : (opsOfType octx (.arrow τ₁ τ₂)).length > 0 then pickOp octx (.arrow τ₁ τ₂) ho
-           else genAbs (genLExprBase fctx octx pctx tvars (τ₁ :: bctx) n τ₂) τ₁),
+           else genAbs (genLExprBase maxPolyArity fctx octx pctx tvars (τ₁ :: bctx) n τ₂) τ₁),
          (4, fun () =>
            if hi : (findOpsInCtx octx (.arrow τ₁ τ₂)).length > 0
-           then genIndir octx (.arrow τ₁ τ₂) (genLExprBase fctx octx pctx tvars bctx n) hi
-           else genLExprBase fctx octx pctx tvars bctx n (.arrow τ₁ τ₂)),
+           then genIndir octx (.arrow τ₁ τ₂) (genLExprBase maxPolyArity fctx octx pctx tvars bctx n)
+               hi
+           else genLExprBase maxPolyArity fctx octx pctx tvars bctx n (.arrow τ₁ τ₂)),
          (4, fun () =>
            genIndirPolyCore fctx octx pctx bctx (.arrow τ₁ τ₂)
-             (genLExprBase fctx octx pctx tvars bctx n)
-             (genLExprBase fctx octx pctx tvars bctx n (.arrow τ₁ τ₂))) ]
+             (genLExprBase maxPolyArity fctx octx pctx tvars bctx n)
+             (genLExprBase maxPolyArity fctx octx pctx tvars bctx n (.arrow τ₁ τ₂)) maxPolyArity) ]
       ) (by show 0 < 4+1+2+2+2+2+4+4; omega)) := he
     rw [mem_support_frequency_iff] at hfreq
     obtain ⟨_, g, hg, _, he⟩ := hfreq
@@ -3997,7 +4035,8 @@ theorem genLExprBase_fvars_subset (fctx : FVarCtx) (octx : OpCtx) (pctx : PolyOp
         (fun σ a ha => genLExprBase_fvars_subset fctx octx pctx tvars bctx n σ a ha)
         (fun a ha => genLExprBase_fvars_subset fctx octx pctx tvars bctx n _ a ha) e he
   case h_7 name =>
-    replace he : e ∈ SPMF.support (genLExprBase (G := SPMF) fctx octx pctx tvars bctx 0 (.ftvar name)) := by
+    replace he : e ∈ SPMF.support (genLExprBase (G := SPMF) maxPolyArity fctx octx pctx tvars bctx 0
+        (.ftvar name)) := by
       rw [genLExprBase.eq_def]; exact he
     simp only [mem_support_pure_iff, genLExprBase, mem_support_oneOf_iff, List.mem_cons, List.not_mem_nil,
       or_false, exists_eq_or_imp, exists_eq_left, mem_support_oneOf_pair_iff, SPMF.mem_support_dite_iff,
@@ -4021,14 +4060,17 @@ theorem genLExprBase_fvars_subset (fctx : FVarCtx) (octx : OpCtx) (pctx : PolyOp
       exact getVars_fvar_subset fctx _ name' hmem
     · exact absurd h (by simp)
   case h_8 n name =>
-    replace he : e ∈ SPMF.support (genLExprBase (G := SPMF) fctx octx pctx tvars bctx (n + 1) (.ftvar name)) := by
+    replace he : e ∈ SPMF.support (genLExprBase (G := SPMF) maxPolyArity fctx octx pctx tvars bctx
+        (n + 1) (.ftvar name)) := by
       rw [genLExprBase.eq_def]; exact he
     simp only [genLExprBase] at he
     have hfreq : e ∈ SPMF.support (frequency
-      ([ (1, fun () => genApp (G := SPMF) (genAppArgTy fctx octx tvars bctx n (.ftvar name)) (genLExprBase fctx octx pctx tvars bctx n) (.ftvar name)),
-         (2, fun () => genIte (genLExprBase fctx octx pctx tvars bctx n .bool)
-                              (genLExprBase fctx octx pctx tvars bctx n (.ftvar name))
-                              (genLExprBase fctx octx pctx tvars bctx n (.ftvar name))),
+      ([ (1, fun () => genApp (G := SPMF) (genAppArgTy fctx octx tvars bctx n (.ftvar name))
+          (genLExprBase maxPolyArity fctx octx pctx tvars bctx n) (.ftvar name)),
+         (2, fun () => genIte (genLExprBase maxPolyArity fctx octx pctx tvars bctx n .bool)
+                              (genLExprBase maxPolyArity fctx octx pctx tvars bctx n (.ftvar name))
+                              (genLExprBase maxPolyArity fctx octx pctx tvars bctx n
+                                (.ftvar name))),
          (2, fun () =>
            if hv : (bvarsOfType bctx (.ftvar name)).length > 0 then pickBVar bctx (.ftvar name) hv
            else if hf : (fvarsOfType fctx (.ftvar name)).length > 0 then pickFVar fctx (.ftvar name) hf
@@ -4044,12 +4086,13 @@ theorem genLExprBase_fvars_subset (fctx : FVarCtx) (octx : OpCtx) (pctx : PolyOp
            else default),
          (4, fun () =>
            if hi : (findOpsInCtx octx (.ftvar name)).length > 0
-           then genIndir octx (.ftvar name) (genLExprBase fctx octx pctx tvars bctx n) hi
-           else genLExprBase fctx octx pctx tvars bctx n (.ftvar name)),
+           then genIndir octx (.ftvar name)
+             (genLExprBase maxPolyArity fctx octx pctx tvars bctx n) hi
+           else genLExprBase maxPolyArity fctx octx pctx tvars bctx n (.ftvar name)),
          (4, fun () =>
            genIndirPolyCore fctx octx pctx bctx (.ftvar name)
-             (genLExprBase fctx octx pctx tvars bctx n)
-             (genLExprBase fctx octx pctx tvars bctx n (.ftvar name))) ]
+             (genLExprBase maxPolyArity fctx octx pctx tvars bctx n)
+             (genLExprBase maxPolyArity fctx octx pctx tvars bctx n (.ftvar name)) maxPolyArity) ]
       ) (by show 0 < 1+2+2+2+2+4+4; omega)) := he
     rw [mem_support_frequency_iff] at hfreq
     obtain ⟨_, g, hg, _, he⟩ := hfreq
@@ -4094,7 +4137,8 @@ theorem genLExprBase_fvars_subset (fctx : FVarCtx) (octx : OpCtx) (pctx : PolyOp
         (fun σ a ha => genLExprBase_fvars_subset fctx octx pctx tvars bctx n σ a ha)
         (fun a ha => genLExprBase_fvars_subset fctx octx pctx tvars bctx n _ a ha) e he
   case h_15 =>
-    replace he : e ∈ SPMF.support (genLExprBase (G := SPMF) fctx octx pctx tvars bctx 0 .regex) := by
+    replace he : e ∈ SPMF.support (genLExprBase (G := SPMF) maxPolyArity fctx octx pctx tvars bctx
+        0 .regex) := by
       rw [genLExprBase.eq_def]; exact he
     simp only [mem_support_pure_iff, genLExprBase, mem_support_oneOf_iff, List.mem_cons, List.not_mem_nil,
       or_false, exists_eq_or_imp, exists_eq_left, mem_support_oneOf_pair_iff, SPMF.mem_support_dite_iff,
@@ -4118,14 +4162,16 @@ theorem genLExprBase_fvars_subset (fctx : FVarCtx) (octx : OpCtx) (pctx : PolyOp
       exact getVars_fvar_subset fctx _ name' hmem
     · exact absurd h (by simp)
   case h_16 n =>
-    replace he : e ∈ SPMF.support (genLExprBase (G := SPMF) fctx octx pctx tvars bctx (n + 1) .regex) := by
+    replace he : e ∈ SPMF.support (genLExprBase (G := SPMF) maxPolyArity fctx octx pctx tvars bctx
+        (n + 1) .regex) := by
       rw [genLExprBase.eq_def]; exact he
     simp only [genLExprBase] at he
     have hfreq : e ∈ SPMF.support (frequency
-      ([ (1, fun () => genApp (G := SPMF) (genAppArgTy fctx octx tvars bctx n .regex) (genLExprBase fctx octx pctx tvars bctx n) .regex),
-         (2, fun () => genIte (genLExprBase fctx octx pctx tvars bctx n .bool)
-                              (genLExprBase fctx octx pctx tvars bctx n .regex)
-                              (genLExprBase fctx octx pctx tvars bctx n .regex)),
+      ([ (1, fun () => genApp (G := SPMF) (genAppArgTy fctx octx tvars bctx n .regex)
+          (genLExprBase maxPolyArity fctx octx pctx tvars bctx n) .regex),
+         (2, fun () => genIte (genLExprBase maxPolyArity fctx octx pctx tvars bctx n .bool)
+                              (genLExprBase maxPolyArity fctx octx pctx tvars bctx n .regex)
+                              (genLExprBase maxPolyArity fctx octx pctx tvars bctx n .regex)),
          (2, fun () =>
            if hv : (bvarsOfType bctx .regex).length > 0 then pickBVar bctx .regex hv
            else if hf : (fvarsOfType fctx .regex).length > 0 then pickFVar fctx .regex hf
@@ -4141,12 +4187,12 @@ theorem genLExprBase_fvars_subset (fctx : FVarCtx) (octx : OpCtx) (pctx : PolyOp
            else default),
          (4, fun () =>
            if hi : (findOpsInCtx octx .regex).length > 0
-           then genIndir octx .regex (genLExprBase fctx octx pctx tvars bctx n) hi
-           else genLExprBase fctx octx pctx tvars bctx n .regex),
+           then genIndir octx .regex (genLExprBase maxPolyArity fctx octx pctx tvars bctx n) hi
+           else genLExprBase maxPolyArity fctx octx pctx tvars bctx n .regex),
          (4, fun () =>
            genIndirPolyCore fctx octx pctx bctx .regex
-             (genLExprBase fctx octx pctx tvars bctx n)
-             (genLExprBase fctx octx pctx tvars bctx n .regex)) ]
+             (genLExprBase maxPolyArity fctx octx pctx tvars bctx n)
+             (genLExprBase maxPolyArity fctx octx pctx tvars bctx n .regex) maxPolyArity) ]
       ) (by show 0 < 1+2+2+2+2+4+4; omega)) := he
     rw [mem_support_frequency_iff] at hfreq
     obtain ⟨_, g, hg, _, he⟩ := hfreq
@@ -4191,7 +4237,8 @@ theorem genLExprBase_fvars_subset (fctx : FVarCtx) (octx : OpCtx) (pctx : PolyOp
         (fun σ a ha => genLExprBase_fvars_subset fctx octx pctx tvars bctx n σ a ha)
         (fun a ha => genLExprBase_fvars_subset fctx octx pctx tvars bctx n _ a ha) e he
   case h_17 τ₁ τ₂ =>
-    replace he : e ∈ SPMF.support (genLExprBase (G := SPMF) fctx octx pctx tvars bctx 0 (.map τ₁ τ₂)) := by
+    replace he : e ∈ SPMF.support (genLExprBase (G := SPMF) maxPolyArity fctx octx pctx tvars bctx 0
+        (.map τ₁ τ₂)) := by
       rw [genLExprBase.eq_def]; exact he
     simp only [mem_support_pure_iff, genLExprBase, mem_support_oneOf_iff, List.mem_cons, List.not_mem_nil,
       or_false, exists_eq_or_imp, exists_eq_left, mem_support_oneOf_pair_iff, SPMF.mem_support_dite_iff,
@@ -4215,14 +4262,16 @@ theorem genLExprBase_fvars_subset (fctx : FVarCtx) (octx : OpCtx) (pctx : PolyOp
       exact getVars_fvar_subset fctx _ name' hmem
     · exact absurd h (by simp)
   case h_18 n τ₁ τ₂ =>
-    replace he : e ∈ SPMF.support (genLExprBase (G := SPMF) fctx octx pctx tvars bctx (n + 1) (.map τ₁ τ₂)) := by
+    replace he : e ∈ SPMF.support (genLExprBase (G := SPMF) maxPolyArity fctx octx pctx tvars bctx
+        (n + 1) (.map τ₁ τ₂)) := by
       rw [genLExprBase.eq_def]; exact he
     simp only [genLExprBase] at he
     have hfreq : e ∈ SPMF.support (frequency
-      ([ (1, fun () => genApp (G := SPMF) (genAppArgTy fctx octx tvars bctx n (.map τ₁ τ₂)) (genLExprBase fctx octx pctx tvars bctx n) (.map τ₁ τ₂)),
-         (2, fun () => genIte (genLExprBase fctx octx pctx tvars bctx n .bool)
-                              (genLExprBase fctx octx pctx tvars bctx n (.map τ₁ τ₂))
-                              (genLExprBase fctx octx pctx tvars bctx n (.map τ₁ τ₂))),
+      ([ (1, fun () => genApp (G := SPMF) (genAppArgTy fctx octx tvars bctx n (.map τ₁ τ₂))
+          (genLExprBase maxPolyArity fctx octx pctx tvars bctx n) (.map τ₁ τ₂)),
+         (2, fun () => genIte (genLExprBase maxPolyArity fctx octx pctx tvars bctx n .bool)
+                              (genLExprBase maxPolyArity fctx octx pctx tvars bctx n (.map τ₁ τ₂))
+                              (genLExprBase maxPolyArity fctx octx pctx tvars bctx n (.map τ₁ τ₂))),
          (2, fun () =>
            if hv : (bvarsOfType bctx (.map τ₁ τ₂)).length > 0 then pickBVar bctx (.map τ₁ τ₂) hv
            else if hf : (fvarsOfType fctx (.map τ₁ τ₂)).length > 0 then pickFVar fctx (.map τ₁ τ₂) hf
@@ -4238,12 +4287,13 @@ theorem genLExprBase_fvars_subset (fctx : FVarCtx) (octx : OpCtx) (pctx : PolyOp
            else default),
          (4, fun () =>
            if hi : (findOpsInCtx octx (.map τ₁ τ₂)).length > 0
-           then genIndir octx (.map τ₁ τ₂) (genLExprBase fctx octx pctx tvars bctx n) hi
-           else genLExprBase fctx octx pctx tvars bctx n (.map τ₁ τ₂)),
+           then genIndir octx (.map τ₁ τ₂)
+             (genLExprBase maxPolyArity fctx octx pctx tvars bctx n) hi
+           else genLExprBase maxPolyArity fctx octx pctx tvars bctx n (.map τ₁ τ₂)),
          (4, fun () =>
            genIndirPolyCore fctx octx pctx bctx (.map τ₁ τ₂)
-             (genLExprBase fctx octx pctx tvars bctx n)
-             (genLExprBase fctx octx pctx tvars bctx n (.map τ₁ τ₂))) ]
+             (genLExprBase maxPolyArity fctx octx pctx tvars bctx n)
+             (genLExprBase maxPolyArity fctx octx pctx tvars bctx n (.map τ₁ τ₂)) maxPolyArity) ]
       ) (by show 0 < 1+2+2+2+2+4+4; omega)) := he
     rw [mem_support_frequency_iff] at hfreq
     obtain ⟨_, g, hg, _, he⟩ := hfreq
@@ -4288,7 +4338,8 @@ theorem genLExprBase_fvars_subset (fctx : FVarCtx) (octx : OpCtx) (pctx : PolyOp
         (fun σ a ha => genLExprBase_fvars_subset fctx octx pctx tvars bctx n σ a ha)
         (fun a ha => genLExprBase_fvars_subset fctx octx pctx tvars bctx n _ a ha) e he
   case h_19 τ =>
-    replace he : e ∈ SPMF.support (genLExprBase (G := SPMF) fctx octx pctx tvars bctx 0 (.seq τ)) := by
+    replace he : e ∈ SPMF.support (genLExprBase (G := SPMF) maxPolyArity fctx octx pctx tvars bctx 0
+        (.seq τ)) := by
       rw [genLExprBase.eq_def]; exact he
     simp only [mem_support_pure_iff, genLExprBase, mem_support_oneOf_iff, List.mem_cons, List.not_mem_nil,
       or_false, exists_eq_or_imp, exists_eq_left, mem_support_oneOf_pair_iff, SPMF.mem_support_dite_iff,
@@ -4312,14 +4363,16 @@ theorem genLExprBase_fvars_subset (fctx : FVarCtx) (octx : OpCtx) (pctx : PolyOp
       exact getVars_fvar_subset fctx _ name' hmem
     · exact absurd h (by simp)
   case h_20 n τ =>
-    replace he : e ∈ SPMF.support (genLExprBase (G := SPMF) fctx octx pctx tvars bctx (n + 1) (.seq τ)) := by
+    replace he : e ∈ SPMF.support (genLExprBase (G := SPMF) maxPolyArity fctx octx pctx tvars bctx
+        (n + 1) (.seq τ)) := by
       rw [genLExprBase.eq_def]; exact he
     simp only [genLExprBase] at he
     have hfreq : e ∈ SPMF.support (frequency
-      ([ (1, fun () => genApp (G := SPMF) (genAppArgTy fctx octx tvars bctx n (.seq τ)) (genLExprBase fctx octx pctx tvars bctx n) (.seq τ)),
-         (2, fun () => genIte (genLExprBase fctx octx pctx tvars bctx n .bool)
-                              (genLExprBase fctx octx pctx tvars bctx n (.seq τ))
-                              (genLExprBase fctx octx pctx tvars bctx n (.seq τ))),
+      ([ (1, fun () => genApp (G := SPMF) (genAppArgTy fctx octx tvars bctx n (.seq τ))
+          (genLExprBase maxPolyArity fctx octx pctx tvars bctx n) (.seq τ)),
+         (2, fun () => genIte (genLExprBase maxPolyArity fctx octx pctx tvars bctx n .bool)
+                              (genLExprBase maxPolyArity fctx octx pctx tvars bctx n (.seq τ))
+                              (genLExprBase maxPolyArity fctx octx pctx tvars bctx n (.seq τ))),
          (2, fun () =>
            if hv : (bvarsOfType bctx (.seq τ)).length > 0 then pickBVar bctx (.seq τ) hv
            else if hf : (fvarsOfType fctx (.seq τ)).length > 0 then pickFVar fctx (.seq τ) hf
@@ -4335,12 +4388,12 @@ theorem genLExprBase_fvars_subset (fctx : FVarCtx) (octx : OpCtx) (pctx : PolyOp
            else default),
          (4, fun () =>
            if hi : (findOpsInCtx octx (.seq τ)).length > 0
-           then genIndir octx (.seq τ) (genLExprBase fctx octx pctx tvars bctx n) hi
-           else genLExprBase fctx octx pctx tvars bctx n (.seq τ)),
+           then genIndir octx (.seq τ) (genLExprBase maxPolyArity fctx octx pctx tvars bctx n) hi
+           else genLExprBase maxPolyArity fctx octx pctx tvars bctx n (.seq τ)),
          (4, fun () =>
            genIndirPolyCore fctx octx pctx bctx (.seq τ)
-             (genLExprBase fctx octx pctx tvars bctx n)
-             (genLExprBase fctx octx pctx tvars bctx n (.seq τ))) ]
+             (genLExprBase maxPolyArity fctx octx pctx tvars bctx n)
+             (genLExprBase maxPolyArity fctx octx pctx tvars bctx n (.seq τ)) maxPolyArity) ]
       ) (by show 0 < 1+2+2+2+2+4+4; omega)) := he
     rw [mem_support_frequency_iff] at hfreq
     obtain ⟨_, g, hg, _, he⟩ := hfreq
@@ -4414,10 +4467,10 @@ theorem genLExprBase_fvars_subset (fctx : FVarCtx) (octx : OpCtx) (pctx : PolyOp
     -- bounds the free variables of the spine.
     have hfreq : e ∈ SPMF.support (frequency (G := SPMF)
       ([ (1, fun () => genApp (G := SPMF) (genAppArgTy fctx octx tvars bctx n τ)
-                      (genLExprBase fctx octx pctx tvars bctx n) τ),
-         (2, fun () => genIte (genLExprBase fctx octx pctx tvars bctx n .bool)
-                              (genLExprBase fctx octx pctx tvars bctx n τ)
-                              (genLExprBase fctx octx pctx tvars bctx n τ)),
+                      (genLExprBase maxPolyArity fctx octx pctx tvars bctx n) τ),
+         (2, fun () => genIte (genLExprBase maxPolyArity fctx octx pctx tvars bctx n .bool)
+                              (genLExprBase maxPolyArity fctx octx pctx tvars bctx n τ)
+                              (genLExprBase maxPolyArity fctx octx pctx tvars bctx n τ)),
          (2, fun () =>
            if hv : (bvarsOfType bctx τ).length > 0 then pickBVar bctx τ hv
            else if hf : (fvarsOfType fctx τ).length > 0 then pickFVar fctx τ hf
@@ -4435,12 +4488,12 @@ theorem genLExprBase_fvars_subset (fctx : FVarCtx) (octx : OpCtx) (pctx : PolyOp
            else default),
          (4, fun () =>
            if hi : (findOpsInCtx octx τ).length > 0
-           then genIndir octx τ (genLExprBase fctx octx pctx tvars bctx n) hi
-           else genLExprBase fctx octx pctx tvars bctx n τ),
+           then genIndir octx τ (genLExprBase maxPolyArity fctx octx pctx tvars bctx n) hi
+           else genLExprBase maxPolyArity fctx octx pctx tvars bctx n τ),
          (4, fun () =>
            genIndirPolyCore fctx octx pctx bctx τ
-             (genLExprBase fctx octx pctx tvars bctx n)
-             (genLExprBase fctx octx pctx tvars bctx n τ)) ]
+             (genLExprBase maxPolyArity fctx octx pctx tvars bctx n)
+             (genLExprBase maxPolyArity fctx octx pctx tvars bctx n τ) maxPolyArity) ]
       ) (by show 0 < 1+2+2+2+2+4+4; omega)) := he
     rw [mem_support_frequency_iff] at hfreq
     obtain ⟨_, g, hg, _, he⟩ := hfreq
@@ -4497,7 +4550,8 @@ set_option maxHeartbeats 1600000 in
     free variable. This is a special case of `genLExprBase_fvars_subset`. -/
 theorem genLExprBase_no_fvars (octx : OpCtx) (pctx : PolyOpCtx) (tvars : List TyIdentifier)
     (bctx : BVarCtx) (depth : Nat) (τ : LMonoTy) (e : LExpr')
-    (he : e ∈ SPMF.support (genLExprBase (G := SPMF) [] octx pctx tvars bctx depth τ)) :
+    (he : e ∈ SPMF.support
+      (genLExprBase (G := SPMF) maxPolyArity [] octx pctx tvars bctx depth τ)) :
     LExpr.getVars e = [] := by
   have h := genLExprBase_fvars_subset [] octx pctx tvars bctx depth τ e he
   simpa using List.subset_nil.mp h
@@ -4548,23 +4602,23 @@ private theorem mapM_genArg_fvars_subset (fctx : FVarCtx)
     · exact hArg σ a hx
     · exact ih tl htl a hrest
 
-/-- Each free variable of each argument that `mapM (genLExprBase fctx …)` gives comes from `fctx`. This
-    is a special case of `mapM_genArg_fvars_subset`. -/
+/-- Each free variable of each argument that `mapM (genLExprBase maxPolyArity fctx …)` gives comes
+    from `fctx`. This is a special case of `mapM_genArg_fvars_subset`. -/
 private theorem mapM_genLExprBase_fvars_subset (fctx : FVarCtx) (octx : OpCtx) (pctx : PolyOpCtx)
     (tvars : List TyIdentifier)
     (bctx : BVarCtx) (depth : Nat) (argTys : List LMonoTy) (args : List LExpr')
     (hargs : args ∈ SPMF.support (List.mapM (m := SPMF)
-      (genLExprBase (G := SPMF) fctx octx pctx tvars bctx depth) argTys)) :
+      (genLExprBase (G := SPMF) maxPolyArity fctx octx pctx tvars bctx depth) argTys)) :
     ∀ a ∈ args, LExpr.getVars a ⊆ fctx.map (fun p => (⟨p.1, ()⟩ : Lambda.Identifier Unit)) :=
   mapM_genArg_fvars_subset fctx _
     (fun σ a ha => genLExprBase_fvars_subset fctx octx pctx tvars bctx depth σ a ha) argTys args hargs
 
-/-- With an empty context of free variables, each argument that `mapM (genLExprBase [] …)` gives holds no
-    free variable. -/
+/-- With an empty context of free variables, each argument that
+    `mapM (genLExprBase maxPolyArity [] …)` gives holds no free variable. -/
 private theorem mapM_genLExprBase_no_fvars (octx : OpCtx) (pctx : PolyOpCtx) (tvars : List TyIdentifier)
     (bctx : BVarCtx) (depth : Nat) (argTys : List LMonoTy) (args : List LExpr')
     (hargs : args ∈ SPMF.support (List.mapM (m := SPMF)
-      (genLExprBase (G := SPMF) [] octx pctx tvars bctx depth) argTys)) :
+      (genLExprBase (G := SPMF) maxPolyArity [] octx pctx tvars bctx depth) argTys)) :
     ∀ a ∈ args, LExpr.getVars a = [] := by
   intro a ha
   have h := mapM_genLExprBase_fvars_subset [] octx pctx tvars bctx depth argTys args hargs a ha
@@ -4574,31 +4628,31 @@ private theorem mapM_genLExprBase_no_fvars (octx : OpCtx) (pctx : PolyOpCtx) (tv
     `fctx`. -/
 theorem genIndirPoly_fvars_subset (fctx : FVarCtx) (octx : OpCtx) (pctx : PolyOpCtx)
     (tvars : List TyIdentifier)
-    (bctx : BVarCtx) (depth : Nat) (τ : LMonoTy) (maxNumArgs : Nat)
+    (bctx : BVarCtx) (depth : Nat) (τ : LMonoTy) (maxPolyArity : Nat)
     (genArg : LMonoTy → SPMF LExpr')
     (hArg : ∀ σ a, a ∈ SPMF.support (genArg σ) →
       LExpr.getVars a ⊆ fctx.map (fun p => (⟨p.1, ()⟩ : Lambda.Identifier Unit)))
     (e : LExpr')
     (he : e ∈ SPMF.support
-      (genIndirPoly (G := SPMF) fctx octx pctx tvars bctx depth τ maxNumArgs genArg)) :
+      (genIndirPoly (G := SPMF) fctx octx pctx tvars bctx depth τ maxPolyArity genArg)) :
     LExpr.getVars e ⊆ fctx.map (fun p => (⟨p.1, ()⟩ : Lambda.Identifier Unit)) := by
   -- As in the soundness proof, `genIndirPoly` is the wrapper around `genIndirPolyCore`, so the lemma for
   -- an arbitrary argument generator applies. `genLExprBase_fvars_subset` discharges the fallback.
   exact StrataGenerators.IndirSupport.genIndirPolyCore_getVars_subset fctx octx pctx bctx τ _
-    genArg _ maxNumArgs hArg
+    genArg _ maxPolyArity hArg
     (fun a ha => genLExprBase_fvars_subset fctx octx pctx tvars bctx depth τ a ha) e he
 
 /-- With an empty context of free variables, each expression in the support of `genIndirPoly` holds no
     free variable. -/
 theorem genIndirPoly_no_fvars (octx : OpCtx) (pctx : PolyOpCtx) (tvars : List TyIdentifier)
-    (bctx : BVarCtx) (depth : Nat) (τ : LMonoTy) (maxNumArgs : Nat)
+    (bctx : BVarCtx) (depth : Nat) (τ : LMonoTy) (maxPolyArity : Nat)
     (genArg : LMonoTy → SPMF LExpr')
     (hArg : ∀ σ a, a ∈ SPMF.support (genArg σ) → LExpr.getVars a = [])
     (e : LExpr')
     (he : e ∈ SPMF.support
-      (genIndirPoly (G := SPMF) [] octx pctx tvars bctx depth τ maxNumArgs genArg)) :
+      (genIndirPoly (G := SPMF) [] octx pctx tvars bctx depth τ maxPolyArity genArg)) :
     LExpr.getVars e = [] := by
-  have h := genIndirPoly_fvars_subset [] octx pctx tvars bctx depth τ maxNumArgs genArg
+  have h := genIndirPoly_fvars_subset [] octx pctx tvars bctx depth τ maxPolyArity genArg
     (fun σ a ha => by rw [hArg σ a ha]; exact List.nil_subset _) e he
   simpa using List.subset_nil.mp h
 
@@ -4606,14 +4660,14 @@ theorem genIndirPoly_no_fvars (octx : OpCtx) (pctx : PolyOpCtx) (tvars : List Ty
 theorem genLExpr_fvars_subset (fctx : FVarCtx) (octx : OpCtx) (pctx : PolyOpCtx)
     (tvars : List TyIdentifier)
     (bctx : BVarCtx) (depth : Nat) (τ : LMonoTy) (e : LExpr')
-    (he : e ∈ SPMF.support (genLExpr (G := SPMF) fctx octx pctx tvars bctx depth τ)) :
+    (he : e ∈ SPMF.support (genLExpr (G := SPMF) fctx octx pctx tvars bctx depth τ maxPolyArity)) :
     LExpr.getVars e ⊆ fctx.map (fun p => (⟨p.1, ()⟩ : Lambda.Identifier Unit)) := by
   -- The induction is on the depth index, as in the soundness proof. Each argument of an Indir rule comes
   -- from `genLExpr` at `n`, so the inductive hypothesis is the `hArg` that the two lemmas above need.
   induction depth generalizing τ e with
   | zero =>
     have hArg : ∀ σ a, a ∈ SPMF.support
-        (genLExprBase (G := SPMF) fctx octx pctx tvars bctx 0 σ) →
+        (genLExprBase (G := SPMF) maxPolyArity fctx octx pctx tvars bctx 0 σ) →
         LExpr.getVars a ⊆ fctx.map (fun p => (⟨p.1, ()⟩ : Lambda.Identifier Unit)) :=
       fun σ a ha => genLExprBase_fvars_subset fctx octx pctx tvars bctx 0 σ a ha
     unfold genLExpr at he
@@ -4639,7 +4693,7 @@ theorem genLExpr_fvars_subset (fctx : FVarCtx) (octx : OpCtx) (pctx : PolyOpCtx)
       · exact genIndirPoly_fvars_subset fctx octx pctx tvars bctx 0 τ _ _ hArg e he
   | succ n ih =>
     have hArg : ∀ σ a, a ∈ SPMF.support
-        (genLExpr (G := SPMF) fctx octx pctx tvars bctx n σ) →
+        (genLExpr (G := SPMF) fctx octx pctx tvars bctx n σ maxPolyArity) →
         LExpr.getVars a ⊆ fctx.map (fun p => (⟨p.1, ()⟩ : Lambda.Identifier Unit)) :=
       fun σ a ha => ih σ a ha
     unfold genLExpr at he
@@ -4668,7 +4722,8 @@ theorem genLExpr_fvars_subset (fctx : FVarCtx) (octx : OpCtx) (pctx : PolyOpCtx)
     variable. -/
 theorem genLExpr_no_fvars (octx : OpCtx) (pctx : PolyOpCtx) (tvars : List TyIdentifier)
     (bctx : BVarCtx) (depth : Nat) (τ : LMonoTy) (e : LExpr')
-    (he : e ∈ SPMF.support (genLExpr (G := SPMF) [] octx pctx tvars bctx depth τ)) :
+    (he : e ∈ SPMF.support
+      (genLExpr (G := SPMF) [] octx pctx tvars bctx depth τ maxPolyArity)) :
     LExpr.getVars e = [] := by
   have h := genLExpr_fvars_subset [] octx pctx tvars bctx depth τ e he
   simpa using List.subset_nil.mp h
@@ -4684,9 +4739,9 @@ end Lambda.LExpr
 theorem genIndirPoly_complete (fctx : FVarCtx) (octx : OpCtx)
     (pctx : PolyOpCtx) (tvars : List TyIdentifier)
     (bctx : BVarCtx) (depth : Nat) (τ : LMonoTy)
-    (maxNumArgs : Nat)
+    (maxPolyArity : Nat)
     (sampledTys : List LMonoTy)
-    (hSampledLen : sampledTys.length = max maxNumArgs (maxBinders pctx))
+    (hSampledLen : sampledTys.length = max maxPolyArity (maxBinders pctx))
     (hSampledValid : ∀ σ ∈ sampledTys,
       ((generableTypesFromCtx bctx fctx octx).length > 0 →
         σ ∈ generableTypesFromCtx bctx fctx octx) ∧
@@ -4694,14 +4749,14 @@ theorem genIndirPoly_complete (fctx : FVarCtx) (octx : OpCtx)
         σ ∈ SPMF.support (pickBaseType (G := SPMF))))
     (name : String) (concreteArgTys : List LMonoTy)
     (hEntry : (name, concreteArgTys) ∈ findPolymorphicOps pctx τ
-      (generableTypesFromCtx bctx fctx octx) sampledTys maxNumArgs)
+      (generableTypesFromCtx bctx fctx octx) sampledTys maxPolyArity)
     (genArg : LMonoTy → SPMF LExpr')
     (args : List LExpr')
     (hArgs : List.Forall₂ (fun arg σ => arg ∈ SPMF.support (genArg σ)) args concreteArgTys) :
     let fullArrowTy := concreteArgTys.foldr (fun σ acc => LMonoTy.arrow σ acc) τ
     mkApps (.op genLoc ⟨name, ()⟩ (some fullArrowTy)) args ∈
       SPMF.support
-        (genIndirPoly (G := SPMF) fctx octx pctx tvars bctx depth τ maxNumArgs
+        (genIndirPoly (G := SPMF) fctx octx pctx tvars bctx depth τ maxPolyArity
           genArg) := by
   -- `genIndirPoly` is a wrapper, so the proof also unfolds the core, which holds the `mapM` of the
   -- samples and the `dite` over the candidates.
@@ -4711,7 +4766,7 @@ theorem genIndirPoly_complete (fctx : FVarCtx) (octx : OpCtx)
   refine ⟨sampledTys, sampledTys_mem_support _ _ _ hSampledLen hSampledValid, ?_⟩
   -- Take the branch of the `dite` for a list of candidates that is not empty.
   have hOpsPos : (findPolymorphicOps pctx τ (generableTypesFromCtx bctx fctx octx)
-      sampledTys maxNumArgs).length > 0 :=
+      sampledTys maxPolyArity).length > 0 :=
     List.length_pos_of_mem hEntry
   left
   refine ⟨hOpsPos, ?_⟩
@@ -4738,10 +4793,11 @@ theorem genIndirPoly_complete (fctx : FVarCtx) (octx : OpCtx)
     index. The bundle is keyed to the argument budget `depth - 1`, and not to `depth`. -/
 theorem genLExprBase_mem_genLExpr (fctx : FVarCtx) (octx : OpCtx) (pctx : PolyOpCtx)
     (tvars : List TyIdentifier) (bctx : BVarCtx) (depth : Nat) (τ : LMonoTy)
-    (maxNumArgs : Nat) (e : LExpr')
-    (he : e ∈ SPMF.support (genLExprBase (G := SPMF) fctx octx pctx tvars bctx depth τ)) :
+    (maxPolyArity : Nat) (e : LExpr')
+    (he : e ∈ SPMF.support (genLExprBase (G := SPMF) maxPolyArity fctx octx pctx tvars bctx depth
+        τ)) :
     e ∈ SPMF.support
-      (genLExpr (G := SPMF) fctx octx pctx tvars bctx depth τ maxNumArgs) := by
+      (genLExpr (G := SPMF) fctx octx pctx tvars bctx depth τ maxPolyArity) := by
   unfold genLExpr
   simp only [SPMF.mem_support_dite_iff]
   by_cases hops : (findOpsInCtx octx τ).length > 0
@@ -4764,7 +4820,7 @@ theorem genLExprBase_mem_genLExpr (fctx : FVarCtx) (octx : OpCtx) (pctx : PolyOp
     where a nested factory application becomes reachable. -/
 theorem mem_genArg_of_baseComplete (fctx : FVarCtx) (octx : OpCtx) (pctx : PolyOpCtx)
     (tvars : List TyIdentifier) (bctx : BVarCtx) (depth : Nat) (σ : LMonoTy)
-    (maxNumArgs : Nat)
+    (maxPolyArity : Nat)
     (arg : LExpr')
     (hwt : HasTypeA' bctx arg σ)
     (hnames : emptyNames arg)
@@ -4772,15 +4828,15 @@ theorem mem_genArg_of_baseComplete (fctx : FVarCtx) (octx : OpCtx) (pctx : PolyO
     (hats : AllTypesSimple tvars (depth - 1) bctx arg)
     (hdepth : termDepth bctx arg ≤ depth - 1) :
     arg ∈ SPMF.support ((match (motive := Nat → LMonoTy → SPMF LExpr') depth with
-           | 0 => genLExprBase (G := SPMF) fctx octx pctx tvars bctx 0
+           | 0 => genLExprBase (G := SPMF) maxPolyArity fctx octx pctx tvars bctx 0
            | n + 1 => fun σ' =>
-               genLExpr (G := SPMF) fctx octx pctx tvars bctx n σ' maxNumArgs) σ) := by
+               genLExpr (G := SPMF) fctx octx pctx tvars bctx n σ' maxPolyArity) σ) := by
   cases depth with
   | zero =>
     exact genLExprBase_complete fctx octx pctx tvars bctx 0 σ arg hwt hnames hvars hats hdepth
   | succ n =>
     simp only [Nat.succ_sub_one] at hats hdepth
-    exact genLExprBase_mem_genLExpr fctx octx pctx tvars bctx n σ maxNumArgs arg
+    exact genLExprBase_mem_genLExpr fctx octx pctx tvars bctx n σ maxPolyArity arg
       (genLExprBase_complete fctx octx pctx tvars bctx n σ arg hwt hnames hvars hats hdepth)
 
 /-- The expression is a valid application of a polymorphic operator that `genIndirPoly` can reach. There
@@ -4788,26 +4844,26 @@ theorem mem_genArg_of_baseComplete (fctx : FVarCtx) (octx : OpCtx) (pctx : PolyO
     are each in the support of `genLExprBase`. -/
 def IsPolyApp (fctx : FVarCtx) (octx : OpCtx) (pctx : PolyOpCtx)
     (tvars : List TyIdentifier) (bctx : BVarCtx) (depth : Nat) (τ : LMonoTy)
-    (maxNumArgs : Nat) (e : LExpr') : Prop :=
+    (maxPolyArity : Nat) (e : LExpr') : Prop :=
   ∃ (sampledTys : List LMonoTy) (name : String)
     (concreteArgTys : List LMonoTy) (args : List LExpr'),
     -- The number of samples that `genIndirPoly` draws.
-    sampledTys.length = max maxNumArgs (maxBinders pctx) ∧
+    sampledTys.length = max maxPolyArity (maxBinders pctx) ∧
     (∀ σ ∈ sampledTys,
       ((generableTypesFromCtx bctx fctx octx).length > 0 →
         σ ∈ generableTypesFromCtx bctx fctx octx) ∧
       (¬((generableTypesFromCtx bctx fctx octx).length > 0) →
         σ ∈ SPMF.support (pickBaseType (G := SPMF)))) ∧
     (name, concreteArgTys) ∈ findPolymorphicOps pctx τ
-      (generableTypesFromCtx bctx fctx octx) sampledTys maxNumArgs ∧
+      (generableTypesFromCtx bctx fctx octx) sampledTys maxPolyArity ∧
     -- Each argument comes from the generator that `genLExpr` uses in the argument position at this
     -- depth. That generator is `genLExprBase` at the depth 0 at the floor, and `genLExpr` at `n` above
     -- the floor. The second case is the one that admits a *nested* factory application.
     List.Forall₂ (fun arg σ =>
       arg ∈ SPMF.support ((match (motive := Nat → LMonoTy → SPMF LExpr') depth with
-             | 0 => genLExprBase (G := SPMF) fctx octx pctx tvars bctx 0
+             | 0 => genLExprBase (G := SPMF) maxPolyArity fctx octx pctx tvars bctx 0
              | n + 1 => fun σ' =>
-                 genLExpr (G := SPMF) fctx octx pctx tvars bctx n σ' maxNumArgs) σ))
+                 genLExpr (G := SPMF) fctx octx pctx tvars bctx n σ' maxPolyArity) σ))
       args concreteArgTys ∧
     e = mkApps (.op genLoc ⟨name, ()⟩
       (some (concreteArgTys.foldr (fun σ acc => LMonoTy.arrow σ acc) τ))) args
@@ -4843,14 +4899,14 @@ theorem isPolyApp_of_hasType (fctx : FVarCtx) (octx : OpCtx) (pctx : PolyOpCtx)
     -- The side condition about unification. The search of the generator over the split points finds this
     -- operator at the argument types that the typing derivation gives.
     (sampledTys : List LMonoTy) (concreteArgTys : List LMonoTy)
-    (hLen : sampledTys.length = max maxNumArgs (maxBinders pctx))
+    (hLen : sampledTys.length = max maxPolyArity (maxBinders pctx))
     (hValid : ∀ σ ∈ sampledTys,
       ((generableTypesFromCtx bctx fctx octx).length > 0 →
         σ ∈ generableTypesFromCtx bctx fctx octx) ∧
       (¬((generableTypesFromCtx bctx fctx octx).length > 0) →
         σ ∈ SPMF.support (pickBaseType (G := SPMF))))
     (hEntry : (name, concreteArgTys) ∈ findPolymorphicOps pctx τ
-      (generableTypesFromCtx bctx fctx octx) sampledTys maxNumArgs)
+      (generableTypesFromCtx bctx fctx octx) sampledTys maxPolyArity)
     (hAnnot : annot = concreteArgTys.foldr (fun σ acc => LMonoTy.arrow σ acc) τ)
     (hArgLen : args.length = concreteArgTys.length)
     -- The premises about the recursive completeness of each argument. There is one bundle for the
@@ -4863,7 +4919,7 @@ theorem isPolyApp_of_hasType (fctx : FVarCtx) (octx : OpCtx) (pctx : PolyOpCtx)
       (fun arg _ => emptyNames arg ∧ allVarsInCtx fctx octx arg ∧
         AllTypesSimple tvars (depth - 1) bctx arg ∧ termDepth bctx arg ≤ depth - 1)
       args concreteArgTys) :
-    IsPolyApp fctx octx pctx tvars bctx depth τ maxNumArgs
+    IsPolyApp fctx octx pctx tvars bctx depth τ maxPolyArity
       (mkApps (.op genLoc ⟨name, ()⟩ (some annot)) args) := by
   -- Invert the spine, which gives the argument types `argTys` and the type of each argument.
   obtain ⟨argTys, hbase, hargsTyped⟩ := mkApps_hasType_inv bctx _ args τ hwt
@@ -4884,10 +4940,10 @@ theorem isPolyApp_of_hasType (fctx : FVarCtx) (octx : OpCtx) (pctx : PolyOpCtx)
     have hArgsGen : List.Forall₂
         (fun arg σ =>
           arg ∈ SPMF.support ((match (motive := Nat → LMonoTy → SPMF LExpr') depth with
-                 | 0 => genLExprBase (G := SPMF) fctx octx pctx tvars bctx 0
+                 | 0 => genLExprBase (G := SPMF) maxPolyArity fctx octx pctx tvars bctx 0
                  | n + 1 => fun σ' =>
                      genLExpr (G := SPMF) fctx octx pctx tvars bctx n σ'
-                       maxNumArgs) σ))
+                       maxPolyArity) σ))
         args argTys := by
       -- Join the type of each argument with the completeness premise for that argument.
       clear hEntry hwt hAnnot hArgLen hlenTyped
@@ -4898,7 +4954,7 @@ theorem isPolyApp_of_hasType (fctx : FVarCtx) (octx : OpCtx) (pctx : PolyOpCtx)
         | @cons _ _ _ _ hpre hrestPre =>
           obtain ⟨hnames, hvars, hats, hdepth⟩ := hpre
           exact .cons
-            (mem_genArg_of_baseComplete fctx octx pctx tvars bctx depth σ maxNumArgs arg
+            (mem_genArg_of_baseComplete fctx octx pctx tvars bctx depth σ maxPolyArity arg
               hargWt hnames hvars hats hdepth)
             (ih hrestPre)
     -- Build the existential of `IsPolyApp`.
@@ -5049,7 +5105,7 @@ theorem schemeInstAt_freshening_disjoint
     scheme names no type variable outside its own binders. -/
 def SchemeInstAt (fctx : FVarCtx) (octx : OpCtx) (pctx : PolyOpCtx)
     (bctx : BVarCtx) (τ : LMonoTy) (name : String)
-    (concreteArgTys : List LMonoTy) (maxNumArgs : Nat) : Prop :=
+    (concreteArgTys : List LMonoTy) (maxPolyArity : Nat) : Prop :=
   ∃ (boundVars : List TyIdentifier) (monoTy : LMonoTy)
     (freshBoundVars : List TyIdentifier) (freshMonoTy : LMonoTy)
     (schemeArgTys : List LMonoTy) (retTy : LMonoTy) (k : Nat) (Sm : Lambda.Subst),
@@ -5058,7 +5114,7 @@ def SchemeInstAt (fctx : FVarCtx) (octx : OpCtx) (pctx : PolyOpCtx)
       ((LMonoTy.freeVars τ ++ (generableTypesFromCtx bctx fctx octx).flatMap
         LMonoTy.freeVars).eraseDups) = (freshBoundVars, freshMonoTy) ∧
     decomposeArrow freshMonoTy = (schemeArgTys, retTy) ∧
-    schemeArgTys.length ≤ maxNumArgs ∧
+    schemeArgTys.length ≤ maxPolyArity ∧
     k < schemeArgTys.length + 1 ∧
     -- **The closedness of the scheme.** The body of the scheme names no type variable outside its own
     -- binders. `schemeInstAt_freshening_disjoint` *derives* the two disjointness conditions from this
@@ -5083,11 +5139,11 @@ def SchemeInstAt (fctx : FVarCtx) (octx : OpCtx) (pctx : PolyOpCtx)
     context, is a candidate of `findPolymorphicOps` for every list of sampled types. -/
 theorem findPolymorphicOps_of_schemeInstAt (fctx : FVarCtx) (octx : OpCtx) (pctx : PolyOpCtx)
     (bctx : BVarCtx) (τ : LMonoTy) (name : String) (concreteArgTys : List LMonoTy)
-    (maxNumArgs : Nat) (sampledTys : List LMonoTy)
+    (maxPolyArity : Nat) (sampledTys : List LMonoTy)
     (hgen : generableTypesFromCtx bctx fctx octx ≠ [])
-    (hInst : SchemeInstAt fctx octx pctx bctx τ name concreteArgTys maxNumArgs) :
+    (hInst : SchemeInstAt fctx octx pctx bctx τ name concreteArgTys maxPolyArity) :
     (name, concreteArgTys) ∈ findPolymorphicOps pctx τ
-      (generableTypesFromCtx bctx fctx octx) sampledTys maxNumArgs := by
+      (generableTypesFromCtx bctx fctx octx) sampledTys maxPolyArity := by
   obtain ⟨boundVars, monoTy, freshBoundVars, freshMonoTy, schemeArgTys, retTy, k, Sm,
     hmem, hfresh, hdec, harity, hk, hclosed, hmatch, hdet, hprefix⟩ := hInst
   -- The proof *derives* the two well-formedness conditions from the closedness of the scheme, and
@@ -5111,7 +5167,7 @@ theorem findPolymorphicOps_of_schemeInstAt (fctx : FVarCtx) (octx : OpCtx) (pctx
       freshBoundVars sampledTys hdisjSuffix hmatch hSupat hdet)
   -- Build the membership in `findPolymorphicOps`.
   exact findPolymorphicOps_complete pctx τ _ sampledTys name boundVars monoTy hmem
-      freshBoundVars freshMonoTy schemeArgTys retTy Su concreteArgTys k maxNumArgs
+      freshBoundVars freshMonoTy schemeArgTys retTy Su concreteArgTys k maxPolyArity
       hfresh hdec harity hk hunify (Or.inr hgen) hg2 hcat
 
 /-- **The backward direction with no `hEntry`.**
@@ -5139,7 +5195,7 @@ theorem isPolyApp_of_hasType_specShaped
     (name : String) (annot : LMonoTy) (args : List LExpr')
     (hwt : HasTypeA' bctx (mkApps (.op genLoc ⟨name, ()⟩ (some annot)) args) τ)
     (sampledTys : List LMonoTy) (concreteArgTys : List LMonoTy)
-    (hLen : sampledTys.length = max maxNumArgs (maxBinders pctx))
+    (hLen : sampledTys.length = max maxPolyArity (maxBinders pctx))
     (hValid : ∀ σ ∈ sampledTys,
       ((generableTypesFromCtx bctx fctx octx).length > 0 →
         σ ∈ generableTypesFromCtx bctx fctx octx) ∧
@@ -5154,12 +5210,12 @@ theorem isPolyApp_of_hasType_specShaped
         AllTypesSimple tvars (depth - 1) bctx arg ∧ termDepth bctx arg ≤ depth - 1)
       args concreteArgTys)
     (hgen : generableTypesFromCtx bctx fctx octx ≠ [])
-    (hInst : SchemeInstAt fctx octx pctx bctx τ name concreteArgTys maxNumArgs) :
-    IsPolyApp fctx octx pctx tvars bctx depth τ maxNumArgs
+    (hInst : SchemeInstAt fctx octx pctx bctx τ name concreteArgTys maxPolyArity) :
+    IsPolyApp fctx octx pctx tvars bctx depth τ maxPolyArity
       (mkApps (.op genLoc ⟨name, ()⟩ (some annot)) args) := by
   have hEntry : (name, concreteArgTys) ∈ findPolymorphicOps pctx τ
-      (generableTypesFromCtx bctx fctx octx) sampledTys maxNumArgs :=
-    findPolymorphicOps_of_schemeInstAt fctx octx pctx bctx τ name concreteArgTys maxNumArgs
+      (generableTypesFromCtx bctx fctx octx) sampledTys maxPolyArity :=
+    findPolymorphicOps_of_schemeInstAt fctx octx pctx bctx τ name concreteArgTys maxPolyArity
       sampledTys hgen hInst
   -- Apply the backward direction in its `hEntry` form.
   exact isPolyApp_of_hasType fctx octx pctx tvars bctx depth τ name annot args hwt
@@ -5173,13 +5229,13 @@ theorem isPolyApp_of_hasType_specShaped
     each such expression, because the Indir rule changes the distribution and not the support. -/
 theorem genLExpr_complete (fctx : FVarCtx) (octx : OpCtx) (pctx : PolyOpCtx)
     (tvars : List TyIdentifier) (bctx : BVarCtx) (depth : Nat) (τ : LMonoTy)
-    (maxNumArgs : Nat)
+    (maxPolyArity : Nat)
     (e : LExpr')
     (he : (HasTypeA' bctx e τ ∧ emptyNames e ∧ allVarsInCtx fctx octx e ∧
             AllTypesSimple tvars depth bctx e ∧ termDepth bctx e ≤ depth)
-          ∨ IsPolyApp fctx octx pctx tvars bctx depth τ maxNumArgs e) :
+          ∨ IsPolyApp fctx octx pctx tvars bctx depth τ maxPolyArity e) :
     e ∈ SPMF.support
-      (genLExpr (G := SPMF) fctx octx pctx tvars bctx depth τ maxNumArgs) := by
+      (genLExpr (G := SPMF) fctx octx pctx tvars bctx depth τ maxPolyArity) := by
   unfold genLExpr
   simp only [SPMF.mem_support_dite_iff]
   -- `genLExprBase` has the weight 1 in the `frequency` of two elements. Both it and `genIndirPoly` are
@@ -5188,8 +5244,8 @@ theorem genLExpr_complete (fctx : FVarCtx) (octx : OpCtx) (pctx : PolyOpCtx)
   -- the `pick` between the two Indir rules has the weight 9.
   rcases he with ⟨hwt, hnames, hvars, hats, hdepth⟩ | ⟨sampledTys, name, concreteArgTys, args, hLen, hValid, hEntry, hArgs, rfl⟩
   · -- Case 1: route through genLExprBase (reachable in both dite branches)
-    have hbase := genLExprBase_complete fctx octx pctx tvars bctx depth τ e hwt hnames hvars
-      hats hdepth
+    have hbase := genLExprBase_complete (maxPolyArity := maxPolyArity) fctx octx pctx tvars bctx
+      depth τ e hwt hnames hvars hats hdepth
     by_cases hops : (findOpsInCtx octx τ).length > 0
     · refine Or.inl ⟨hops, ?_⟩
       rw [mem_support_frequency_iff]
@@ -5200,7 +5256,7 @@ theorem genLExpr_complete (fctx : FVarCtx) (octx : OpCtx) (pctx : PolyOpCtx)
     -- argument position at this depth. Therefore it *is* the witness for `genArg` that the completeness of
     -- `genIndirPoly` needs.
     have hindirpoly := genIndirPoly_complete fctx octx pctx tvars bctx depth τ
-      maxNumArgs sampledTys hLen hValid name concreteArgTys hEntry _ args hArgs
+      maxPolyArity sampledTys hLen hValid name concreteArgTys hEntry _ args hArgs
     by_cases hops : (findOpsInCtx octx τ).length > 0
     · refine Or.inl ⟨hops, ?_⟩
       rw [mem_support_frequency_iff]
@@ -5246,14 +5302,14 @@ theorem genLExpr_complete_poly_specShaped
     (name : String) (annot : LMonoTy) (args : List LExpr')
     (hwt : HasTypeA' bctx (mkApps (.op genLoc ⟨name, ()⟩ (some annot)) args) τ)
     (sampledTys : List LMonoTy) (concreteArgTys : List LMonoTy)
-    (hLen : sampledTys.length = max maxNumArgs (maxBinders pctx))
+    (hLen : sampledTys.length = max maxPolyArity (maxBinders pctx))
     (hValid : ∀ σ ∈ sampledTys,
       ((generableTypesFromCtx bctx fctx octx).length > 0 →
         σ ∈ generableTypesFromCtx bctx fctx octx) ∧
       (¬((generableTypesFromCtx bctx fctx octx).length > 0) →
         σ ∈ SPMF.support (pickBaseType (G := SPMF))))
     (hEntry : (name, concreteArgTys) ∈ findPolymorphicOps pctx τ
-      (generableTypesFromCtx bctx fctx octx) sampledTys maxNumArgs)
+      (generableTypesFromCtx bctx fctx octx) sampledTys maxPolyArity)
     (hAnnot : annot = concreteArgTys.foldr (fun σ acc => LMonoTy.arrow σ acc) τ)
     (hArgLen : args.length = concreteArgTys.length)
     -- The depth budget is `depth - 1`, because each argument comes from the generator at the smaller
@@ -5264,8 +5320,8 @@ theorem genLExpr_complete_poly_specShaped
       args concreteArgTys) :
     (mkApps (.op genLoc ⟨name, ()⟩ (some annot)) args)
       ∈ SPMF.support
-        (genLExpr (G := SPMF) fctx octx pctx tvars bctx depth τ maxNumArgs) :=
-  genLExpr_complete fctx octx pctx tvars bctx depth τ maxNumArgs _
+        (genLExpr (G := SPMF) fctx octx pctx tvars bctx depth τ maxPolyArity) :=
+  genLExpr_complete fctx octx pctx tvars bctx depth τ maxPolyArity _
     (Or.inr (isPolyApp_of_hasType fctx octx pctx tvars bctx depth τ name annot args
       hwt sampledTys concreteArgTys hLen hValid hEntry hAnnot hArgLen hArgsComplete))
 
@@ -5312,7 +5368,7 @@ theorem genLExpr_complete_poly_fullySpecShaped
     (name : String) (annot : LMonoTy) (args : List LExpr')
     (hwt : HasTypeA' bctx (mkApps (.op genLoc ⟨name, ()⟩ (some annot)) args) τ)
     (sampledTys : List LMonoTy) (concreteArgTys : List LMonoTy)
-    (hLen : sampledTys.length = max maxNumArgs (maxBinders pctx))
+    (hLen : sampledTys.length = max maxPolyArity (maxBinders pctx))
     (hValid : ∀ σ ∈ sampledTys,
       ((generableTypesFromCtx bctx fctx octx).length > 0 →
         σ ∈ generableTypesFromCtx bctx fctx octx) ∧
@@ -5327,11 +5383,11 @@ theorem genLExpr_complete_poly_fullySpecShaped
         AllTypesSimple tvars (depth - 1) bctx arg ∧ termDepth bctx arg ≤ depth - 1)
       args concreteArgTys)
     (hgen : generableTypesFromCtx bctx fctx octx ≠ [])
-    (hInst : SchemeInstAt fctx octx pctx bctx τ name concreteArgTys maxNumArgs) :
+    (hInst : SchemeInstAt fctx octx pctx bctx τ name concreteArgTys maxPolyArity) :
     (mkApps (.op genLoc ⟨name, ()⟩ (some annot)) args)
       ∈ SPMF.support
-        (genLExpr (G := SPMF) fctx octx pctx tvars bctx depth τ maxNumArgs) :=
-  genLExpr_complete fctx octx pctx tvars bctx depth τ maxNumArgs _
+        (genLExpr (G := SPMF) fctx octx pctx tvars bctx depth τ maxPolyArity) :=
+  genLExpr_complete fctx octx pctx tvars bctx depth τ maxPolyArity _
     (Or.inr (isPolyApp_of_hasType_specShaped fctx octx pctx tvars bctx depth τ
       name annot args hwt sampledTys concreteArgTys hLen hValid hAnnot hArgLen
       hArgsComplete hgen hInst))
@@ -5367,7 +5423,7 @@ theorem genLExprBase_complete_polyApp (fctx : FVarCtx) (octx : OpCtx)
     (pctx : PolyOpCtx) (tvars : List TyIdentifier)
     (bctx : BVarCtx) (n : Nat)
     (sampledTys : List LMonoTy)
-    (hSampledLen : sampledTys.length = max 3 (maxBinders pctx))
+    (hSampledLen : sampledTys.length = max maxPolyArity (maxBinders pctx))
     (hSampledValid : ∀ σ ∈ sampledTys,
       ((generableTypesFromCtx bctx fctx octx).length > 0 →
         σ ∈ generableTypesFromCtx bctx fctx octx) ∧
@@ -5375,22 +5431,23 @@ theorem genLExprBase_complete_polyApp (fctx : FVarCtx) (octx : OpCtx)
         σ ∈ SPMF.support (pickBaseType (G := SPMF))))
     (name : String) (concreteArgTys : List LMonoTy)
     (hEntry : (name, concreteArgTys) ∈ findPolymorphicOps pctx .bool
-      (generableTypesFromCtx bctx fctx octx) sampledTys 3)
+      (generableTypesFromCtx bctx fctx octx) sampledTys maxPolyArity)
     (args : List LExpr')
     (hArgs : List.Forall₂
       (fun arg σ => arg ∈ SPMF.support
-        (genLExprBase (G := SPMF) fctx octx pctx tvars bctx n σ)) args concreteArgTys) :
+        (genLExprBase (G := SPMF) maxPolyArity fctx octx pctx tvars bctx n σ))
+      args concreteArgTys) :
     mkApps (.op genLoc ⟨name, ()⟩
       (some (concreteArgTys.foldr (fun σ acc => LMonoTy.arrow σ acc) .bool))) args
       ∈ SPMF.support
-        (genLExprBase (G := SPMF) fctx octx pctx tvars bctx (n + 1) .bool) := by
+        (genLExprBase (G := SPMF) maxPolyArity fctx octx pctx tvars bctx (n + 1) .bool) := by
   -- First, the term is in the support of `genIndirPolyCore`, at the argument generator that the branch
   -- gives.
   have hcore : mkApps (.op genLoc ⟨name, ()⟩
       (some (concreteArgTys.foldr (fun σ acc => LMonoTy.arrow σ acc) LMonoTy.bool))) args
       ∈ SPMF.support (genIndirPolyCore (G := SPMF) fctx octx pctx bctx .bool
-          (genLExprBase fctx octx pctx tvars bctx n)
-          (genLExprBase fctx octx pctx tvars bctx n .bool) 3) := by
+          (genLExprBase maxPolyArity fctx octx pctx tvars bctx n)
+          (genLExprBase maxPolyArity fctx octx pctx tvars bctx n .bool) maxPolyArity) := by
     unfold genIndirPolyCore
     simp only [SPMF.mem_support_bind_iff, SPMF.mem_support_pure_iff, SPMF.mem_support_dite_iff]
     refine ⟨sampledTys, sampledTys_mem_support _ _ _ hSampledLen hSampledValid, ?_⟩
@@ -5405,8 +5462,9 @@ theorem genLExprBase_complete_polyApp (fctx : FVarCtx) (octx : OpCtx)
   simp only [genLExprBase]
   rw [mem_support_frequency_iff]
   refine ⟨4, fun () => genIndirPolyCore fctx octx pctx bctx LMonoTy.bool
-    (genLExprBase fctx octx pctx tvars bctx n)
-    (genLExprBase fctx octx pctx tvars bctx n LMonoTy.bool) 3, ?_, by omega, hcore⟩
+    (genLExprBase maxPolyArity fctx octx pctx tvars bctx n)
+    (genLExprBase maxPolyArity fctx octx pctx tvars bctx n LMonoTy.bool) maxPolyArity, ?_, by omega,
+    hcore⟩
   simp only [List.mem_cons, List.mem_nil_iff, Prod.mk.injEq, or_false]
   -- The IndirPoly entry is the last element of the list of eleven branches.
   right; right; right; right; right; right; right; right; right; right
@@ -5420,21 +5478,21 @@ theorem genLExprBase_polyApp_under_ite (fctx : FVarCtx) (octx : OpCtx)
     (pctx : PolyOpCtx) (tvars : List TyIdentifier)
     (bctx : BVarCtx) (n : Nat)
     (c : LExpr') (hc : c ∈ SPMF.support
-      (genLExprBase (G := SPMF) fctx octx pctx tvars bctx n .bool))
+      (genLExprBase (G := SPMF) maxPolyArity fctx octx pctx tvars bctx n .bool))
     (polyApp : LExpr')
     (hpoly : polyApp ∈ SPMF.support
-      (genLExprBase (G := SPMF) fctx octx pctx tvars bctx n .bool))
+      (genLExprBase (G := SPMF) maxPolyArity fctx octx pctx tvars bctx n .bool))
     (elseArm : LExpr') (helse : elseArm ∈ SPMF.support
-      (genLExprBase (G := SPMF) fctx octx pctx tvars bctx n .bool)) :
+      (genLExprBase (G := SPMF) maxPolyArity fctx octx pctx tvars bctx n .bool)) :
     (.ite genLoc c polyApp elseArm : LExpr')
       ∈ SPMF.support
-        (genLExprBase (G := SPMF) fctx octx pctx tvars bctx (n + 1) .bool) := by
+        (genLExprBase (G := SPMF) maxPolyArity fctx octx pctx tvars bctx (n + 1) .bool) := by
   rw [norm_bool]
   simp only [genLExprBase]
   rw [mem_support_frequency_iff]
-  refine ⟨2, fun () => genIte (genLExprBase fctx octx pctx tvars bctx n LMonoTy.bool)
-    (genLExprBase fctx octx pctx tvars bctx n LMonoTy.bool)
-    (genLExprBase fctx octx pctx tvars bctx n LMonoTy.bool), ?_, by omega, ?_⟩
+  refine ⟨2, fun () => genIte (genLExprBase maxPolyArity fctx octx pctx tvars bctx n LMonoTy.bool)
+    (genLExprBase maxPolyArity fctx octx pctx tvars bctx n LMonoTy.bool)
+    (genLExprBase maxPolyArity fctx octx pctx tvars bctx n LMonoTy.bool), ?_, by omega, ?_⟩
   · simp only [List.mem_cons, List.mem_nil_iff, Prod.mk.injEq, or_false]
     right; right; left; trivial
   · simp only [genIte, SPMF.mem_support_bind_iff, SPMF.mem_support_pure_iff]
@@ -5454,28 +5512,30 @@ theorem genLExprBase_polyApp_under_quant (fctx : FVarCtx) (octx : OpCtx)
     (hτ_tr_gen : τ_tr ∈ SPMF.support
       (genGenerableTy (G := SPMF) fctx octx tvars bctx n))
     (tr : LExpr') (htr : tr ∈ SPMF.support
-      (genLExprBase (G := SPMF) fctx octx pctx tvars (τ' :: bctx) n τ_tr))
+      (genLExprBase (G := SPMF) maxPolyArity fctx octx pctx tvars (τ' :: bctx) n τ_tr))
     (body : LExpr') (hbody : body ∈ SPMF.support
-      (genLExprBase (G := SPMF) fctx octx pctx tvars (τ' :: bctx) n .bool)) :
+      (genLExprBase (G := SPMF) maxPolyArity fctx octx pctx tvars (τ' :: bctx) n .bool)) :
     (.quant genLoc k "" (some τ') tr body : LExpr')
       ∈ SPMF.support
-        (genLExprBase (G := SPMF) fctx octx pctx tvars bctx (n + 1) .bool) := by
+        (genLExprBase (G := SPMF) maxPolyArity fctx octx pctx tvars bctx (n + 1) .bool) := by
   rw [norm_bool]
   simp only [genLExprBase]
   rw [mem_support_frequency_iff]
   cases k with
   | all =>
     refine ⟨2, fun () => genQuant .all (genGenerableTy fctx octx tvars bctx n)
-      (fun t => genLExprBase fctx octx pctx tvars (t :: bctx) n)
-      (fun t => genLExprBase fctx octx pctx tvars (t :: bctx) n LMonoTy.bool), ?_, by omega, ?_⟩
+      (fun t => genLExprBase maxPolyArity fctx octx pctx tvars (t :: bctx) n)
+      (fun t => genLExprBase maxPolyArity fctx octx pctx tvars (t :: bctx) n LMonoTy.bool), ?_,
+          by omega, ?_⟩
     · simp only [List.mem_cons, List.mem_nil_iff, Prod.mk.injEq, or_false]
       right; right; right; right; left; trivial
     · simp only [genQuant, SPMF.mem_support_bind_iff, SPMF.mem_support_pure_iff]
       exact ⟨τ', hτ'gen, τ_tr, hτ_tr_gen, tr, htr, body, hbody, rfl⟩
   | exist =>
     refine ⟨2, fun () => genQuant .exist (genGenerableTy fctx octx tvars bctx n)
-      (fun t => genLExprBase fctx octx pctx tvars (t :: bctx) n)
-      (fun t => genLExprBase fctx octx pctx tvars (t :: bctx) n LMonoTy.bool), ?_, by omega, ?_⟩
+      (fun t => genLExprBase maxPolyArity fctx octx pctx tvars (t :: bctx) n)
+      (fun t => genLExprBase maxPolyArity fctx octx pctx tvars (t :: bctx) n LMonoTy.bool), ?_,
+          by omega, ?_⟩
     · simp only [List.mem_cons, List.mem_nil_iff, Prod.mk.injEq, or_false]
       right; right; right; right; right; left; trivial
     · simp only [genQuant, SPMF.mem_support_bind_iff, SPMF.mem_support_pure_iff]
@@ -5559,7 +5619,7 @@ theorem genLExprBase_complete_exists (fctx : FVarCtx) (octx : OpCtx) (pctx : Pol
     (hvars : allVarsInCtx fctx octx e)
     (hats : ∃ m, AllTypesSimple tvars m bctx e) :
     ∃ depth, e ∈ SPMF.support
-      (genLExprBase (G := SPMF) fctx octx pctx tvars bctx depth τ) := by
+      (genLExprBase (G := SPMF) maxPolyArity fctx octx pctx tvars bctx depth τ) := by
   obtain ⟨m, hm⟩ := hats
   refine ⟨max m (termDepth bctx e), ?_⟩
   exact genLExprBase_complete fctx octx pctx tvars bctx (max m (termDepth bctx e)) τ e hwt
@@ -5578,15 +5638,15 @@ theorem genLExprBase_complete_exists (fctx : FVarCtx) (octx : OpCtx) (pctx : Pol
     each position of a subterm, or use one of the wrappers at the level of the specification. -/
 theorem genLExpr_complete_exists (fctx : FVarCtx) (octx : OpCtx) (pctx : PolyOpCtx)
     (tvars : List TyIdentifier) (bctx : BVarCtx) (τ : LMonoTy)
-    (maxNumArgs : Nat) (e : LExpr')
+    (maxPolyArity : Nat) (e : LExpr')
     (hwt : HasTypeA' bctx e τ)
     (hnames : emptyNames e)
     (hvars : allVarsInCtx fctx octx e)
     (hats : ∃ m, AllTypesSimple tvars m bctx e) :
     ∃ depth, e ∈ SPMF.support
-      (genLExpr (G := SPMF) fctx octx pctx tvars bctx depth τ maxNumArgs) := by
+      (genLExpr (G := SPMF) fctx octx pctx tvars bctx depth τ maxPolyArity) := by
   obtain ⟨m, hm⟩ := hats
   refine ⟨max m (termDepth bctx e), ?_⟩
-  exact genLExpr_complete fctx octx pctx tvars bctx (max m (termDepth bctx e)) τ maxNumArgs e
+  exact genLExpr_complete fctx octx pctx tvars bctx (max m (termDepth bctx e)) τ maxPolyArity e
     (Or.inl ⟨hwt, hnames, hvars,
       allTypesSimple_mono_le tvars m _ bctx e (by omega) hm, by omega⟩)

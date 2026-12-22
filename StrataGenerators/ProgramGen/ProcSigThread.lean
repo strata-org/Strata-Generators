@@ -40,7 +40,7 @@ open StrataGenerators.Procedure StrataGenerators.Stmt
 
 namespace ProgramGen
 
-variable {maxStmtSeqLen : Nat}
+variable {maxStmtSeqLen : Nat} {maxPolyArity : Nat}
 
 /-! ## `find?` under append -/
 
@@ -146,7 +146,8 @@ def procSigOf (p : Procedure) (M I O : @LMonoTySignature Unit) :
 theorem genProcedure_sig_decomp {octx : OpCtx} {pctx : PolyOpCtx} {procs : ProcSigCtx}
     {C : LContext CoreLParams} {Γ : TContext Unit} {size len : Nat} {p : Procedure}
     (hp : p ∈ SPMF.support
-      (genProcedure (G := SPMF) octx procs C Γ size len pctx maxStmtSeqLen)) :
+      (genProcedure (G := SPMF) (maxPolyArity := maxPolyArity) octx procs C Γ size len pctx
+          maxStmtSeqLen)) :
     ∃ M I O : @LMonoTySignature Unit,
       p.header.inputs = M ++ I ∧ p.header.outputs = M ++ O ∧
       (∀ i (hi : i < I.keys.length), (M ++ O).keys.contains (I.keys[i]'hi) = false) ∧
@@ -351,7 +352,8 @@ theorem genProcedure_commonPrefix_decomp {octx : OpCtx} {pctx : PolyOpCtx}
     {procs : ProcSigCtx}
     {C : LContext CoreLParams} {Γ : TContext Unit} {size len : Nat} {p : Procedure}
     (hp : p ∈ SPMF.support
-      (genProcedure (G := SPMF) octx procs C Γ size len pctx maxStmtSeqLen)) :
+      (genProcedure (G := SPMF) (maxPolyArity := maxPolyArity) octx procs C Γ size len pctx
+          maxStmtSeqLen)) :
     ∃ M I O : @LMonoTySignature Unit,
       ProgramGen.commonPrefix p.header.inputs p.header.outputs = M ∧
       p.header.inputs.drop M.length = I ∧
@@ -397,17 +399,18 @@ theorem genDeclStep_procs_step {s s' : GenState} {b : Bounds} {ds : List Decl}
   walk [(true_law (genAbstractType (G := SPMF) s.reserved b.maxTyConArity)).obs,
     fun r k => (true_law (DatatypeGen.genFreshNames (G := SPMF) r k)).obs,
     fun tp => (true_law (genNonRecursiveArgTy (G := SPMF) s.baseTypes s.tyCons tp b.tySize)).obs,
-    (true_law (genAxiom (G := SPMF) s.octx s.pctx s.reserved b.exprDepth)).obs,
+    (true_law (genAxiom (G := SPMF) (maxPolyArity := b.maxPolyArity) s.octx s.pctx s.reserved
+        b.exprDepth)).obs,
     (true_law (genDistinctAssertion (G := SPMF) s.baseTypes s.tyCons s.reserved
       b.maxDistinctVars b.tySize)).obs,
     (true_law (genMutuallyRecursiveDatatypes (G := SPMF) s.baseTypes (s.tyCons ++ s.dtCons)
       b.maxExtraDatatypes b.maxTyParams b.maxExtraBaseConstrs b.maxRecConstrs
       b.maxArgs b.maxDatatypeSize s.reserved)).obs,
-    (true_law (genFunction (G := SPMF) [] s.octx b.funcDepth (s.bodyPctx b.allBodyPolyOps)
-      (fun _ => false) s.dtCons)).obs,
+    (true_law (genFunction (G := SPMF) (maxPolyArity := b.maxPolyArity) [] s.octx b.funcDepth
+      (s.bodyPctx b.allBodyPolyOps) (fun _ => false) s.dtCons)).obs,
     (true_law (genDeclName (G := SPMF) s.reserved)).obs,
-    (isSoundFor_self_support (genProcedure (G := SPMF) s.octx s.procs s.C s.Γ b.procSize
-      b.procLen (s.bodyPctx b.allBodyPolyOps) b.maxStmtSeqLen)).obs,
+    (isSoundFor_self_support (genProcedure (G := SPMF) (maxPolyArity := b.maxPolyArity) s.octx
+      s.procs s.C s.Γ b.procSize b.procLen (s.bodyPctx b.allBodyPolyOps) b.maxStmtSeqLen)).obs,
     hR.obs]
   all_goals try first
     | exact .inl rfl
@@ -417,7 +420,7 @@ theorem genDeclStep_procs_step {s s' : GenState} {b : Bounds} {ds : List Decl}
   -- The procedure step: renaming leaves `inputs`/`outputs`/`typeArgs` alone, so the
   -- decomposition recovered from the drawn procedure is the renamed procedure's too.
   obtain ⟨M, I, O, hcp, hdI, hdO, hins, houts, hdisj, hnd⟩ :=
-    genProcedure_commonPrefix_decomp ‹_ ∈ SPMF.support (genProcedure _ _ _ _ _ _ _ _)›
+    genProcedure_commonPrefix_decomp ‹_ ∈ SPMF.support (genProcedure _ _ _ _ _ _ _ _ _)›
   refine .inr ⟨_, _, rfl, rfl, ?_, ?_, ?_, ?_, ?_, ?_⟩
   · rfl
   · rfl

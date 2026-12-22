@@ -22,6 +22,8 @@ free-variable context.
 `[].toFVarCtx` is `[]`, whose names are empty, so a fresh name avoids the free variables.
 -/
 
+variable {maxPolyArity : Nat}
+
 /-- A fresh name never equals a free variable of an expression that the generator makes at
     `ctx.toFVarCtx`. That context is the free-variable context that the command generators build
     from the current scope. Each generated free variable is a name of `ctx.toFVarCtx`, and
@@ -30,7 +32,7 @@ free-variable context.
     for *each* `ctx`. -/
 theorem freshNamesDisjointFromExprs_toFVarCtx (octx : OpCtx) (tvars : List TyIdentifier)
     (ctx : VarCtx) (depth : Nat) (pctx : PolyOpCtx := []) :
-    FreshNamesDisjointFromExprs ctx.toFVarCtx octx tvars ctx depth pctx := by
+    FreshNamesDisjointFromExprs maxPolyArity ctx.toFVarCtx octx tvars ctx depth pctx := by
   intro name hname τ e he hmem
   -- The free variables of the generated expression are a subset of the identifier keys of
   -- `ctx.toFVarCtx`.
@@ -62,7 +64,7 @@ theorem freshNamesDisjointFromExprs_toFVarCtx (octx : OpCtx) (tvars : List TyIde
     serves a caller that speaks of `fctx = []`. -/
 theorem freshNamesDisjointFromExprs_nil (octx : OpCtx) (tvars : List TyIdentifier)
     (ctx : VarCtx) (depth : Nat) :
-    FreshNamesDisjointFromExprs [] octx tvars ctx depth := by
+    FreshNamesDisjointFromExprs maxPolyArity [] octx tvars ctx depth := by
   intro name _ τ e he
   have hnil : LExpr.getVars e = [] :=
     Lambda.LExpr.genLExpr_no_fvars octx [] tvars [] depth τ e he
@@ -81,7 +83,8 @@ theorem genCmd_sound_nil
     (hFun : Map.Functional ctx)
     (r : GenCmdResult)
     (hr : r ∈ SPMF.support
-      (genCmd (G := SPMF) octx tvars immutableVars ctx depth [] avoid C.knownTypes)) :
+      (genCmd (G := SPMF) (maxPolyArity := maxPolyArity) octx tvars immutableVars ctx depth []
+        avoid C.knownTypes)) :
     ∃ ts', CmdWellTyped C Γ.types r.cmd ts' :=
   genCmd_sound octx tvars immutableVars ctx depth C Γ hops hCorr hFun
     (freshNamesDisjointFromExprs_toFVarCtx octx tvars ctx depth) r hr
@@ -96,7 +99,7 @@ def genCmdSoundEnv_nil
     (toTCtx_insert : ∀ ctx (x : Identifier Unit) mty,
       TContext.Equiv (T := CoreLParams) (toTCtx (ctx.insert x mty))
         { toTCtx ctx with types := (toTCtx ctx).types.insert x (.forAll [] mty) }) :
-    GenCmdSoundEnv octx tvars depth C where
+    GenCmdSoundEnv maxPolyArity octx tvars depth C where
   toTCtx := toTCtx
   corr := corr
   freshDisjoint := fun ctx => freshNamesDisjointFromExprs_toFVarCtx octx tvars ctx depth
@@ -109,11 +112,12 @@ theorem genCmds_sound_nil
     (octx : OpCtx) (tvars : List TyIdentifier)
     (immutableVars : List (Identifier Unit)) (ctx : VarCtx) (depth : Nat) (n : Nat)
     (C : LContext CoreLParams)
-    (env : GenCmdSoundEnv octx tvars depth C) {avoid : List String}
+    (env : GenCmdSoundEnv maxPolyArity octx tvars depth C) {avoid : List String}
     (hops : StrataGenerators.AnnotFacts.ExprCtxOk C [] [] octx [])
     (hFun : Map.Functional ctx)
     (result : List (Cmd Expression) × VarCtx)
     (hr : result ∈ SPMF.support
-      (genCmds (G := SPMF) octx tvars immutableVars ctx depth n avoid C.knownTypes)) :
+      (genCmds (G := SPMF) (maxPolyArity := maxPolyArity) octx tvars immutableVars ctx depth n
+        avoid C.knownTypes)) :
     CmdsWellTyped C (env.toTCtx ctx).types result.1 (env.toTCtx result.2).types :=
   genCmds_sound octx tvars immutableVars ctx depth n C env hops hFun result hr

@@ -149,17 +149,17 @@ theorem genLExpr_retryCont_ext [_root_.Gen G]
     (retryCont retryCont' : (LMonoTy → G LExpr') → (LMonoTy → G LExpr'))
     (hext : ∀ (g : LMonoTy → G LExpr') (σ : LMonoTy), retryCont g σ = retryCont' g σ)
     (fctx : FVarCtx) (octx : OpCtx) (pctx : PolyOpCtx) (tvars : List TyIdentifier)
-    (bctx : BVarCtx) (depth : Nat) (τ : LMonoTy) (maxNumArgs : Nat) :
-    genLExpr fctx octx pctx tvars bctx depth τ maxNumArgs retryCont
-      = genLExpr fctx octx pctx tvars bctx depth τ maxNumArgs retryCont' := by
+    (bctx : BVarCtx) (depth : Nat) (τ : LMonoTy) (maxPolyArity : Nat) :
+    genLExpr fctx octx pctx tvars bctx depth τ maxPolyArity retryCont
+      = genLExpr fctx octx pctx tvars bctx depth τ maxPolyArity retryCont' := by
   induction depth generalizing τ with
   | zero =>
     unfold genLExpr
     simp only [funext (hext _)]
   | succ n ih =>
     unfold genLExpr
-    have hrec : (fun σ => genLExpr fctx octx pctx tvars bctx n σ maxNumArgs retryCont)
-              = (fun σ => genLExpr fctx octx pctx tvars bctx n σ maxNumArgs retryCont') := by
+    have hrec : (fun σ => genLExpr fctx octx pctx tvars bctx n σ maxPolyArity retryCont)
+              = (fun σ => genLExpr fctx octx pctx tvars bctx n σ maxPolyArity retryCont') := by
       funext σ; exact ih σ
     simp only [funext (hext _), hrec]
 
@@ -173,10 +173,10 @@ theorem genLExpr_retryCont_id [_root_.Gen G]
     (retryCont : (LMonoTy → G LExpr') → (LMonoTy → G LExpr'))
     (hid : ∀ (g : LMonoTy → G LExpr') (σ : LMonoTy), retryCont g σ = g σ)
     (fctx : FVarCtx) (octx : OpCtx) (pctx : PolyOpCtx) (tvars : List TyIdentifier)
-    (bctx : BVarCtx) (depth : Nat) (τ : LMonoTy) (maxNumArgs : Nat) :
-    genLExpr fctx octx pctx tvars bctx depth τ maxNumArgs retryCont
-      = genLExpr fctx octx pctx tvars bctx depth τ maxNumArgs id :=
-  genLExpr_retryCont_ext retryCont id hid fctx octx pctx tvars bctx depth τ maxNumArgs
+    (bctx : BVarCtx) (depth : Nat) (τ : LMonoTy) (maxPolyArity : Nat) :
+    genLExpr fctx octx pctx tvars bctx depth τ maxPolyArity retryCont
+      = genLExpr fctx octx pctx tvars bctx depth τ maxPolyArity id :=
+  genLExpr_retryCont_ext retryCont id hid fctx octx pctx tvars bctx depth τ maxPolyArity
 
 /-! ## Part 3: the main results -/
 
@@ -188,25 +188,26 @@ theorem genLExpr_setSupport_retryCont
     (retryCont : (LMonoTy → SPMF LExpr') → (LMonoTy → SPMF LExpr'))
     (hid : ∀ (g : LMonoTy → SPMF LExpr') (σ : LMonoTy), retryCont g σ = g σ)
     (fctx : FVarCtx) (octx : OpCtx) (pctx : PolyOpCtx) (tvars : List TyIdentifier)
-    (bctx : BVarCtx) (depth : Nat) (τ : LMonoTy) (maxNumArgs : Nat) :
+    (bctx : BVarCtx) (depth : Nat) (τ : LMonoTy) (maxPolyArity : Nat) :
     SPMF.support
-        (genLExpr (G := SPMF) fctx octx pctx tvars bctx depth τ maxNumArgs retryCont)
+        (genLExpr (G := SPMF) fctx octx pctx tvars bctx depth τ maxPolyArity retryCont)
       = SPMF.support
-        (genLExpr (G := SPMF) fctx octx pctx tvars bctx depth τ maxNumArgs id) := by
+        (genLExpr (G := SPMF) fctx octx pctx tvars bctx depth τ maxPolyArity id) := by
   rw [genLExpr_retryCont_id retryCont hid]
 
 /-- **The executable statement about the generator for an argument.** The generator that
     `genLExpr` uses in production retries, and it reaches exactly what the plain
     generator reaches, at each depth.
 
-    This theorem covers the lowest depth, which is `genLExprBase`. The theorem below
-    covers the recursive case. `retryCont` applies to those two generators only. -/
-theorem genLExpr_runSupport_retryGenArg_base (n : Nat)
+    This theorem covers depth 0 (`genLExprBase`) and `genLExpr_runSupport_retryGenArg_rec` the
+    recursive case; `retryCont` applies to those two only. -/
+theorem genLExpr_runSupport_retryGenArg_base (n maxPolyArity : Nat)
     (fctx : FVarCtx) (octx : OpCtx) (tvars : List TyIdentifier)
     (bctx : BVarCtx) (τ : LMonoTy) (size : ULift Nat) :
     runSupport (retryGenArg n
-        (genLExprBase (G := Plausible.Gen) fctx octx pctx tvars bctx 0) τ) size
-      = runSupport (genLExprBase (G := Plausible.Gen) fctx octx pctx tvars bctx 0 τ) size :=
+        (genLExprBase (G := Plausible.Gen) maxPolyArity fctx octx pctx tvars bctx 0) τ) size
+      = runSupport (genLExprBase (G := Plausible.Gen) maxPolyArity fctx octx pctx tvars bctx 0 τ)
+          size :=
   runSupport_retryGenArg n _ τ size
 
 /-- The same claim for the recursive case. At depth `n + 1` the generator for an argument
@@ -215,14 +216,14 @@ theorem genLExpr_runSupport_retryGenArg_base (n : Nat)
     position where `retryCont` applies. -/
 theorem genLExpr_runSupport_retryGenArg_rec (fuel : Nat)
     (fctx : FVarCtx) (octx : OpCtx) (pctx : PolyOpCtx) (tvars : List TyIdentifier)
-    (bctx : BVarCtx) (n : Nat) (maxNumArgs : Nat)
+    (bctx : BVarCtx) (n : Nat) (maxPolyArity : Nat)
     (retryCont : (LMonoTy → Plausible.Gen LExpr') → (LMonoTy → Plausible.Gen LExpr'))
     (τ : LMonoTy) (size : ULift Nat) :
     runSupport (retryGenArg fuel
         (fun σ => genLExpr (G := Plausible.Gen) fctx octx pctx tvars bctx n σ
-                    maxNumArgs retryCont) τ) size
+                    maxPolyArity retryCont) τ) size
       = runSupport (genLExpr (G := Plausible.Gen) fctx octx pctx tvars bctx n τ
-                      maxNumArgs retryCont) size :=
+                      maxPolyArity retryCont) size :=
   runSupport_retryGenArg fuel _ τ size
 
 /-! ## What this module proves, and what it does not
@@ -262,13 +263,13 @@ theorem genLExpr_sound_retryCont
     (hid : ∀ (g : LMonoTy → SPMF LExpr') (σ : LMonoTy), retryCont g σ = g σ)
     (fctx : FVarCtx) (octx : OpCtx) (pctx : PolyOpCtx)
     (tvars : List TyIdentifier) (bctx : BVarCtx) (depth : Nat) (τ : LMonoTy)
-    (maxNumArgs : Nat) (e : LExpr')
+    (maxPolyArity : Nat) (e : LExpr')
     (he : e ∈ SPMF.support
-      (genLExpr (G := SPMF) fctx octx pctx tvars bctx depth τ maxNumArgs
+      (genLExpr (G := SPMF) fctx octx pctx tvars bctx depth τ maxPolyArity
         retryCont)) :
     HasTypeA' bctx e τ := by
   rw [genLExpr_setSupport_retryCont retryCont hid] at he
-  exact genLExpr_sound fctx octx pctx tvars bctx depth τ maxNumArgs e he
+  exact genLExpr_sound fctx octx pctx tvars bctx depth τ maxPolyArity e he
 
 /-- Completeness also holds for such a `retryCont`: no term becomes unreachable. The
     support is *literally* unchanged, so the completeness theorem applies without a
@@ -278,14 +279,14 @@ theorem genLExpr_complete_retryCont
     (hid : ∀ (g : LMonoTy → SPMF LExpr') (σ : LMonoTy), retryCont g σ = g σ)
     (fctx : FVarCtx) (octx : OpCtx) (pctx : PolyOpCtx)
     (tvars : List TyIdentifier) (bctx : BVarCtx) (depth : Nat) (τ : LMonoTy)
-    (maxNumArgs : Nat) (e : LExpr')
+    (maxPolyArity : Nat) (e : LExpr')
     (he : (HasTypeA' bctx e τ ∧ emptyNames e ∧ allVarsInCtx fctx octx e ∧
             AllTypesSimple tvars depth bctx e ∧ termDepth bctx e ≤ depth)
-          ∨ IsPolyApp fctx octx pctx tvars bctx depth τ maxNumArgs e) :
+          ∨ IsPolyApp fctx octx pctx tvars bctx depth τ maxPolyArity e) :
     e ∈ SPMF.support
-      (genLExpr (G := SPMF) fctx octx pctx tvars bctx depth τ maxNumArgs
+      (genLExpr (G := SPMF) fctx octx pctx tvars bctx depth τ maxPolyArity
         retryCont) := by
   rw [genLExpr_setSupport_retryCont retryCont hid]
-  exact genLExpr_complete fctx octx pctx tvars bctx depth τ maxNumArgs e he
+  exact genLExpr_complete fctx octx pctx tvars bctx depth τ maxPolyArity e he
 
 end RetryGenSupport

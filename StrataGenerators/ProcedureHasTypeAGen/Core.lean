@@ -108,10 +108,11 @@ def sigFctx (sig : @LMonoTySignature Unit) : FVarCtx :=
     expression drawn from `genLExpr … .bool`. Labels come from `genNameList`; the
     `attr`/`md` fields are left at their defaults (`.Default` / `#[]`). -/
 def genChecks [Gen G] (fctx : FVarCtx) (octx : OpCtx) (tvars : List TyIdentifier)
-    (depth : Nat) (pctx : PolyOpCtx := []) : G (ListMap CoreLabel Procedure.Check) := do
+    (depth : Nat) (pctx : PolyOpCtx := []) (maxPolyArity : Nat := defaultMaxPolyArity) :
+    G (ListMap CoreLabel Procedure.Check) := do
   let labels ← genNameList depth
   labels.mapM (fun l => do
-    let e ← genLExpr fctx octx pctx tvars [] depth .bool
+    let e ← genLExpr fctx octx pctx tvars [] depth .bool (maxPolyArity := maxPolyArity)
     pure (l, ({ expr := e } : Procedure.Check)))
 
 /-- The generator of `genProcedure`, with the generator of the body as the parameter `chain`. It
@@ -120,8 +121,8 @@ def genChecks [Gen G] (fctx : FVarCtx) (octx : OpCtx) (tvars : List TyIdentifier
 def genProcedureWith [Gen G]
     (chain : List TyIdentifier → List (Identifier Unit) → LContext CoreLParams → VarCtx →
       G (List Statement × VarCtx))
-    (octx : OpCtx) (C : LContext CoreLParams) (size : Nat) (pctx : PolyOpCtx := []) :
-    G Procedure := do
+    (octx : OpCtx) (C : LContext CoreLParams) (size : Nat) (pctx : PolyOpCtx := [])
+    (maxPolyArity : Nat := defaultMaxPolyArity) : G Procedure := do
   let name ← genIdentName
   let typeArgs ← genTypeArgs size
   -- Three mutually-disjoint signature blocks. `M` is the in-out block (parameters
@@ -142,10 +143,11 @@ def genProcedureWith [Gen G]
   -- free-variable context the declarative spec types it in (`ProcedureTypeSpec`):
   --   * preconditions see the **inputs** only (`procInputContext`);
   --   * postconditions see **inputs ++ outputs ++ old(inout)** (`procBodyScopes`).
-  let preconditions ← genChecks (sigFctx inputs) (opsOver typeArgs octx) typeArgs size pctx
+  let preconditions ←
+    genChecks (sigFctx inputs) (opsOver typeArgs octx) typeArgs size pctx maxPolyArity
   let postconditions ←
     genChecks (sigFctx (inputs ++ outputs ++ oldVars inout)) (opsOver typeArgs octx) typeArgs size
-      pctx
+      pctx maxPolyArity
   -- The scope of the body starts with the inputs, the outputs, and the old binding of each entry
   -- of the in-out block. That scope follows the declarative `procBodyScopes`. The input-only
   -- parameters and each old binding are immutable, so the writable keys are the in-out and the
@@ -207,25 +209,22 @@ def genProcedureWith [Gen G]
 
     The statement `MetaData` is at its default.
 
-    The body is generated under the *ambient* context `C` (with its type parameters
-    added to the rigid type variables) rather than a hardcoded `LContext.default`, so a caller can
-    thread in the context under which the surrounding program is being checked; the ambient
-    type-scope `Γ` is likewise threaded to the soundness statement (see
-    `genProcedure_sound`). Passing `LContext.default` and `{}` recovers the old
-    behaviour.
+    The body is generated under the ambient context `C` with the type parameters added to its rigid
+    type variables; `Γ` is unused.
 
     See `genProcedure_sound` for the well-typedness guarantee. -/
 def genProcedure [Gen G] (octx : OpCtx) (procs : ProcSigCtx)
     (C : LContext CoreLParams) (_Γ : TContext Unit) (size len : Nat)
-    (pctx : PolyOpCtx := []) (maxStmtSeqLen : Nat := defaultMaxStmtSeqLen) : G Procedure :=
+    (pctx : PolyOpCtx := []) (maxStmtSeqLen : Nat := defaultMaxStmtSeqLen)
+    (maxPolyArity : Nat := defaultMaxPolyArity) : G Procedure :=
   genProcedureWith
     (fun tvars immutableVars C' ctx => do
       -- The body length is uniform on `[0, len]`, so that one bound covers bodies of every length
       -- up to it (all procedures of a program share `len`).
       let ⟨⟨l, _⟩⟩ ← RandomChoice.choose 0 len (Nat.zero_le _)
       genStmtChain (opsOver tvars octx) tvars immutableVars procs [] C' ctx pctx size l
-        maxStmtSeqLen)
-    octx C size pctx
+        maxStmtSeqLen maxPolyArity)
+    octx C size pctx maxPolyArity
 
 /-- Read the `ProcSig` of a procedure header off its signature, under a
     caller-chosen name `name` (the post-relabel `P{i}` a call site refers to). The

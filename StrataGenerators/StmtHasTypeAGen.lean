@@ -50,6 +50,8 @@ namespace StrataGenerators.Stmt
 
 open StrataGenerators.Function
 
+variable {maxPolyArity : Nat}
+
 -- ── Soundness environment ────────────────────────────────────────────────
 
 /-- A soundness environment for the statement generator, bundling the context-dependent facts
@@ -61,7 +63,7 @@ open StrataGenerators.Function
 
     None of the fields mention a specific `C`, so the same environment types
     statements in every ambient context. -/
-structure GenStmtSoundEnv (octx : OpCtx) (tvars : List TyIdentifier)
+structure GenStmtSoundEnv (maxPolyArity : Nat) (octx : OpCtx) (tvars : List TyIdentifier)
     (pctx : PolyOpCtx := []) where
   /-- Produce the semantic `TContext` for any flat `VarCtx`. -/
   toTCtx : VarCtx → TContext Unit
@@ -72,7 +74,8 @@ structure GenStmtSoundEnv (octx : OpCtx) (tvars : List TyIdentifier)
       `ctx.toFVarCtx`, whose names are the names of `ctx`, and a fresh name differs from each name
       of `ctx`. -/
   freshDisjoint :
-    ∀ d (ctx : VarCtx), FreshNamesDisjointFromExprs ctx.toFVarCtx octx tvars ctx d pctx
+    ∀ d (ctx : VarCtx),
+      FreshNamesDisjointFromExprs maxPolyArity ctx.toFVarCtx octx tvars ctx d pctx
   /-- `toTCtx` commutes with `VarCtx.insert`, up to `TContext.Equiv`. The case for an `init`
       command needs that fact. An equality is not available, because a scope is a hash map. Read
       `GenCmdSoundEnv.toTCtx_insert`. -/
@@ -84,8 +87,8 @@ structure GenStmtSoundEnv (octx : OpCtx) (tvars : List TyIdentifier)
     and depth `d`. No `GenCmdSoundEnv` field references `C`, and the environment supplies its
     freshness fact at every depth. -/
 def GenStmtSoundEnv.toCmdEnv {octx tvars pctx}
-    (env : GenStmtSoundEnv octx tvars pctx) (C : LContext CoreLParams) (d : Nat) :
-    GenCmdSoundEnv octx tvars d C pctx where
+    (env : GenStmtSoundEnv maxPolyArity octx tvars pctx) (C : LContext CoreLParams) (d : Nat) :
+    GenCmdSoundEnv maxPolyArity octx tvars d C pctx where
   toTCtx := env.toTCtx
   corr := env.corr
   freshDisjoint := fun ctx => env.freshDisjoint d ctx
@@ -96,7 +99,7 @@ def GenStmtSoundEnv.toCmdEnv {octx tvars pctx}
     and `toTCtx_insert` matches them at each step. That fact is what lets the soundness lemmas
     for a call type the inline group of a call. -/
 theorem GenStmtSoundEnv.toTCtx_insertAllCtx {octx tvars pctx}
-    (env : GenStmtSoundEnv octx tvars pctx) (news : List (Identifier Unit × LMonoTy)) :
+    (env : GenStmtSoundEnv maxPolyArity octx tvars pctx) (news : List (Identifier Unit × LMonoTy)) :
     ∀ ctx, Strata.Util.HMaps.Equiv
       (env.toTCtx (StrataGenerators.Stmt.insertAllCtx ctx news)).types
       (StrataGenerators.Stmt.insertAll (env.toTCtx ctx).types news) := by
@@ -114,11 +117,12 @@ theorem GenStmtSoundEnv.toTCtx_insertAllCtx {octx tvars pctx}
     well-typed at that type in the variable scopes of `env.toTCtx ctx`, when the operators and
     schemes agree with `C`, the scope is functional and its types are well kinded in `C`. -/
 theorem GenStmtSoundEnv.exprWellTyped {octx tvars pctx}
-    (env : GenStmtSoundEnv octx tvars pctx) {C : LContext CoreLParams}
+    (env : GenStmtSoundEnv maxPolyArity octx tvars pctx) {C : LContext CoreLParams}
     (hops : ExprCtxOk C [] [] octx pctx) {ctx : VarCtx} (hFun : Map.Functional ctx)
     (hwk : ∀ ty ∈ ctx.values, C.WellKindedTy ty) {d : Nat} {τ : LMonoTy} {e : LExpr'}
     (hτ : LMonoTy.knownInstance τ C.knownTypes = true)
-    (he : e ∈ SPMF.support (genLExpr (G := SPMF) ctx.toFVarCtx octx pctx tvars [] d τ)) :
+    (he : e ∈ SPMF.support (genLExpr (G := SPMF) (maxPolyArity := maxPolyArity) ctx.toFVarCtx octx
+        pctx tvars [] d τ)) :
     ExprWellTyped C (env.toTCtx ctx).types e τ :=
   genLExpr_exprWellTyped (exprCtxOk_of_corresponds hops (env.corr ctx) hFun hwk) hτ he
 
@@ -200,15 +204,16 @@ theorem knownInstance_mono {C C' : LContext CoreLParams}
 
 /-- Soundness of `genCmdStmt` (at any depth `d`), when the operators and schemes agree with `C` and
     the scope is functional. -/
-theorem genCmdStmt_sound (P : Program) (env : GenStmtSoundEnv octx tvars pctx)
+theorem genCmdStmt_sound (P : Program) (env : GenStmtSoundEnv maxPolyArity octx tvars pctx)
     (C : LContext CoreLParams) (hops : ExprCtxOk C [] [] octx pctx) (ctx : VarCtx) (d : Nat)
     (hFun : Map.Functional ctx)
     (r : GenStmtResult)
-    (hr : r ∈ SPMF.support (genCmdStmt (G := SPMF) octx tvars immutableVars C ctx d pctx)) :
+    (hr : r ∈ SPMF.support (genCmdStmt (G := SPMF) (maxPolyArity := maxPolyArity) octx tvars
+        immutableVars C ctx d pctx)) :
     StatementsWellTyped P C (env.toTCtx ctx).types labels r.stmts
       (env.toTCtx r.outCtx).types := by
   revert r; show IsSoundFor _ _; rw [IsSoundFor.iff_obs, genCmdStmt]
-  walk [(isSoundFor_self_support (genCmd _ _ _ _ _ _ _ _)).obs]
+  walk [(isSoundFor_self_support (genCmd _ _ _ _ _ _ _ _ _)).obs]
   exact StatementsWellTyped_singleton (.cmd C _ labels _ _ (.cmd _ _ _
     (genCmd_sound_env octx tvars immutableVars ctx d C pctx (env.toCmdEnv C d) hops hFun _ ‹_›)))
 
@@ -216,7 +221,7 @@ theorem genCmdStmt_sound (P : Program) (env : GenStmtSoundEnv octx tvars pctx)
     them (`label ∈ L`, discharging the `exit` premise); with no enclosing block
     (`labels = []`) the generator is empty (support `∅`), so there is nothing to
     prove. -/
-theorem genExitStmt_sound (P : Program) (env : GenStmtSoundEnv octx tvars pctx)
+theorem genExitStmt_sound (P : Program) (env : GenStmtSoundEnv maxPolyArity octx tvars pctx)
     (C : LContext CoreLParams) (ctx : VarCtx) (r : GenStmtResult)
     (hr : r ∈ SPMF.support (genExitStmt (G := SPMF) labels ctx)) :
     StatementsWellTyped P C (env.toTCtx ctx).types labels r.stmts
@@ -341,7 +346,7 @@ theorem filter_needsInit_append (ctx : VarCtx) (M T : @LMonoTySignature Unit) :
     the semantic `missingIn` filter (over the variable scopes of the `TContext`). Both directions
     come from `VarCtxCorresponds`: fresh names are absent from `Γ`, and a bound
     `ctx` entry maps to a `some` in `Γ`. -/
-theorem filter_needsInit_eq_missingIn (env : GenStmtSoundEnv octx tvars pctx)
+theorem filter_needsInit_eq_missingIn (env : GenStmtSoundEnv maxPolyArity octx tvars pctx)
     (ctx : VarCtx) (names : List (Identifier Unit × LMonoTy)) :
     names.filter (needsInit ctx)
       = StrataGenerators.Stmt.missingIn (env.toTCtx ctx).types names := by
@@ -377,12 +382,14 @@ theorem genCallTail_support
     {C : LContext CoreLParams} {ctx : VarCtx} {d : Nat} {s : ProcSig}
     {σ : List (TyIdentifier × LMonoTy)} {T : @LMonoTySignature Unit} {r : GenStmtResult}
     (hr : r ∈ SPMF.support
-      (genCallTail (G := SPMF) octx tvars immutableVars C ctx d pctx s σ T)) :
+      (genCallTail (G := SPMF) (maxPolyArity := maxPolyArity) octx tvars immutableVars C ctx d
+          pctx s σ T)) :
     ((StrataGenerators.Stmt.substSig σ s.M).all (usableName immutableVars ctx) = true
       ∧ (StrataGenerators.Stmt.substSig σ s.M ++ T).keys.Nodup) ∧
     ∃ (exprs : List Expression.Expr) (mask : List Bool),
       List.Forall₂
-        (fun e τ => e ∈ SPMF.support (genLExpr (G := SPMF) ctx.toFVarCtx octx pctx tvars [] d τ))
+        (fun e τ => e ∈ SPMF.support (genLExpr (G := SPMF) (maxPolyArity := maxPolyArity)
+            ctx.toFVarCtx octx pctx tvars [] d τ))
         exprs (StrataGenerators.Stmt.substSig σ s.I).values ∧
       exprs.all (annotsKnownIn C.knownTypes) = true ∧
       r = ⟨StrataGenerators.Stmt.initChain
@@ -419,7 +426,8 @@ theorem genCallTail_mem
     (hNodup : (StrataGenerators.Stmt.substSig σ s.M ++ T).keys.Nodup)
     (exprs : List Expression.Expr) (mask : List Bool)
     (hexprs : List.Forall₂
-      (fun e τ => e ∈ SPMF.support (genLExpr (G := SPMF) ctx.toFVarCtx octx pctx tvars [] d τ))
+      (fun e τ => e ∈ SPMF.support (genLExpr (G := SPMF) (maxPolyArity := maxPolyArity)
+          ctx.toFVarCtx octx pctx tvars [] d τ))
       exprs (StrataGenerators.Stmt.substSig σ s.I).values)
     (hgen : exprs.all (annotsKnownIn C.knownTypes) = true) :
     (⟨StrataGenerators.Stmt.initChain
@@ -430,7 +438,8 @@ theorem genCallTail_mem
       StrataGenerators.Stmt.insertAllCtx ctx
         ((StrataGenerators.Stmt.substSig σ s.M).filter (needsInit ctx)
           ++ T.filter (needsInit ctx))⟩ : GenStmtResult) ∈
-      SPMF.support (genCallTail (G := SPMF) octx tvars immutableVars C ctx d pctx s σ T) := by
+      SPMF.support (genCallTail (G := SPMF) (maxPolyArity := maxPolyArity) octx tvars
+          immutableVars C ctx d pctx s σ T) := by
   unfold genCallTail
   rw [ite_eq_left ⟨hMusable, hNodup⟩]
   simp only [mem_support_bind_iff]
@@ -447,7 +456,8 @@ theorem genCallTail_outCtx {C : LContext CoreLParams} {ctx : VarCtx} {d : Nat} {
     {σ : List (TyIdentifier × LMonoTy)} {T : @LMonoTySignature Unit}
     (hFun : Map.Functional ctx) (r : GenStmtResult)
     (hr : r ∈ SPMF.support
-      (genCallTail (G := SPMF) octx tvars immutableVars C ctx d pctx s σ T)) :
+      (genCallTail (G := SPMF) (maxPolyArity := maxPolyArity) octx tvars immutableVars C ctx d
+          pctx s σ T)) :
     Map.Functional r.outCtx := by
   obtain ⟨⟨_, hNodup⟩, exprs, mask, _, _, rfl⟩ := genCallTail_support hr
   show Map.Functional (insertAllCtx ctx _)
@@ -471,7 +481,8 @@ theorem genCallStmt_outCtx {procs : ProcSigCtx}
     {C : LContext CoreLParams} {ctx : VarCtx} {d : Nat} (hFun : Map.Functional ctx)
     (r : GenStmtResult)
     (hr : r ∈ SPMF.support
-      (genCallStmt (G := SPMF) octx tvars immutableVars procs C ctx d pctx)) :
+      (genCallStmt (G := SPMF) (maxPolyArity := maxPolyArity) octx tvars immutableVars procs C ctx
+          d pctx)) :
     Map.Functional r.outCtx := by
   cases procs with
   | nil => simp only [genCallStmt, mem_support_bot_iff] at hr
@@ -546,7 +557,8 @@ theorem genCallTail_outCtx_wellKinded {procs : ProcSigCtx}
     (hT : T.values = (StrataGenerators.Stmt.substSig σ s.O).values)
     (r : GenStmtResult)
     (hr : r ∈ SPMF.support
-      (genCallTail (G := SPMF) octx tvars immutableVars C ctx d pctx s σ T)) :
+      (genCallTail (G := SPMF) (maxPolyArity := maxPolyArity) octx tvars immutableVars C ctx d
+          pctx s σ T)) :
     WellKindedOk octx procs C r.outCtx := by
   -- A filtered signature block's values are among the block's values.
   have hfilt : ∀ (L : @LMonoTySignature Unit) (p : Identifier Unit × LMonoTy → Bool)
@@ -580,7 +592,8 @@ theorem genCallStmt_outCtx_wellKinded {procs : ProcSigCtx}
     (hWK : WellKindedOk octx procs C ctx)
     (r : GenStmtResult)
     (hr : r ∈ SPMF.support
-      (genCallStmt (G := SPMF) octx tvars immutableVars procs C ctx d pctx)) :
+      (genCallStmt (G := SPMF) (maxPolyArity := maxPolyArity) octx tvars immutableVars procs C ctx
+          d pctx)) :
     WellKindedOk octx procs C r.outCtx := by
   cases procs with
   | nil => simp only [genCallStmt, mem_support_bot_iff] at hr
@@ -598,7 +611,7 @@ theorem genCallStmt_outCtx_wellKinded {procs : ProcSigCtx}
     schemes agree with `C`, and the scope is functional. The out arguments `T` need the types of
     the instantiated out-only formals, by position, and each of them must be usable: the scope
     holds it at its type, or it is absent. -/
-theorem genCallTail_sound (P : Program) (env : GenStmtSoundEnv octx tvars pctx)
+theorem genCallTail_sound (P : Program) (env : GenStmtSoundEnv maxPolyArity octx tvars pctx)
     (procs : ProcSigCtx) (hProcs : ProcSigCorresponds procs P)
     (C : LContext CoreLParams) (ctx : VarCtx) (d : Nat)
     (hWK : WellKindedOk octx procs C ctx)
@@ -609,7 +622,8 @@ theorem genCallTail_sound (P : Program) (env : GenStmtSoundEnv octx tvars pctx)
     (hTusable : T.all (usableName immutableVars ctx) = true)
     (r : GenStmtResult)
     (hr : r ∈ SPMF.support
-      (genCallTail (G := SPMF) octx tvars immutableVars C ctx d pctx s σ T)) :
+      (genCallTail (G := SPMF) (maxPolyArity := maxPolyArity) octx tvars immutableVars C ctx d
+          pctx s σ T)) :
     StatementsWellTyped P C (env.toTCtx ctx).types labels r.stmts
       (env.toTCtx r.outCtx).types := by
   obtain ⟨⟨hMusable, hNodup⟩, exprs, mask, hF₂, hgenAll, rfl⟩ := genCallTail_support hr
@@ -639,7 +653,8 @@ theorem genCallTail_sound (P : Program) (env : GenStmtSoundEnv octx tvars pctx)
       rw [← hIσ, lm_values_length, StrataGenerators.Stmt.substSig_length, ← lm_values_length]
       exact hj
     have hmem : exprs[i]'hi ∈ SPMF.support
-        (genLExpr (G := SPMF) ctx.toFVarCtx octx pctx tvars [] d (Iσ.values[i]'hjσ)) := by
+        (genLExpr (G := SPMF) (maxPolyArity := maxPolyArity) ctx.toFVarCtx octx pctx tvars [] d
+            (Iσ.values[i]'hjσ)) := by
       simpa only [List.get_eq_getElem] using hF₂.get hi hjσ
     -- `Iσ.values[i] = subst [σ] (s.I.values[i])` (as a value equation, so the
     -- index proof `hjσ` is untouched).
@@ -708,7 +723,7 @@ theorem genCallTail_sound (P : Program) (env : GenStmtSoundEnv octx tvars pctx)
     enclosing labels, when every callable procedure resolves in `P`, the operator, callee and
     scope types are well kinded in `C`, the operators and schemes agree with `C`, and the scope
     is functional. -/
-theorem genCallStmt_sound (P : Program) (env : GenStmtSoundEnv octx tvars pctx)
+theorem genCallStmt_sound (P : Program) (env : GenStmtSoundEnv maxPolyArity octx tvars pctx)
     (procs : ProcSigCtx) (hProcs : ProcSigCorresponds procs P)
     (C : LContext CoreLParams) (ctx : VarCtx) (d : Nat)
     -- The inline `init` chain a call emits stores the callee's σ-instantiated written-to
@@ -718,7 +733,8 @@ theorem genCallStmt_sound (P : Program) (env : GenStmtSoundEnv octx tvars pctx)
     (hops : ExprCtxOk C [] [] octx pctx) (hFun : Map.Functional ctx)
     (r : GenStmtResult)
     (hr : r ∈ SPMF.support
-      (genCallStmt (G := SPMF) octx tvars immutableVars procs C ctx d pctx)) :
+      (genCallStmt (G := SPMF) (maxPolyArity := maxPolyArity) octx tvars immutableVars procs C ctx
+          d pctx)) :
     StatementsWellTyped P C (env.toTCtx ctx).types labels r.stmts
       (env.toTCtx r.outCtx).types := by
   cases procs with
@@ -739,15 +755,12 @@ theorem genCallStmt_sound (P : Program) (env : GenStmtSoundEnv octx tvars pctx)
     output of the recipe of the generator, which is the chain of the `init` statements for each missing name
     followed by the assembled call, is in the support of `genCallStmt`.
 
-    This is the completeness analogue of `genCallStmt_sound`: it runs the
-    `genCallStmt` `do`-block *forward* (`elements` membership of `s`, the
-    type-instantiation sampling, the guard branch, `mapM` membership of `exprs`,
-    `pure`), rather than inverting it. The chosen instantiation is `σ := s.typeArgs.zip σvals`
-    for a sampled `σvals` (`hσvals` places it in the sampling step's support), and
-    the emitted group/output scope are stated over the instantiated blocks
+    This is the completeness analogue of `genCallStmt_sound`. The chosen instantiation is
+    `σ := s.typeArgs.zip σvals` for a sampled `σvals` (`hσvals` places it in the sampling step's
+    support), and the emitted group/output scope are stated over the instantiated blocks
     `substSig σ s.M` / `substSig σ s.O`, with `T := outTargets immutableVars ctx (substSig σ s.O)`.
     A monomorphic callee (`s.typeArgs = []`) forces `σvals = []`, `σ = []`, and
-    `substSig [] = id`, recovering the previous statement.
+    `substSig [] = id`, so the group is over the callee's own blocks.
 
     `mask` is the argument-order mask the generator samples (see `mkArgs`). Every
     `List Bool` is reachable, so the caller may pick any interleaving of the
@@ -767,7 +780,8 @@ theorem genCallStmt_mem_complete (procs : ProcSigCtx)
       ++ outTargets immutableVars ctx (StrataGenerators.Stmt.substSig (s.typeArgs.zip σvals) s.O)
         ).keys.Nodup)
     (hexprs : List.Forall₂
-      (fun e τ => e ∈ SPMF.support (genLExpr (G := SPMF) ctx.toFVarCtx octx pctx tvars [] d τ))
+      (fun e τ => e ∈ SPMF.support (genLExpr (G := SPMF) (maxPolyArity := maxPolyArity)
+          ctx.toFVarCtx octx pctx tvars [] d τ))
       exprs (StrataGenerators.Stmt.substSig (s.typeArgs.zip σvals) s.I).values)
     (hgen : exprs.all (annotsKnownIn C.knownTypes) = true) :
     (⟨StrataGenerators.Stmt.initChain
@@ -787,7 +801,8 @@ theorem genCallStmt_mem_complete (procs : ProcSigCtx)
                 (StrataGenerators.Stmt.substSig (s.typeArgs.zip σvals) s.O)).filter (needsInit
                   ctx))⟩
       : GenStmtResult) ∈
-      SPMF.support (genCallStmt (G := SPMF) octx tvars immutableVars procs C ctx d pctx) := by
+      SPMF.support (genCallStmt (G := SPMF) (maxPolyArity := maxPolyArity) octx tvars
+          immutableVars procs C ctx d pctx) := by
   -- `procs` is non-empty (it contains `s`), so the `p₀ :: ps` branch fires.
   cases procs with
   | nil => exact absurd hs (by simp)
@@ -801,26 +816,30 @@ theorem genCallStmt_mem_complete (procs : ProcSigCtx)
 /-- Any `.det`-guard produced by `genCondOrNondet` (at depth `d`) carries a well-typed boolean
     expression, when the operators and schemes agree with `C`,
     the scope is functional and its types are well kinded in `C`. -/
-theorem genCondOrNondet_det_sound (env : GenStmtSoundEnv octx tvars pctx) (d : Nat) (ctx : VarCtx)
+theorem genCondOrNondet_det_sound (env : GenStmtSoundEnv maxPolyArity octx tvars pctx) (d : Nat)
+    (ctx : VarCtx)
     (cond : ExprOrNondet Expression)
     {C : LContext CoreLParams} (hops : ExprCtxOk C [] [] octx pctx) (hFun : Map.Functional ctx)
     (hwk : ∀ ty ∈ ctx.values, C.WellKindedTy ty)
-    (hc : cond ∈ SPMF.support (genCondOrNondet (G := SPMF) octx tvars ctx d pctx))
+    (hc : cond ∈ SPMF.support (genCondOrNondet (G := SPMF) (maxPolyArity := maxPolyArity) octx
+        tvars ctx d pctx))
     (g : Expression.Expr) (hg : cond = .det g) :
     ExprWellTyped C (env.toTCtx ctx).types g .bool := by
   revert cond; show IsSoundFor _ _; rw [IsSoundFor.iff_obs, genCondOrNondet]
-  walk [(isSoundFor_self_support (genLExpr _ _ _ _ _ _ _)).obs]
+  walk [(isSoundFor_self_support (genLExpr _ _ _ _ _ _ _ _)).obs]
   all_goals cases ‹_ = ExprOrNondet.det g›
   exact env.exprWellTyped hops hFun hwk (knownInstance_bool hops.arities) ‹_›
 
 /-- Any `some`-measure produced by `genOptMeasure` (at depth `d`) carries a well-typed integer
     expression, when the operators and schemes agree with `C`,
     the scope is functional and its types are well kinded in `C`. -/
-theorem genOptMeasure_some_sound (env : GenStmtSoundEnv octx tvars pctx) (d : Nat) (ctx : VarCtx)
+theorem genOptMeasure_some_sound (env : GenStmtSoundEnv maxPolyArity octx tvars pctx) (d : Nat)
+    (ctx : VarCtx)
     (m? : Option Expression.Expr) {C : LContext CoreLParams}
     (hops : ExprCtxOk C [] [] octx pctx) (hFun : Map.Functional ctx)
     (hwk : ∀ ty ∈ ctx.values, C.WellKindedTy ty)
-    (hm : m? ∈ SPMF.support (genOptMeasure (G := SPMF) octx tvars ctx d pctx))
+    (hm : m? ∈ SPMF.support (genOptMeasure (G := SPMF) (maxPolyArity := maxPolyArity) octx tvars
+        ctx d pctx))
     (m : Expression.Expr) (hmeq : m? = some m) :
     ExprWellTyped C (env.toTCtx ctx).types m .int := by
   simp only [genOptMeasure,
@@ -835,11 +854,13 @@ theorem genOptMeasure_some_sound (env : GenStmtSoundEnv octx tvars pctx) (d : Na
 /-- Every invariant produced by `genInvariants` (of length at most `m`, at depth `d`) carries a well-typed boolean
     expression, when the operators and schemes agree with `C`,
     the scope is functional and its types are well kinded in `C`. -/
-theorem genInvariants_sound (env : GenStmtSoundEnv octx tvars pctx) (m d : Nat) (ctx : VarCtx)
+theorem genInvariants_sound (env : GenStmtSoundEnv maxPolyArity octx tvars pctx) (m d : Nat)
+    (ctx : VarCtx)
     (invs : List (String × Expression.Expr)) {C : LContext CoreLParams}
     (hops : ExprCtxOk C [] [] octx pctx) (hFun : Map.Functional ctx)
     (hwk : ∀ ty ∈ ctx.values, C.WellKindedTy ty)
-    (hinv : invs ∈ SPMF.support (genInvariants (G := SPMF) octx tvars ctx m d pctx))
+    (hinv : invs ∈ SPMF.support (genInvariants (G := SPMF) (maxPolyArity := maxPolyArity) octx
+        tvars ctx m d pctx))
     (p : String × Expression.Expr) (hp : p ∈ invs) :
     ExprWellTyped C (env.toTCtx ctx).types p.2 .bool := by
   simp only [genInvariants, mem_support_listOfMaxLength_iff] at hinv
@@ -1150,7 +1171,8 @@ theorem freshTyArgs_length (avoid : List TyIdentifier) (n : Nat) :
 theorem genCallStmtMatch_cases {procs : ProcSigCtx} {C : LContext CoreLParams} {ctx : VarCtx}
     {d : Nat} (r : GenStmtResult)
     (hr : r ∈ SPMF.support
-      (genCallStmtMatch (G := SPMF) octx tvars immutableVars procs C ctx d pctx)) :
+      (genCallStmtMatch (G := SPMF) (maxPolyArity := maxPolyArity) octx tvars immutableVars procs
+          C ctx d pctx)) :
     ∃ (s : ProcSig) (chosen : List (Option (Identifier Unit × LMonoTy))) (σvals : List LMonoTy),
       s ∈ procs ∧
       (StrataGenerators.Stmt.substSig (s.typeArgs.zip σvals) s.O).length ≤ chosen.length ∧
@@ -1160,7 +1182,8 @@ theorem genCallStmtMatch_cases {procs : ProcSigCtx} {C : LContext CoreLParams} {
       (WellKindedOk octx procs C ctx →
         ∀ t ∈ (s.typeArgs.zip σvals).map Prod.snd, C.WellKindedTy t) ∧
       targetsMatched (StrataGenerators.Stmt.substSig (s.typeArgs.zip σvals) s.O) chosen = true ∧
-      r ∈ SPMF.support (genCallTail (G := SPMF) octx tvars immutableVars C ctx d pctx s
+      r ∈ SPMF.support (genCallTail (G := SPMF) (maxPolyArity := maxPolyArity) octx tvars
+          immutableVars C ctx d pctx s
         (s.typeArgs.zip σvals)
         (matchOutTargets (outNameBase ctx [])
           (StrataGenerators.Stmt.substSig (s.typeArgs.zip σvals) s.O) chosen)) := by
@@ -1233,7 +1256,8 @@ theorem genCallStmtMatch_outCtx {procs : ProcSigCtx}
     {C : LContext CoreLParams} {ctx : VarCtx} {d : Nat} (hFun : Map.Functional ctx)
     (r : GenStmtResult)
     (hr : r ∈ SPMF.support
-      (genCallStmtMatch (G := SPMF) octx tvars immutableVars procs C ctx d pctx)) :
+      (genCallStmtMatch (G := SPMF) (maxPolyArity := maxPolyArity) octx tvars immutableVars procs
+          C ctx d pctx)) :
     Map.Functional r.outCtx := by
   obtain ⟨_, _, _, _, _, _, _, _, _, _, hr⟩ := genCallStmtMatch_cases r hr
   exact genCallTail_outCtx hFun r hr
@@ -1245,7 +1269,8 @@ theorem genCallStmtMatch_outCtx_wellKinded {procs : ProcSigCtx}
     (hWK : WellKindedOk octx procs C ctx)
     (r : GenStmtResult)
     (hr : r ∈ SPMF.support
-      (genCallStmtMatch (G := SPMF) octx tvars immutableVars procs C ctx d pctx)) :
+      (genCallStmtMatch (G := SPMF) (maxPolyArity := maxPolyArity) octx tvars immutableVars procs
+          C ctx d pctx)) :
     WellKindedOk octx procs C r.outCtx := by
   obtain ⟨_, _, _, hs, hlen, _, _, _, hσWK, _, hr⟩ := genCallStmtMatch_cases r hr
   exact genCallTail_outCtx_wellKinded hWK hs (hσWK hWK) (matchOutTargets_values _ _ _ hlen) r hr
@@ -1255,14 +1280,15 @@ theorem genCallStmtMatch_outCtx_wellKinded {procs : ProcSigCtx}
     `env.toTCtx ctx` to those of the extended scope, at every set of enclosing labels, when every
     callable procedure resolves in `P`, the operator, callee and scope types are well kinded in
     `C`, the operators and schemes agree with `C`, and the scope is functional. -/
-theorem genCallStmtMatch_sound (P : Program) (env : GenStmtSoundEnv octx tvars pctx)
+theorem genCallStmtMatch_sound (P : Program) (env : GenStmtSoundEnv maxPolyArity octx tvars pctx)
     (procs : ProcSigCtx) (hProcs : ProcSigCorresponds procs P)
     (C : LContext CoreLParams) (ctx : VarCtx) (d : Nat)
     (hWK : WellKindedOk octx procs C ctx)
     (hops : ExprCtxOk C [] [] octx pctx) (hFun : Map.Functional ctx)
     (r : GenStmtResult)
     (hr : r ∈ SPMF.support
-      (genCallStmtMatch (G := SPMF) octx tvars immutableVars procs C ctx d pctx)) :
+      (genCallStmtMatch (G := SPMF) (maxPolyArity := maxPolyArity) octx tvars immutableVars procs
+          C ctx d pctx)) :
     StatementsWellTyped P C (env.toTCtx ctx).types labels r.stmts
       (env.toTCtx r.outCtx).types := by
   obtain ⟨s, chosen, _, hs, hlen, hcand, _, _, hσWK, hmatched, hr⟩ := genCallStmtMatch_cases r hr
@@ -1279,15 +1305,15 @@ theorem genCallStmtMatch_sound (P : Program) (env : GenStmtSoundEnv octx tvars p
 local macro "walk_genStmt_leaves" : tactic => `(tactic| (
   rw [IsSoundFor.iff_obs]
   cases ‹Nat› <;> rw [genStmt] <;> unfold genCmdStmt genExitStmt <;>
-    walk [(isSoundFor_self_support (genCmd _ _ _ _ _ _ _ _)).obs,
-      (isSoundFor_self_support (genCallStmt _ _ _ _ _ _ _ _)).obs,
-      (isSoundFor_self_support (genCallStmtMatch _ _ _ _ _ _ _ _)).obs,
+    walk [(isSoundFor_self_support (genCmd _ _ _ _ _ _ _ _ _)).obs,
+      (isSoundFor_self_support (genCallStmt _ _ _ _ _ _ _ _ _)).obs,
+      (isSoundFor_self_support (genCallStmtMatch _ _ _ _ _ _ _ _ _)).obs,
       (isSoundFor_self_support (genFreshLabel _)).obs,
-      (isSoundFor_self_support (genStmtChain _ _ _ _ _ _ _ _ _ _ _)).obs,
-      (isSoundFor_self_support (genLExpr _ _ _ _ _ _ _)).obs,
-      (isSoundFor_self_support (genCondOrNondet _ _ _ _ _)).obs,
-      (isSoundFor_self_support (genOptMeasure _ _ _ _ _)).obs,
-      (isSoundFor_self_support (genInvariants _ _ _ _ _ _)).obs]))
+      (isSoundFor_self_support (genStmtChain _ _ _ _ _ _ _ _ _ _ _ _)).obs,
+      (isSoundFor_self_support (genLExpr _ _ _ _ _ _ _ _)).obs,
+      (isSoundFor_self_support (genCondOrNondet _ _ _ _ _ _)).obs,
+      (isSoundFor_self_support (genOptMeasure _ _ _ _ _ _)).obs,
+      (isSoundFor_self_support (genInvariants _ _ _ _ _ _ _)).obs]))
 
 /-- `genStmt` keeps the context *functional*. Each nesting constructor, which is a `block`, an `ite` or a
     `loop`, has a lexical scope. Its output scope is the *input* context, and the code discards the scope that
@@ -1301,7 +1327,8 @@ theorem genStmt_outCtx_functional
     (C : LContext CoreLParams) (ctx : VarCtx) (n : Nat) (hFun : Map.Functional ctx)
     (r : GenStmtResult)
     (hr : r ∈ SPMF.support
-      (genStmt (G := SPMF) octx tvars immutableVars procs labels C ctx pctx n maxStmtSeqLen)) :
+      (genStmt (G := SPMF) (maxPolyArity := maxPolyArity) octx tvars immutableVars procs labels C
+          ctx pctx n maxStmtSeqLen)) :
     Map.Functional r.outCtx := by
   revert r; show IsSoundFor _ _; walk_genStmt_leaves
   all_goals first
@@ -1325,7 +1352,8 @@ theorem wellKindedOk_preserved
     (hWK : WellKindedOk octx procs C ctx)
     (r : GenStmtResult)
     (hr : r ∈ SPMF.support
-      (genStmt (G := SPMF) octx tvars immutableVars procs labels C ctx pctx n maxStmtSeqLen)) :
+      (genStmt (G := SPMF) (maxPolyArity := maxPolyArity) octx tvars immutableVars procs labels C
+          ctx pctx n maxStmtSeqLen)) :
     WellKindedOk octx procs C r.outCtx := by
   revert r; show IsSoundFor _ _; walk_genStmt_leaves
   all_goals first
@@ -1345,7 +1373,7 @@ mutual
     (`WellKindedOk`).
 
     Proved by well-founded recursion on the `size` budget, together with `genStmtChain_sound`. -/
-theorem genStmt_sound (P : Program) (env : GenStmtSoundEnv octx tvars pctx)
+theorem genStmt_sound (P : Program) (env : GenStmtSoundEnv maxPolyArity octx tvars pctx)
     (immutableVars : List (Identifier Unit)) (procs : ProcSigCtx)
     (hProcs : ProcSigCorresponds procs P)
     (labels : List String) (C : LContext CoreLParams) (ctx : VarCtx)
@@ -1354,21 +1382,22 @@ theorem genStmt_sound (P : Program) (env : GenStmtSoundEnv octx tvars pctx)
     (n : Nat) (hFun : Map.Functional ctx)
     (r : GenStmtResult)
     (hr : r ∈ SPMF.support
-      (genStmt (G := SPMF) octx tvars immutableVars procs labels C ctx pctx n maxStmtSeqLen)) :
+      (genStmt (G := SPMF) (maxPolyArity := maxPolyArity) octx tvars immutableVars procs labels C
+          ctx pctx n maxStmtSeqLen)) :
     StatementsWellTyped P C (env.toTCtx ctx).types labels r.stmts
       (env.toTCtx r.outCtx).types := by
   revert r; show IsSoundFor _ _; rw [IsSoundFor.iff_obs]
   cases n <;> rw [genStmt] <;>
-    walk [(isSoundFor_self_support (genCmdStmt _ _ _ _ _ _ _)).obs,
+    walk [(isSoundFor_self_support (genCmdStmt _ _ _ _ _ _ _ _)).obs,
       (isSoundFor_self_support (genExitStmt _ _)).obs,
-      (isSoundFor_self_support (genCallStmt _ _ _ _ _ _ _ _)).obs,
-      (isSoundFor_self_support (genCallStmtMatch _ _ _ _ _ _ _ _)).obs,
+      (isSoundFor_self_support (genCallStmt _ _ _ _ _ _ _ _ _)).obs,
+      (isSoundFor_self_support (genCallStmtMatch _ _ _ _ _ _ _ _ _)).obs,
       (isSoundFor_self_support (genFreshLabel _)).obs,
-      (isSoundFor_self_support (genStmtChain _ _ _ _ _ _ _ _ _ _ _)).obs,
-      (isSoundFor_self_support (genLExpr _ _ _ _ _ _ _)).obs,
-      (isSoundFor_self_support (genCondOrNondet _ _ _ _ _)).obs,
-      (isSoundFor_self_support (genOptMeasure _ _ _ _ _)).obs,
-      (isSoundFor_self_support (genInvariants _ _ _ _ _ _)).obs]
+      (isSoundFor_self_support (genStmtChain _ _ _ _ _ _ _ _ _ _ _ _)).obs,
+      (isSoundFor_self_support (genLExpr _ _ _ _ _ _ _ _)).obs,
+      (isSoundFor_self_support (genCondOrNondet _ _ _ _ _ _)).obs,
+      (isSoundFor_self_support (genOptMeasure _ _ _ _ _ _)).obs,
+      (isSoundFor_self_support (genInvariants _ _ _ _ _ _ _)).obs]
   all_goals first
     | exact genCmdStmt_sound P env C hops ctx _ hFun _ ‹_›
     | exact genExitStmt_sound P env C ctx _ ‹_›
@@ -1400,7 +1429,7 @@ termination_by (n, 0, 0)
     scopes, when every callable procedure resolves in `P`, the operator, callee and scope types are
     well kinded in `C`, the operators and schemes agree with `C`, and the scope is functional.
     Proved by well-founded recursion on the remaining length `len`. -/
-theorem genStmtChain_sound (P : Program) (env : GenStmtSoundEnv octx tvars pctx)
+theorem genStmtChain_sound (P : Program) (env : GenStmtSoundEnv maxPolyArity octx tvars pctx)
     (immutableVars : List (Identifier Unit)) (procs : ProcSigCtx)
     (hProcs : ProcSigCorresponds procs P)
     (labels : List String) (C : LContext CoreLParams) (ctx : VarCtx)
@@ -1409,12 +1438,14 @@ theorem genStmtChain_sound (P : Program) (env : GenStmtSoundEnv octx tvars pctx)
     (size len : Nat) (hFun : Map.Functional ctx)
     (result : List Statement × VarCtx)
     (hr : result ∈ SPMF.support
-      (genStmtChain (G := SPMF) octx tvars immutableVars procs labels C ctx pctx size len maxStmtSeqLen)) :
+      (genStmtChain (G := SPMF) (maxPolyArity := maxPolyArity) octx tvars immutableVars procs
+          labels C ctx pctx size len maxStmtSeqLen)) :
     StatementsWellTyped P C (env.toTCtx ctx).types labels result.1
       (env.toTCtx result.2).types := by
   revert result; show IsSoundFor _ _; rw [IsSoundFor.iff_obs]
-  cases len <;> rw [genStmtChain] <;> walk [(isSoundFor_self_support (genStmt _ _ _ _ _ _ _ _ _ _)).obs,
-    (isSoundFor_self_support (genStmtChain _ _ _ _ _ _ _ _ _ _ _)).obs]
+  cases len <;> rw [genStmtChain] <;> walk [(isSoundFor_self_support
+      (genStmt _ _ _ _ _ _ _ _ _ _ _)).obs,
+    (isSoundFor_self_support (genStmtChain _ _ _ _ _ _ _ _ _ _ _ _)).obs]
   · exact .nil C _ labels _ (Strata.Util.HMaps.Equiv.refl _)
   · exact StatementsWellTyped_append
       (genStmt_sound P env immutableVars procs hProcs labels C ctx hWK hops size hFun _ ‹_›)
@@ -1439,8 +1470,10 @@ end
 /-- A `genCmdStmt` result (at depth `n`) is reachable by `genStmt … n`. -/
 theorem genCmdStmt_mem (procs : ProcSigCtx) (C : LContext CoreLParams) (ctx : VarCtx) (n : Nat)
     (r : GenStmtResult)
-    (hr : r ∈ SPMF.support (genCmdStmt (G := SPMF) octx tvars immutableVars C ctx n pctx)) :
-    r ∈ SPMF.support (genStmt (G := SPMF) octx tvars immutableVars procs labels C ctx pctx n maxStmtSeqLen) := by
+    (hr : r ∈ SPMF.support (genCmdStmt (G := SPMF) (maxPolyArity := maxPolyArity) octx tvars
+        immutableVars C ctx n pctx)) :
+    r ∈ SPMF.support (genStmt (G := SPMF) (maxPolyArity := maxPolyArity) octx tvars immutableVars
+        procs labels C ctx pctx n maxStmtSeqLen) := by
   cases n with
   | zero =>
     rw [genStmt, mem_support_frequency_iff (by simp only [List.map_cons, List.map_nil, List.sum_cons, List.sum_nil]; omega)]
@@ -1453,7 +1486,8 @@ theorem genCmdStmt_mem (procs : ProcSigCtx) (C : LContext CoreLParams) (ctx : Va
 theorem genExitStmt_mem (procs : ProcSigCtx) (C : LContext CoreLParams) (ctx : VarCtx) (n : Nat)
     (r : GenStmtResult)
     (hr : r ∈ SPMF.support (genExitStmt (G := SPMF) labels ctx)) :
-    r ∈ SPMF.support (genStmt (G := SPMF) octx tvars immutableVars procs labels C ctx pctx n maxStmtSeqLen) := by
+    r ∈ SPMF.support (genStmt (G := SPMF) (maxPolyArity := maxPolyArity) octx tvars immutableVars
+        procs labels C ctx pctx n maxStmtSeqLen) := by
   -- With `labels = []` the `exit` branch is weighted 0, but there `genExitStmt`
   -- is `default` (support `∅`), so `hr` is impossible; with `labels ≠ []` the
   -- branch weight reduces to `1`.
@@ -1472,8 +1506,10 @@ theorem genExitStmt_mem (procs : ProcSigCtx) (C : LContext CoreLParams) (ctx : V
     branch sits at frequency index 2 in both the size-0 and size+1 lists. -/
 theorem genCallStmt_mem (procs : ProcSigCtx) (C : LContext CoreLParams) (ctx : VarCtx) (n : Nat)
     (r : GenStmtResult)
-    (hr : r ∈ SPMF.support (genCallStmt (G := SPMF) octx tvars immutableVars procs C ctx n pctx)) :
-    r ∈ SPMF.support (genStmt (G := SPMF) octx tvars immutableVars procs labels C ctx pctx n maxStmtSeqLen) := by
+    (hr : r ∈ SPMF.support (genCallStmt (G := SPMF) (maxPolyArity := maxPolyArity) octx tvars
+        immutableVars procs C ctx n pctx)) :
+    r ∈ SPMF.support (genStmt (G := SPMF) (maxPolyArity := maxPolyArity) octx tvars immutableVars
+        procs labels C ctx pctx n maxStmtSeqLen) := by
   -- With `procs = []` the `call` branch is weighted 0, but there `genCallStmt`
   -- is `default` (support `∅`), so `hr` is impossible; with `procs ≠ []` the
   -- branch weight reduces to `1`.
@@ -1495,10 +1531,12 @@ theorem block_mem (procs : ProcSigCtx) (C : LContext CoreLParams) (ctx : VarCtx)
     (label : String) (body : List Statement) (Γ_body : VarCtx)
     (len : Nat) (hlen : len ≤ maxStmtSeqLen)
     (hbody : (body, Γ_body) ∈
-      SPMF.support (genStmtChain (G := SPMF) octx tvars immutableVars procs (label :: labels) C ctx pctx size len maxStmtSeqLen))
+      SPMF.support (genStmtChain (G := SPMF) (maxPolyArity := maxPolyArity) octx tvars
+          immutableVars procs (label :: labels) C ctx pctx size len maxStmtSeqLen))
     (hlabel : label ∈ SPMF.support (genFreshLabel (G := SPMF) labels)) :
     (⟨[Stmt.block label body default], ctx⟩ : GenStmtResult) ∈
-      SPMF.support (genStmt (G := SPMF) octx tvars immutableVars procs labels C ctx pctx (size + 1) maxStmtSeqLen) := by
+      SPMF.support (genStmt (G := SPMF) (maxPolyArity := maxPolyArity) octx tvars immutableVars
+          procs labels C ctx pctx (size + 1) maxStmtSeqLen) := by
   rw [genStmt, mem_support_frequency_iff (by simp only [List.map_cons, List.map_nil, List.sum_cons, List.sum_nil]; omega)]
   refine ⟨1, _, .tail _ (.tail _ (.tail _ (.head _))), by omega, ?_⟩
   simp only [mem_support_bind_iff, mem_support_pure_iff, mem_support_choose_iff]
@@ -1512,13 +1550,17 @@ theorem ite_det_mem (procs : ProcSigCtx) (C : LContext CoreLParams) (ctx : VarCt
     (cond : Expression.Expr) (thenb elseb : List Statement)
     (Γt Γe : VarCtx)
     (tlen elen : Nat) (htlen : tlen ≤ maxStmtSeqLen) (helen : elen ≤ maxStmtSeqLen)
-    (hcond : cond ∈ SPMF.support (genLExpr (G := SPMF) ctx.toFVarCtx octx pctx tvars [] (size + 1) .bool))
+    (hcond : cond ∈ SPMF.support (genLExpr (G := SPMF) (maxPolyArity := maxPolyArity) ctx.toFVarCtx
+        octx pctx tvars [] (size + 1) .bool))
     (hthen : (thenb, Γt) ∈
-      SPMF.support (genStmtChain (G := SPMF) octx tvars immutableVars procs labels C ctx pctx size tlen maxStmtSeqLen))
+      SPMF.support (genStmtChain (G := SPMF) (maxPolyArity := maxPolyArity) octx tvars
+          immutableVars procs labels C ctx pctx size tlen maxStmtSeqLen))
     (helse : (elseb, Γe) ∈
-      SPMF.support (genStmtChain (G := SPMF) octx tvars immutableVars procs labels C ctx pctx size elen maxStmtSeqLen)) :
+      SPMF.support (genStmtChain (G := SPMF) (maxPolyArity := maxPolyArity) octx tvars
+          immutableVars procs labels C ctx pctx size elen maxStmtSeqLen)) :
     (⟨[Stmt.ite (.det cond) thenb elseb default], ctx⟩ : GenStmtResult) ∈
-      SPMF.support (genStmt (G := SPMF) octx tvars immutableVars procs labels C ctx pctx (size + 1) maxStmtSeqLen) := by
+      SPMF.support (genStmt (G := SPMF) (maxPolyArity := maxPolyArity) octx tvars immutableVars
+          procs labels C ctx pctx (size + 1) maxStmtSeqLen) := by
   rw [genStmt, mem_support_frequency_iff (by simp only [List.map_cons, List.map_nil, List.sum_cons, List.sum_nil]; omega)]
   refine ⟨1, _, .tail _ (.tail _ (.tail _ (.tail _ (.head _)))), by omega, ?_⟩
   simp only [mem_support_bind_iff, mem_support_pure_iff, mem_support_choose_iff]
@@ -1533,11 +1575,14 @@ theorem ite_nondet_mem (procs : ProcSigCtx) (C : LContext CoreLParams) (ctx : Va
     (Γt Γe : VarCtx)
     (tlen elen : Nat) (htlen : tlen ≤ maxStmtSeqLen) (helen : elen ≤ maxStmtSeqLen)
     (hthen : (thenb, Γt) ∈
-      SPMF.support (genStmtChain (G := SPMF) octx tvars immutableVars procs labels C ctx pctx size tlen maxStmtSeqLen))
+      SPMF.support (genStmtChain (G := SPMF) (maxPolyArity := maxPolyArity) octx tvars
+          immutableVars procs labels C ctx pctx size tlen maxStmtSeqLen))
     (helse : (elseb, Γe) ∈
-      SPMF.support (genStmtChain (G := SPMF) octx tvars immutableVars procs labels C ctx pctx size elen maxStmtSeqLen)) :
+      SPMF.support (genStmtChain (G := SPMF) (maxPolyArity := maxPolyArity) octx tvars
+          immutableVars procs labels C ctx pctx size elen maxStmtSeqLen)) :
     (⟨[Stmt.ite .nondet thenb elseb default], ctx⟩ : GenStmtResult) ∈
-      SPMF.support (genStmt (G := SPMF) octx tvars immutableVars procs labels C ctx pctx (size + 1) maxStmtSeqLen) := by
+      SPMF.support (genStmt (G := SPMF) (maxPolyArity := maxPolyArity) octx tvars immutableVars
+          procs labels C ctx pctx (size + 1) maxStmtSeqLen) := by
   rw [genStmt, mem_support_frequency_iff (by simp only [List.map_cons, List.map_nil, List.sum_cons, List.sum_nil]; omega)]
   refine ⟨1, _, .tail _ (.tail _ (.tail _ (.tail _ (.tail _ (.head _))))), by omega, ?_⟩
   simp only [mem_support_bind_iff, mem_support_pure_iff, mem_support_choose_iff]
@@ -1554,15 +1599,18 @@ theorem loop_mem (procs : ProcSigCtx) (C : LContext CoreLParams) (ctx : VarCtx) 
     (Γ_body : VarCtx)
     (blen : Nat) (hblen : blen ≤ maxStmtSeqLen)
     (hguard : guard ∈ SPMF.support
-      (genCondOrNondet (G := SPMF) octx tvars ctx (size + 1) pctx))
+      (genCondOrNondet (G := SPMF) (maxPolyArity := maxPolyArity) octx tvars ctx (size + 1) pctx))
     (hmeasure : measure ∈ SPMF.support
-      (genOptMeasure (G := SPMF) octx tvars ctx (size + 1) pctx))
+      (genOptMeasure (G := SPMF) (maxPolyArity := maxPolyArity) octx tvars ctx (size + 1) pctx))
     (hinvs : invs ∈ SPMF.support
-      (genInvariants (G := SPMF) octx tvars ctx maxStmtSeqLen (size + 1) pctx))
+      (genInvariants (G := SPMF) (maxPolyArity := maxPolyArity) octx tvars ctx maxStmtSeqLen
+          (size + 1) pctx))
     (hbody : (body, Γ_body) ∈
-      SPMF.support (genStmtChain (G := SPMF) octx tvars immutableVars procs labels C ctx pctx size blen maxStmtSeqLen)) :
+      SPMF.support (genStmtChain (G := SPMF) (maxPolyArity := maxPolyArity) octx tvars
+          immutableVars procs labels C ctx pctx size blen maxStmtSeqLen)) :
     (⟨[Stmt.loop guard measure invs body default], ctx⟩ : GenStmtResult) ∈
-      SPMF.support (genStmt (G := SPMF) octx tvars immutableVars procs labels C ctx pctx (size + 1) maxStmtSeqLen) := by
+      SPMF.support (genStmt (G := SPMF) (maxPolyArity := maxPolyArity) octx tvars immutableVars
+          procs labels C ctx pctx (size + 1) maxStmtSeqLen) := by
   rw [genStmt, mem_support_frequency_iff (by simp only [List.map_cons, List.map_nil, List.sum_cons, List.sum_nil]; omega)]
   refine ⟨1, _, .tail _ (.tail _ (.tail _ (.tail _ (.tail _ (.tail _ (.head _)))))), by omega, ?_⟩
   simp only [mem_support_bind_iff, mem_support_pure_iff, mem_support_choose_iff]
@@ -1575,7 +1623,8 @@ theorem loop_mem (procs : ProcSigCtx) (C : LContext CoreLParams) (ctx : VarCtx) 
 /-- The empty statement list is in `genStmtChain`'s support at length `0`. -/
 theorem genStmtChain_nil_mem (procs : ProcSigCtx) (C : LContext CoreLParams) (ctx : VarCtx) (size : Nat) :
     ((([] : List Statement)), ctx) ∈
-      SPMF.support (genStmtChain (G := SPMF) octx tvars immutableVars procs labels C ctx pctx size 0 maxStmtSeqLen) := by
+      SPMF.support (genStmtChain (G := SPMF) (maxPolyArity := maxPolyArity) octx tvars
+          immutableVars procs labels C ctx pctx size 0 maxStmtSeqLen) := by
   rw [genStmtChain]; exact mem_support_pure_iff.mpr rfl
 
 /-- If the head statement `r` is reachable by `genStmt` (at `size`) and the tail is
@@ -1583,12 +1632,15 @@ theorem genStmtChain_nil_mem (procs : ProcSigCtx) (C : LContext CoreLParams) (ct
     length `len`), then the whole `cons` is reachable at length `len+1`. -/
 theorem genStmtChain_cons_mem (procs : ProcSigCtx) (C : LContext CoreLParams) (ctx : VarCtx) (size len : Nat)
     (r : GenStmtResult) (rest : List Statement) (Γ'' : VarCtx)
-    (hhead : r ∈ SPMF.support (genStmt (G := SPMF) octx tvars immutableVars procs labels C ctx pctx size maxStmtSeqLen))
+    (hhead : r ∈ SPMF.support (genStmt (G := SPMF) (maxPolyArity := maxPolyArity) octx tvars
+        immutableVars procs labels C ctx pctx size maxStmtSeqLen))
     (htail : (rest, Γ'') ∈
-      SPMF.support (genStmtChain (G := SPMF) octx tvars immutableVars procs labels C r.outCtx pctx
+      SPMF.support (genStmtChain (G := SPMF) (maxPolyArity := maxPolyArity) octx tvars
+          immutableVars procs labels C r.outCtx pctx
         size len maxStmtSeqLen)) :
     (r.stmts ++ rest, Γ'') ∈
-      SPMF.support (genStmtChain (G := SPMF) octx tvars immutableVars procs labels C ctx pctx size (len + 1) maxStmtSeqLen) := by
+      SPMF.support (genStmtChain (G := SPMF) (maxPolyArity := maxPolyArity) octx tvars
+          immutableVars procs labels C ctx pctx size (len + 1) maxStmtSeqLen) := by
   rw [genStmtChain]
   simp only [mem_support_bind_iff, mem_support_pure_iff]
   exact ⟨r, hhead, (rest, Γ''), htail, rfl⟩
@@ -1605,8 +1657,10 @@ theorem genStmtChain_cons_mem (procs : ProcSigCtx) (C : LContext CoreLParams) (c
 theorem genCondOrNondet_complete (depth : Nat) (ctx : VarCtx)
     (cond : ExprOrNondet Expression)
     (hcond : ∀ g, cond = .det g →
-      g ∈ SPMF.support (genLExpr (G := SPMF) ctx.toFVarCtx octx pctx tvars [] depth .bool)) :
-    cond ∈ SPMF.support (genCondOrNondet (G := SPMF) octx tvars ctx depth pctx) := by
+      g ∈ SPMF.support (genLExpr (G := SPMF) (maxPolyArity := maxPolyArity) ctx.toFVarCtx octx pctx
+          tvars [] depth .bool)) :
+    cond ∈ SPMF.support (genCondOrNondet (G := SPMF) (maxPolyArity := maxPolyArity) octx tvars ctx
+        depth pctx) := by
   rw [genCondOrNondet, mem_support_frequency_iff]
   cases cond with
   | nondet =>
@@ -1622,8 +1676,10 @@ theorem genCondOrNondet_complete (depth : Nat) (ctx : VarCtx)
 theorem genOptMeasure_complete (depth : Nat) (ctx : VarCtx)
     (measure : Option Expression.Expr)
     (hmeasure : ∀ m, measure = some m →
-      m ∈ SPMF.support (genLExpr (G := SPMF) ctx.toFVarCtx octx pctx tvars [] depth .int)) :
-    measure ∈ SPMF.support (genOptMeasure (G := SPMF) octx tvars ctx depth pctx) := by
+      m ∈ SPMF.support (genLExpr (G := SPMF) (maxPolyArity := maxPolyArity) ctx.toFVarCtx octx pctx
+          tvars [] depth .int)) :
+    measure ∈ SPMF.support (genOptMeasure (G := SPMF) (maxPolyArity := maxPolyArity) octx tvars
+        ctx depth pctx) := by
   simp only [genOptMeasure,
     mem_support_biasedOptionGen_iff (r := 3/4) (by decide +kernel) (by decide +kernel)]
   cases measure with
@@ -1637,8 +1693,10 @@ theorem genInvariant_complete (depth : Nat) (ctx : VarCtx)
     (p : String × Expression.Expr)
     (hlabel : p.1 ∈ SPMF.support (genIdentName (G := SPMF)))
     (hexpr : p.2 ∈ SPMF.support
-      (genLExpr (G := SPMF) ctx.toFVarCtx octx pctx tvars [] depth .bool)) :
-    p ∈ SPMF.support (genInvariant (G := SPMF) octx tvars ctx depth pctx) := by
+      (genLExpr (G := SPMF) (maxPolyArity := maxPolyArity) ctx.toFVarCtx octx pctx tvars []
+          depth .bool)) :
+    p ∈ SPMF.support (genInvariant (G := SPMF) (maxPolyArity := maxPolyArity) octx tvars ctx depth
+        pctx) := by
   simp only [genInvariant, mem_support_bind_iff, mem_support_pure_iff]
   exact ⟨p.1, hlabel, p.2, hexpr, rfl⟩
 
@@ -1649,8 +1707,10 @@ theorem genInvariants_complete (maxLen depth : Nat) (ctx : VarCtx)
     (hlen : invs.length ≤ maxLen)
     (hinvs : ∀ p ∈ invs, p.1 ∈ SPMF.support (genIdentName (G := SPMF)) ∧
       p.2 ∈ SPMF.support
-        (genLExpr (G := SPMF) ctx.toFVarCtx octx pctx tvars [] depth .bool)) :
-    invs ∈ SPMF.support (genInvariants (G := SPMF) octx tvars ctx maxLen depth pctx) := by
+        (genLExpr (G := SPMF) (maxPolyArity := maxPolyArity) ctx.toFVarCtx octx pctx tvars []
+            depth .bool)) :
+    invs ∈ SPMF.support (genInvariants (G := SPMF) (maxPolyArity := maxPolyArity) octx tvars ctx
+        maxLen depth pctx) := by
   simp only [genInvariants, mem_support_listOfMaxLength_iff]
   refine ⟨hlen, fun p hp => ?_⟩
   exact genInvariant_complete depth ctx p (hinvs p hp).1 (hinvs p hp).2

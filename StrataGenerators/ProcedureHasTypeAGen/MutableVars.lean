@@ -54,17 +54,13 @@ enters it, because `writable` removes each of them.
 
 ## Statement lists
 
-`genStmt` returns a statement **list** (a singleton except for the `call` group),
-so the invariant is stated at `Block.modifiedVars` / `Block.definedVars` over the
-list rather than at the single-statement `HasVarsImp` projections. The eight
-singleton branches reduce to the old single-statement reasoning via
-`block_modifiedVars_singleton` / `block_definedVars_singleton`, and the chain's
-`cons` case **appends** the head group (`block_*_append`) instead of consing it.
+`genStmt` returns a list (a singleton except for a `call` group), so the invariant is stated over
+`Block.modifiedVars` / `Block.definedVars`, and the chain's `cons` case appends the head group.
 -/
 
 namespace StrataGenerators.Procedure
 
-variable {maxStmtSeqLen : Nat}
+variable {maxStmtSeqLen : Nat} {maxPolyArity : Nat}
 
 /-- Membership in the *mutable* sub-context's keys: `k` is a mutable key iff it
     is a key of the full context **and** is not a immutable name. This is the
@@ -113,7 +109,8 @@ theorem genCmd_mutableVars
     (immutableVars : List (Identifier Unit)) (ctx : VarCtx) (depth : Nat) {avoid : List String}
     {kt : Lambda.KnownTypes} (r : GenCmdResult)
     (hr : r ∈ SPMF.support
-      (genCmd (G := SPMF) octx tvars immutableVars ctx depth pctx avoid kt)) :
+      (genCmd (G := SPMF) (maxPolyArity := maxPolyArity) octx tvars immutableVars ctx depth pctx
+          avoid kt)) :
     (∀ v ∈ HasVarsImp.modifiedVars (P := Expression) r.cmd,
       v ∈ Map.keys (ctx.writable immutableVars) ++ HasVarsImp.definedVars (P := Expression) r.cmd false) ∧
     (∀ k ∈ Map.keys (r.outCtx.writable immutableVars),
@@ -199,9 +196,8 @@ theorem block_definedVars_append (xs ys : List Statement) :
       = Block.definedVars (P := Expression) xs false ++ Block.definedVars (P := Expression) ys false := by
   simp only [block_definedVars_eq_flatMap, List.flatMap_append]
 
-/-! Every `genStmt` branch but `call` returns a *singleton* list, so the two lemmas
-below are the bridge that lets the eight single-statement branches be discharged
-exactly as they were before `genStmt` returned a list. -/
+/-! Every `genStmt` branch but `call` returns a singleton list; the two lemmas below reduce such
+a branch to the single-statement `modifiedVars` / `definedVars`. -/
 
 /-- A singleton statement list modifies what its one statement modifies. -/
 @[simp] theorem block_modifiedVars_singleton (s : Statement) :
@@ -289,7 +285,8 @@ theorem genCallTail_mutableVars
     (hTimm : ∀ q ∈ T.toList, ctx.find? q.1 ≠ none → immutableVars.contains q.1 = false)
     (r : GenStmtResult)
     (hr : r ∈ SPMF.support
-      (genCallTail (G := SPMF) octx tvars immutableVars C ctx n pctx s σ T)) :
+      (genCallTail (G := SPMF) (maxPolyArity := maxPolyArity) octx tvars immutableVars C ctx n
+          pctx s σ T)) :
     (∀ v ∈ Block.modifiedVars (P := Expression) r.stmts,
       v ∈ Map.keys (ctx.writable immutableVars) ++
         Block.definedVars (P := Expression) r.stmts false) ∧
@@ -347,7 +344,8 @@ theorem genCallStmt_mutableVars
     (C : LContext CoreLParams) (ctx : VarCtx) (n : Nat)
     (r : GenStmtResult)
     (hr : r ∈ SPMF.support
-      (genCallStmt (G := SPMF) octx tvars immutableVars procs C ctx n pctx)) :
+      (genCallStmt (G := SPMF) (maxPolyArity := maxPolyArity) octx tvars immutableVars procs C ctx
+          n pctx)) :
     (∀ v ∈ Block.modifiedVars (P := Expression) r.stmts,
       v ∈ Map.keys (ctx.writable immutableVars) ++ Block.definedVars (P := Expression) r.stmts false) ∧
     (∀ k ∈ Map.keys (r.outCtx.writable immutableVars),
@@ -370,7 +368,8 @@ theorem genCallStmtMatch_mutableVars
     (C : LContext CoreLParams) (ctx : VarCtx) (n : Nat)
     (r : GenStmtResult)
     (hr : r ∈ SPMF.support
-      (genCallStmtMatch (G := SPMF) octx tvars immutableVars procs C ctx n pctx)) :
+      (genCallStmtMatch (G := SPMF) (maxPolyArity := maxPolyArity) octx tvars immutableVars procs
+          C ctx n pctx)) :
     (∀ v ∈ Block.modifiedVars (P := Expression) r.stmts,
       v ∈ Map.keys (ctx.writable immutableVars) ++
         Block.definedVars (P := Expression) r.stmts false) ∧
@@ -404,7 +403,8 @@ theorem genStmt_mutableVars
     (C : LContext CoreLParams) (ctx : VarCtx) (n : Nat)
     (r : GenStmtResult)
     (hr : r ∈ SPMF.support
-      (genStmt (G := SPMF) octx tvars immutableVars procs labels C ctx pctx n maxStmtSeqLen)) :
+      (genStmt (G := SPMF) (maxPolyArity := maxPolyArity) octx tvars immutableVars procs labels C
+          ctx pctx n maxStmtSeqLen)) :
     (∀ v ∈ Block.modifiedVars (P := Expression) r.stmts,
       v ∈ Map.keys (ctx.writable immutableVars) ++ Block.definedVars (P := Expression) r.stmts false) ∧
     (∀ k ∈ Map.keys (r.outCtx.writable immutableVars),
@@ -419,10 +419,10 @@ theorem genStmt_mutableVars
         fun l C ctx len => IsSoundFor.obs
           (genStmtChain_mutableVars octx pctx tvars immutableVars procs l C ctx _ len),
         (true_law (genFreshLabel _)).obs,
-        (true_law (genLExpr _ _ _ _ _ _ _)).obs,
-        (true_law (genCondOrNondet _ _ _ _ _)).obs,
-        (true_law (genOptMeasure _ _ _ _ _)).obs,
-        (true_law (genInvariants _ _ _ _ _ _)).obs]
+        (true_law (genLExpr _ _ _ _ _ _ _ _)).obs,
+        (true_law (genCondOrNondet _ _ _ _ _ _)).obs,
+        (true_law (genOptMeasure _ _ _ _ _ _)).obs,
+        (true_law (genInvariants _ _ _ _ _ _ _)).obs]
   all_goals (try simp only [block_modifiedVars_singleton, block_definedVars_singleton,
     HasVarsImp.modifiedVars, HasVarsImp.definedVars, Stmt.modifiedVars, Stmt.definedVars,
     CmdExt.modifiedVars, CmdExt.definedVars, ite_false, Bool.false_eq_true, List.not_mem_nil] at *)
@@ -446,7 +446,8 @@ theorem genStmtChain_mutableVars
     (C : LContext CoreLParams) (ctx : VarCtx) (size len : Nat)
     (result : List Statement × VarCtx)
     (hr : result ∈ SPMF.support
-      (genStmtChain (G := SPMF) octx tvars immutableVars procs labels C ctx pctx size len maxStmtSeqLen)) :
+      (genStmtChain (G := SPMF) (maxPolyArity := maxPolyArity) octx tvars immutableVars procs
+          labels C ctx pctx size len maxStmtSeqLen)) :
     (∀ v ∈ Block.modifiedVars (P := Expression) result.1,
       v ∈ Map.keys (ctx.writable immutableVars) ++ Block.definedVars (P := Expression) result.1 false) ∧
     (∀ k ∈ Map.keys (result.2.writable immutableVars),
