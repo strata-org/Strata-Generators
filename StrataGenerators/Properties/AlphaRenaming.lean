@@ -2,13 +2,14 @@ import StrataGenerators.Properties.VerifierAgreement
 import StrataGenerators.Properties.InterpEquivalence
 
 /-!
-# Renaming local variables keeps verdicts
+# Renaming local variables flips no verdict
 
 Renaming a variable a procedure body declares, at every read and write, to a name the program
-does not use gives an equivalent program, so every assertion keeps its verdict. The fresh names are
-built the way symbolic evaluation names the versions of a variable (`b@1` for the first version
-of `b`), from another variable of the same procedure, so the renaming also checks that the
-verifier keeps such a name apart from the names it makes.
+does not use gives an equivalent program, so the verifier never proves an assertion in one that
+it refutes in the other. The fresh names are built the way symbolic evaluation names the
+versions of a variable (`b@1` for the first version of `b`), from another variable of the same
+procedure, so the renaming also checks that the verifier keeps such a name apart from the names
+it makes.
 
 Key definitions: `bodyLocals`, `renameLocals`, `renamingRuns`.
 -/

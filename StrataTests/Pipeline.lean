@@ -303,9 +303,9 @@ open StrataGenerators.PhaseOrders in
     both runs check. -/
 @[strata_properties]
 def pipelineEditedOrderVerdicts : List TestDecl :=
-  [ ("pipeline: an order one validated edit from the default keeps each verdict",
+  [ ("pipeline: an order one validated edit from the default flips no verdict",
      StrataGenerators.VerifierAgreement.drawProcs),
-    ("pipeline: an order one validated edit from the default keeps each verdict (program)",
+    ("pipeline: an order one validated edit from the default flips no verdict (program)",
      StrataGenerators.VerifierAgreement.drawProgram) ].map fun (name, draw) =>
     .action name (fun cfg => ActionResult.ofTuple <$>
         StrataGenerators.VerifierAgreement.agreementAction draw cfg.numTrials cfg.maxSize
@@ -322,9 +322,9 @@ def pipelineRenamedLocals : List TestDecl :=
     (StrataGenerators.AlphaRenaming.procLocalsAndUses
       (StrataGenerators.AlphaRenaming.renameLocals StrataGenerators.AlphaRenaming.renamingWitness)
       "y" == ([["x@1"]], false)) ::
-  [ ("pipeline: renaming local variables keeps each verdict",
+  [ ("pipeline: renaming local variables flips no verdict",
      StrataGenerators.VerifierAgreement.drawProcs),
-    ("pipeline: renaming local variables keeps each verdict (program)",
+    ("pipeline: renaming local variables flips no verdict (program)",
      StrataGenerators.VerifierAgreement.drawProgram) ].map fun (name, draw) =>
     .action name (fun cfg => ActionResult.ofTuple <$>
         StrataGenerators.VerifierAgreement.agreementAction draw cfg.numTrials cfg.maxSize
