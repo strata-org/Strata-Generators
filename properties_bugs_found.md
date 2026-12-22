@@ -192,7 +192,7 @@ the printer substitutes a syntactically valid placeholder rather than failing.
 - The derived functions produced by a block `mutual t1, ..., tk end` where all the `ti` are *not* mutually-recursive are the same as the functions
 produced by `k` individual blocks `mutual t1 end; mutual t2 end; ..., mutual tk end` 
 
-**The default verification pipeline, phase by phase** (`pipeline:`)
+**The verification pipeline, phase by phase** (`pipeline:`)
 (Most properties run the default phase order under `--vcgen symbolic`, `wp` and `symexec`,
 keeping every intermediate program)
 - Every fact the phase contracts say holds after a phase, and that has an executable check, holds on
@@ -208,8 +208,22 @@ keeping every intermediate program)
   equality-simplification fold) keep the type and value of a closed expression
 - Phases that keep behavior keep the concrete runs of a procedure (`runCoreEval`); phases that add
   checks may only add failed or undecided checks
-- Opt-in (`--smt`): the VC generators (`wp`, `symbolic`, `symexec`, `usp`, `uwp`), the incremental
-  back end, parallel workers, the array theory, the solver and axiom pruning do not change a verdict
+- Phase orders a few edits (a dropped phase, two adjacent phases swapped, or an inserted
+  nameable phase) from a default order: when repair (`validatePipelineRepairing`) accepts an order
+  one edit away, it gives an order that validates exactly and that repair keeps as it is; an order
+  that validates raises no diagnostic where the default order raises none, apart from known
+  defects (below) and `typeCheck` on an input that does not type-check, and keeps the phase fact
+  contracts, type checking, distinct names and fresh generated names
+  - Counterexamples found, previously unknown (see below)
+- Opt-in (`--smt`): no run refutes what another proves, and a refuted assertion keeps an
+  obligation, under the VC generators (`wp`, `symbolic`, `symexec`, `usp`, `uwp`), the
+  incremental back end, parallel workers, the array theory and the solver; with axiom pruning, a
+  refuted assertion keeps an obligation and is never proved; under `wp` and `symbolic`, dropping
+  a phase from the default order or adding a phase that rewrites without changing which
+  assertions hold never turns an assertion the default order proves into a refuted one or the
+  converse, on the labels both runs check; renaming the local variables of a
+  procedure to fresh names shaped like symbolic-evaluation versions (`b@1`) never turns a proved
+  assertion into a refuted one or the converse, and every assertion keeps an obligation
 
 **Whole programs** (`program:`)
 - Round trip: a well-typed program that prints without a conversion error parses back, gives
@@ -457,6 +471,23 @@ No free variables are allowed here! Free Variables: [G]
   - A call with arguments of a function whose name a variable in scope has does not parse
     ("Expected function"): `function Z (b : bool) : regex;` and a procedure with a parameter
     `inout Z : regex` whose body calls `Z(true)`
+- An order that runs `declObligations` before `symExec` validates, but `symExec` stops ("unbound
+  program variable(s)") on a function whose body calls a function with a precondition:
+  `precondElim` adds a well-formedness lemma for it, and `declObligations` turns the lemma into an
+  obligation unit with no parameters that asserts it over the function's parameters, which are
+  free there. Example, where the unit asserts it over a free `x@1`:
+  `function f (x : int) : int requires x == 1; { int.safeMod(1, x) }`
+- `loopElim`, `insertLoopInvariantAsserts`, `callElim` and `cfgLoopElim` refuse a program with a
+  label in the namespace they reserve for their markers, so in an order that validates and runs
+  one of them twice, the second run refuses the markers the first run wrote. Examples:
+  `procedure P (x : int) { while (x == 0) invariant [i]: true { } }` for the two loop phases, and
+  for `cfgLoopElim` with its body lowered to a control-flow graph;
+  `procedure Q () returns (r : int) {}` and `procedure P () { var y : int; call y := Q(); }` for
+  `callElim`
+- `typeCheck` checks against `Core.Factory`, not the factory of the transform state, so in an
+  order that runs it after `monomorphizeFunctions` (an order that validates after repair) it
+  cannot type a call of a copy that monomorphization made ("Cannot infer the type of this
+  operation"). Example: `function g () : Set int { Set.empty<int>() }`
 
 ## Specification bugs caught during testing
 - **(FIXED)** `The function typing spec `FuncHasType'` permits a measure (a `decreases` clause) to exist without requiring the function body to also exist, even though the executable typechecker rejects a function if it has a measure but no body

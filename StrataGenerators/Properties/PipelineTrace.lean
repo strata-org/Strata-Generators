@@ -10,7 +10,7 @@ returns only the last program. The properties here need every intermediate progr
 `tracePipeline` runs the same phases with the same transform state and returns one `PhaseStep`
 per phase: its input, its result, and the facts the phase contracts say hold on the input.
 
-Key definitions: `tracePipeline`, `tracedPipelines`, `PhaseStep`, `factViolations`,
+Key definitions: `tracePipeline`, `tracedPipelines`, `PhaseStep`, `violationsIn`, `factViolations`,
 `requiresViolations`, `retypeViolations`, `freshViolations`, `rerunViolations`,
 `twiceViolations`, `callElimViolations`.
 -/
@@ -92,10 +92,16 @@ def tracedPipelines : List (String × List PipelinePhase) :=
 def stepLabel (mode : String) (s : PhaseStep) (what : String := "") : String :=
   s!"{mode}/{s.phase.phase.name}" ++ (if what.isEmpty then "" else s!": {what}")
 
+/-- The labels `check` reports on the steps of each run of `runs` on `p`, where a run is a label
+    and a phase list. -/
+def violationsIn (runs : List (String × List PipelinePhase)) (check : PhaseStep → List String)
+    (p : Program) : List String :=
+  runs.flatMap fun (mode, phases) =>
+    (tracePipeline phases p).flatMap fun s => (check s).map (stepLabel mode s ·)
+
 /-- The labels `check` reports on the steps of every traced pipeline run on `p`. -/
 def violationsOver (check : PhaseStep → List String) (p : Program) : List String :=
-  tracedPipelines.flatMap fun (mode, phases) =>
-    (tracePipeline phases p).flatMap fun s => (check s).map (stepLabel mode s ·)
+  violationsIn tracedPipelines check p
 
 -- ── Fact contracts ────────────────────────────────────────────────────────
 
