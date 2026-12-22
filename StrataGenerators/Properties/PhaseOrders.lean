@@ -7,11 +7,12 @@ import Strata.Languages.Core
 # Phase orders other than the default
 
 The orders here are a default phase order with a few edits: a phase dropped, two adjacent phases
-swapped, or a nameable phase inserted. Repairing such an order must give an order that validates
-exactly and that repair keeps as it is. A validated order must keep the claims of each phase on
-generated programs, apart from known defects (`knownOrderMessages`). Dropping a phase, or adding a
-phase that rewrites without changing which assertions hold, must never turn a proved assertion
-into a refuted one or the converse.
+swapped, or a nameable phase inserted. When repair accepts such an order, it must give an order
+that validates exactly and that repair keeps as it is. A validated order must keep the claims of
+each phase on generated programs, apart from known defects (`knownOrderMessages`) or `typeCheck`
+on an input that does not type-check. Dropping a phase, or adding a phase that rewrites without
+changing which assertions hold, must never turn a proved assertion into a refuted one or the
+converse.
 
 Key definitions: `editedOrders`, `repairFailure`, `orderViolations`, `knownOrderMessages`,
 `editedOrderRuns`, `GenOrderedProgram`.
@@ -268,9 +269,9 @@ def monoCopyWitness : Program :=
       body := some (.op m ⟨"Set.empty", ()⟩ (some setInt)) }
   { decls := [.func g .empty] }
 
-/-- The phases outside the default orders that rewrite a program or its obligations without
-    changing which assertions hold. Procedure inlining is not among them: an assertion after a
-    call that the callee's contract does not prove can follow from the callee's body. -/
+/-- Phases that rewrite a program or its obligations without changing which assertions hold.
+    Procedure inlining is not among them: an assertion after a call that the callee's contract
+    does not prove can follow from the callee's body. -/
 def optionalRewritePhases : List String :=
   ["unrollBoundedQuantifiers", "functionInlining", "foldAxioms", "equalitySimplification",
    "contextualRewrite", "commonSubexprElim", "guardFwd", "defInline", "deadDefElim", "guardProp",
@@ -292,9 +293,9 @@ def verdictKeepingEdits (vocab base : List PipelinePhase) :
 
 open StrataGenerators.VerifierAgreement in
 /-- For the modes `wp` and `symbolic`, a run of `baseOptions` under the mode through each order of
-    `verdictKeepingEdits` of the mode's default order. An edit can add or remove obligations, so the
-    comparison with the base run covers the labels both runs check: neither run proves what the
-    other refutes. -/
+    `verdictKeepingEdits` of the mode's default order, with the run through the default order as
+    its base. An edit can add or remove obligations, so the comparison covers the labels both runs
+    check: neither run proves what the other refutes. -/
 def editedOrderRuns : List VariantRun :=
   [Core.VCGenMode.wp, .symbolic].flatMap fun mode =>
     let opts := { baseOptions with vcgen := mode }
@@ -302,14 +303,18 @@ def editedOrderRuns : List VariantRun :=
       fun (edit, vp) =>
         { name := s!"{mode.flagName} {edit}",
           run := fun p => StrataGenerators.AdtLawsSmt.verifyWithOptions opts p (some vp),
-          disagreements := fun b o =>
-            verdictDisagreements (b.filter fun (l, _) => (o.lookup l).isSome) o false }
+          base := if mode matches .wp then none
+            else some (StrataGenerators.AdtLawsSmt.verifyWithOptions opts),
+          disagreements := fun b o => verdictDisagreements (sharedLabels b o) o false }
 
 /-- A generated program, and edits of the default order of the mode at an index of
     `sweptModes` that give an order that validates. -/
 structure GenOrderedProgram where
+  /-- The program the edited order runs on. -/
   gp : GenProgram
+  /-- The index of the mode in `sweptModes`. -/
   mode : Nat
+  /-- The edits, applied in turn. -/
   edits : List OrderEdit
 
 /-- The edited order of `x`, before validation. -/
@@ -343,7 +348,7 @@ def drawValidEdits : Plausible.Gen (Nat × List OrderEdit) := do
     let count ← Plausible.Gen.choose Nat 1 3 (by omega)
     let edits ← (List.range count.val).mapM fun _ => drawEdit
     if (applyEdits mode.val edits).validated?.isSome then return (mode.val, edits)
-  return (1, [])
+  return (sweptModes.findIdx (· matches .wp), [])
 
 instance : Plausible.Arbitrary GenOrderedProgram where
   arbitrary := do

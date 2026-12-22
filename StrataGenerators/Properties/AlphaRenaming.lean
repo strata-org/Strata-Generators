@@ -4,14 +4,16 @@ import StrataGenerators.Properties.InterpEquivalence
 /-!
 # Renaming local variables flips no verdict
 
-Renaming a variable a procedure body declares, at every read and write, to a name the program
-does not use gives an equivalent program, so the verifier never proves an assertion in one that
-it refutes in the other. The fresh names are built the way symbolic evaluation names the
-versions of a variable (`b@1` for the first version of `b`), from another variable of the same
-procedure, so the renaming also checks that the verifier keeps such a name apart from the names
-it makes.
+Renaming a variable that a structured procedure body declares, at every read and write, to a
+name the program does not use gives an equivalent program. So under each of the VC generators
+`wp`, `symbolic` and `symexec`, the verifier never proves an assertion in one that it refutes in
+the other, keeps an obligation for each assertion, and raises on the renamed program only where
+it raises on the original. The
+fresh names are built the way symbolic evaluation names the versions of a variable (`b@1` for
+the first version of `b`), usually from another variable of the same procedure, so the renaming
+also checks that the verifier keeps such a name apart from the names it makes.
 
-Key definitions: `bodyLocals`, `renameLocals`, `renamingRuns`.
+Key definitions: `bodyLocals`, `renameLocals`, `unrenameLabel`, `renamingRuns`.
 -/
 
 namespace StrataGenerators.AlphaRenaming
@@ -40,47 +42,62 @@ def versionLikeName (taken : List String) (vars : List String) (x : String) : St
     (renamed 0))
 
 /-- `q` with each variable of `bodyLocals q` renamed by `versionLikeName`, avoiding `taken` and the
-    names it gives, with the names it gives added to `taken`. A body other than a structured one is
-    kept. -/
-def renameProcLocals (taken : List String) (q : Procedure) : Procedure × List String :=
+    names it gives, and each old name paired with its new name. A body other than a structured one
+    is kept. -/
+def renameProcLocals (taken : List String) (q : Procedure) :
+    Procedure × List (String × String) :=
   match q.body with
   | .structured ss isOpaque =>
     let vars := (StrataGenerators.InterpEquivalence.params q).map (·.1.name) ++
       (bodyLocals q).map (·.name)
-    let (ss', taken') := (bodyLocals q).foldl (fun (ss, taken) x =>
-      let n := versionLikeName taken vars x.name
-      (Statements.renameVar ss x ⟨n, x.metadata⟩ none, n :: taken)) (ss, taken)
-    ({ q with body := .structured ss' isOpaque }, taken')
-  | _ => (q, taken)
+    let (ss', pairs) := (bodyLocals q).foldl (fun (ss, pairs) x =>
+      let n := versionLikeName (taken ++ pairs.map (·.2)) vars x.name
+      (Statements.renameVar ss x ⟨n, x.metadata⟩ none, pairs ++ [(x.name, n)])) (ss, [])
+    ({ q with body := .structured ss' isOpaque }, pairs)
+  | _ => (q, [])
 
 /-- `p` with the local variables of each procedure renamed by `renameProcLocals`, avoiding every
-    name `p` declares and every variable name of its procedures. -/
-def renameLocals (p : Program) : Program :=
+    name `p` declares, every variable name of its procedures and the names given in earlier
+    procedures; and each old name paired with its new name. -/
+def renameLocals (p : Program) : Program × List (String × String) :=
   let taken := p.declaredNames ++ p.decls.flatMap fun
     | .proc q _ => q.varNames
     | _ => []
-  let (decls, _) := p.decls.foldl (fun (ds, taken) d =>
+  let (decls, pairs) := p.decls.foldl (fun (ds, pairs) d =>
     match d with
     | .proc q md =>
-      let (q', taken') := renameProcLocals taken q
-      (ds ++ [.proc q' md], taken')
-    | _ => (ds ++ [d], taken)) ([], taken)
-  { p with decls }
+      let (q', more) := renameProcLocals (taken ++ pairs.map (·.2)) q
+      (ds ++ [.proc q' md], pairs ++ more)
+    | _ => (ds ++ [d], pairs)) ([], [])
+  ({ p with decls }, pairs)
+
+/-- The label `l` of the renamed program as a label of the original, given the pairs of an old
+    name and its new name: `precondElim` names the precondition checks of an assignment after
+    the assigned variable (`set_x_calls_…`). Other labels are kept. -/
+def unrenameLabel (names : List (String × String)) (l : String) : String :=
+  (names.findSome? fun (old, new) =>
+    let pre := s!"set_{new}_calls_"
+    if l.startsWith pre then some s!"set_{old}_calls_{l.drop pre.length}" else none).getD l
 
 /-- Whether a procedure of `p` declares a local variable in its body. -/
 def hasBodyLocal (p : Program) : Bool :=
   (StrataGenerators.Program.UnprovenTransforms.programProcs p).any fun (_, q) =>
     !(bodyLocals q).isEmpty
 
-/-- The run of `baseOptions` under `mode` on the program with its locals renamed, compared with
-    the base run on every label: neither proves what the other refutes, and the renamed program
-    keeps an obligation for each label of the base run. A renamed run that raises where the
-    base run does not is a disagreement. -/
+/-- The run of `baseOptions` under `mode` on the program with its locals renamed, its labels
+    mapped back by `unrenameLabel`, compared on every label with the run under `mode` on the
+    original program: neither proves what the other refutes, and the renamed program keeps an
+    obligation for each label of the original. A renamed run that raises where the original
+    does not is a disagreement. -/
 def renamingRun (mode : Core.VCGenMode) : VariantRun :=
+  let verify : Program → IO (Except String (Array VCResult)) :=
+    StrataGenerators.AdtLawsSmt.verifyWithOptions { baseOptions with vcgen := mode }
   { name := s!"renamed locals, vcgen {mode.flagName}",
-    run := fun p =>
-      StrataGenerators.AdtLawsSmt.verifyWithOptions { baseOptions with vcgen := mode }
-        (renameLocals p),
+    run := fun p => do
+      let (p', names) := renameLocals p
+      return (← verify p').map (·.map fun r =>
+        { r with obligation.label := unrenameLabel names r.obligation.label }),
+    base := if mode matches .wp then none else some verify,
     disagreements := fun base other =>
       verdictDisagreements base other false ++ base.filterMap fun (l, v) =>
         if v != .refuted && (other.lookup l).isNone then some s!"{l}: no obligation after renaming"

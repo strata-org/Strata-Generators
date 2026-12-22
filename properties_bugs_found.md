@@ -209,17 +209,19 @@ keeping every intermediate program)
 - Phases that keep behavior keep the concrete runs of a procedure (`runCoreEval`); phases that add
   checks may only add failed or undecided checks
 - Phase orders a few edits (a dropped phase, two adjacent phases swapped, or an inserted
-  nameable phase) from a default order: repairing an order one edit away
-  (`validatePipelineRepairing`) gives an order that validates exactly and that repair keeps as it
-  is; an order that validates raises no diagnostic where the default order raises none, and keeps
-  the phase fact contracts, type checking, distinct names and fresh generated names
+  nameable phase) from a default order: when repair (`validatePipelineRepairing`) accepts an order
+  one edit away, it gives an order that validates exactly and that repair keeps as it is; an order
+  that validates raises no diagnostic where the default order raises none, apart from known
+  defects (below) and `typeCheck` on an input that does not type-check, and keeps the phase fact
+  contracts, type checking, distinct names and fresh generated names
   - Counterexamples found, previously unknown (see below)
 - Opt-in (`--smt`): no run refutes what another proves, and a refuted assertion keeps an
   obligation, under the VC generators (`wp`, `symbolic`, `symexec`, `usp`, `uwp`), the
   incremental back end, parallel workers, the array theory and the solver; with axiom pruning, a
-  refuted assertion keeps an obligation and is never proved; dropping a phase or adding a phase
-  that rewrites without changing which assertions hold never turns a proved assertion into a
-  refuted one or the converse, on the labels both runs check; renaming the local variables of a
+  refuted assertion keeps an obligation and is never proved; under `wp` and `symbolic`, dropping
+  a phase from the default order or adding a phase that rewrites without changing which
+  assertions hold never turns an assertion the default order proves into a refuted one or the
+  converse, on the labels both runs check; renaming the local variables of a
   procedure to fresh names shaped like symbolic-evaluation versions (`b@1`) never turns a proved
   assertion into a refuted one or the converse, and every assertion keeps an obligation
 

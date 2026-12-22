@@ -198,26 +198,33 @@ def pipelineInterpEquivalenceProcs : TestDecl :=
     fun (gp : GenProcs) =>
       StrataGenerators.InterpEquivalence.interpViolations (mkProgram gp.procs) = []
 
+open StrataGenerators.VerifierAgreement in
+/-- The `--smt` properties `name` and `name (program)`: on programs of generated procedures and
+    on generated whole programs, each run of `variants` agrees with its base (`agreementAction`). -/
+def agreementTests (name : String) (variants : List VariantRun := optionRuns) : List TestDecl :=
+  [(name, drawProcs), (name ++ " (program)", drawProgram)].map fun (name, draw) =>
+    .action name (fun cfg => ActionResult.ofTuple <$>
+        agreementAction draw cfg.numTrials cfg.maxSize variants)
+      (gate := some "smt")
+
 /-- The verification options that choose how obligations are produced and discharged do not
     change a verdict: what one run proves no other run refutes, a refuted assertion keeps an
     obligation, and axiom pruning keeps proofs. -/
 @[strata_properties]
 def pipelineOptionsAgree : List TestDecl :=
-  [ ("pipeline: verification options do not change a verdict",
-     StrataGenerators.VerifierAgreement.drawProcs),
-    ("pipeline: verification options do not change a verdict (program)",
-     StrataGenerators.VerifierAgreement.drawProgram) ].map fun (name, draw) =>
-    .action name (fun cfg => ActionResult.ofTuple <$>
-        StrataGenerators.VerifierAgreement.agreementAction draw cfg.numTrials cfg.maxSize)
-      (gate := some "smt")
+  agreementTests "pipeline: verification options do not change a verdict"
 
 open StrataGenerators.PhaseOrders in
-/-- Repairing a phase order one edit away from a default order gives an order that validates
-    exactly, and repairing that order again changes nothing. -/
-@[strata_property]
-def pipelineRepairedOrders : TestDecl :=
-  .witnesses "pipeline: a repaired phase order validates and repairing it again changes nothing"
-    editedOrders (·.label) fun o => (repairFailure o.phases).isNone
+/-- When repair accepts a phase order one edit away from a default order, it gives an order that
+    validates exactly, and repairing that order again changes nothing. Repair accepts some such
+    order that does not validate exactly. -/
+@[strata_properties]
+def pipelineRepairedOrders : List TestDecl :=
+  [ .witnesses "pipeline: a repaired phase order validates and repairing it again changes nothing"
+      editedOrders (·.label) fun o => (repairFailure o.phases).isNone,
+    .witness "pipeline: repair accepts an order one edit away that does not validate exactly"
+      (editedOrders.any fun o =>
+        (validatedExactly? o.phases).isNone && (validatedPhases o.phases).isSome) ]
 
 open StrataGenerators.PhaseOrders in
 /-- On a generated program, an order up to three random edits from a default order, when it
@@ -299,34 +306,24 @@ def pipelineEditedOrderWitnesses : List TestDecl :=
 open StrataGenerators.PhaseOrders in
 /-- Under `wp` and `symbolic`, a default order with one phase dropped, or with one phase added
     that rewrites without changing which assertions hold, that still validates exactly never
-    refutes an assertion the default `wp` run proves, or proves one it refutes, on the labels
-    both runs check. -/
+    refutes an assertion the default order of the same mode proves, or proves one it refutes, on
+    the labels both runs check. -/
 @[strata_properties]
 def pipelineEditedOrderVerdicts : List TestDecl :=
-  [ ("pipeline: an order one validated edit from the default flips no verdict",
-     StrataGenerators.VerifierAgreement.drawProcs),
-    ("pipeline: an order one validated edit from the default flips no verdict (program)",
-     StrataGenerators.VerifierAgreement.drawProgram) ].map fun (name, draw) =>
-    .action name (fun cfg => ActionResult.ofTuple <$>
-        StrataGenerators.VerifierAgreement.agreementAction draw cfg.numTrials cfg.maxSize
-          editedOrderRuns)
-      (gate := some "smt")
+  agreementTests "pipeline: dropping a phase or adding a rewriting phase flips no verdict"
+    editedOrderRuns
 
-/-- Under the VC generators `wp`, `symbolic` and `symexec`, renaming the local variables of each
-    procedure to fresh names shaped like the version names of symbolic evaluation never turns a
-    proved assertion into a refuted one or the converse, and every assertion keeps an obligation
-    (`renamingRun`). A witness shows the renaming of one local. -/
+open StrataGenerators.AlphaRenaming in
+/-- Under each of the VC generators `wp`, `symbolic` and `symexec`, renaming the local variables
+    of each procedure to fresh names shaped like the version names of symbolic evaluation never
+    turns a proved assertion into a refuted one or the converse, keeps an obligation for every
+    assertion and raises only where the original program raises (`renamingRun`). Witnesses show
+    the renaming of one local and the label of a precondition check mapped back. -/
 @[strata_properties]
 def pipelineRenamedLocals : List TestDecl :=
   TestDecl.witness "pipeline: renaming the local y of P(x) gives x@1"
-    (StrataGenerators.AlphaRenaming.procLocalsAndUses
-      (StrataGenerators.AlphaRenaming.renameLocals StrataGenerators.AlphaRenaming.renamingWitness)
-      "y" == ([["x@1"]], false)) ::
-  [ ("pipeline: renaming local variables flips no verdict",
-     StrataGenerators.VerifierAgreement.drawProcs),
-    ("pipeline: renaming local variables flips no verdict (program)",
-     StrataGenerators.VerifierAgreement.drawProgram) ].map fun (name, draw) =>
-    .action name (fun cfg => ActionResult.ofTuple <$>
-        StrataGenerators.VerifierAgreement.agreementAction draw cfg.numTrials cfg.maxSize
-          StrataGenerators.AlphaRenaming.renamingRuns)
-      (gate := some "smt")
+    (procLocalsAndUses (renameLocals renamingWitness).1 "y" == ([["x@1"]], false)) ::
+  TestDecl.witness "pipeline: the label of a precondition check on a renamed local maps back"
+    (unrenameLabel [("u", "x@1")] "set_x@1_calls_f_0" == "set_u_calls_f_0" &&
+      unrenameLabel [("u", "x@1")] "assert_a" == "assert_a") ::
+  agreementTests "pipeline: renaming local variables flips no verdict" renamingRuns
