@@ -4,14 +4,11 @@ import StrataGenerators.Properties.InterpEquivalence
 /-!
 # Renaming local variables flips no verdict
 
-Renaming a variable that a structured procedure body declares, at every read and write, to a
-name the program does not use gives an equivalent program. So under each of the VC generators
-`wp`, `symbolic` and `symexec`, the verifier never proves an assertion in one that it refutes in
-the other, keeps an obligation for each assertion, and raises on the renamed program only where
-it raises on the original. The
-fresh names are built the way symbolic evaluation names the versions of a variable (`b@1` for
-the first version of `b`), usually from another variable of the same procedure, so the renaming
-also checks that the verifier keeps such a name apart from the names it makes.
+Renaming the locals of a structured procedure body to unused names gives an equivalent program,
+so under `wp`, `symbolic` and `symexec` it flips no verdict, keeps an obligation for each
+assertion, and raises only where the original raises. The new name of a local is a version
+name (`b@1` for `b`) of another variable of the procedure when there is one, to check that the
+verifier keeps it apart from the versions it makes.
 
 Key definitions: `bodyLocals`, `renameLocals`, `unrenameLabel`, `renamingRuns`.
 -/
@@ -29,9 +26,8 @@ def bodyLocals (q : Procedure) : List Expression.Ident :=
   declared.foldl (fun acc x =>
     if ps.contains x.name || acc.any (·.name == x.name) then acc else acc ++ [x]) []
 
-/-- A name for `x` that is not in `taken`: the first of `v@1`, ..., `v@64` for the first
-    variable `v` of `vars` other than `x`, or for `x` when there is none; when all of them are
-    taken, the first of `x@renamed`, `x@renamed1`, `x@renamed2`, ... -/
+/-- The first name not in `taken` among `v@1`, ..., `v@64`, where `v` is the first of `vars`
+    other than `x` (else `x`), then `x@renamed`, `x@renamed1`, ... -/
 def versionLikeName (taken : List String) (vars : List String) (x : String) : String :=
   let v := (vars.find? (· != x)).getD x
   let fresh := (List.range 64).findSome? fun j =>
@@ -41,9 +37,8 @@ def versionLikeName (taken : List String) (vars : List String) (x : String) : St
   fresh.getD ((((List.range (taken.length + 1)).map renamed).find? (!taken.contains ·)).getD
     (renamed 0))
 
-/-- `q` with each variable of `bodyLocals q` renamed by `versionLikeName`, avoiding `taken` and the
-    names it gives, and each old name paired with its new name. A body other than a structured one
-    is kept. -/
+/-- `q` with `bodyLocals q` renamed by `versionLikeName` apart from `taken` and each other, and
+    the old and new name pairs. A body that is not structured is kept. -/
 def renameProcLocals (taken : List String) (q : Procedure) :
     Procedure × List (String × String) :=
   match q.body with
@@ -56,9 +51,9 @@ def renameProcLocals (taken : List String) (q : Procedure) :
     ({ q with body := .structured ss' isOpaque }, pairs)
   | _ => (q, [])
 
-/-- `p` with the local variables of each procedure renamed by `renameProcLocals`, avoiding every
-    name `p` declares, every variable name of its procedures and the names given in earlier
-    procedures; and each old name paired with its new name. -/
+/-- `p` with the locals of each procedure renamed by `renameProcLocals`, apart from every name
+    `p` or its procedures declare and the new names of earlier procedures, with the old and new
+    name pairs. -/
 def renameLocals (p : Program) : Program × List (String × String) :=
   let taken := p.declaredNames ++ p.decls.flatMap fun
     | .proc q _ => q.varNames
@@ -71,9 +66,9 @@ def renameLocals (p : Program) : Program × List (String × String) :=
     | _ => (ds ++ [d], pairs)) ([], [])
   ({ p with decls }, pairs)
 
-/-- The label `l` of the renamed program as a label of the original, given the pairs of an old
-    name and its new name: `precondElim` names the precondition checks of an assignment after
-    the assigned variable (`set_x_calls_…`). Other labels are kept. -/
+/-- The label `l` of the renamed program as a label of the original, given `(old, new)` pairs:
+    `precondElim` names the precondition checks of an assignment after the variable
+    (`set_x_calls_…`). -/
 def unrenameLabel (names : List (String × String)) (l : String) : String :=
   (names.findSome? fun (old, new) =>
     let pre := s!"set_{new}_calls_"
@@ -84,11 +79,8 @@ def hasBodyLocal (p : Program) : Bool :=
   (StrataGenerators.Program.UnprovenTransforms.programProcs p).any fun (_, q) =>
     !(bodyLocals q).isEmpty
 
-/-- The run of `baseOptions` under `mode` on the program with its locals renamed, its labels
-    mapped back by `unrenameLabel`, compared on every label with the run under `mode` on the
-    original program: neither proves what the other refutes, and the renamed program keeps an
-    obligation for each label of the original. A renamed run that raises where the original
-    does not is a disagreement. -/
+/-- The run under `mode` on `renameLocals` of the program, labels mapped back, against the
+    original: no flipped verdict, no lost obligation and no new error. -/
 def renamingRun (mode : Core.VCGenMode) : VariantRun :=
   let verify : Program → IO (Except String (Array VCResult)) :=
     StrataGenerators.AdtLawsSmt.verifyWithOptions { baseOptions with vcgen := mode }

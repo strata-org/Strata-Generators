@@ -13,16 +13,14 @@ Most properties run a generated program through `corePipelinePhases` under the V
 `symbolic`, `wp` and `symexec`, keeping every intermediate program, and check a claim at each
 phase: the phase fact contracts, type checking and distinct names, fresh generated names, the
 contract of call elimination, and concrete runs before and after a phase. A failure names the
-mode and the phase where the claim broke. The phase claims are also checked on orders a few edits
-from a default order, along with the repair of such orders. Tracing pipelines is slow, so the
-tracing properties run at most 300 trials each (`maxTrials`).
+mode and the phase where the claim broke. Edited phase orders get the fact, typing,
+distinct-name, fresh-name and no-diagnostic claims, and their repair is checked
+(`PhaseOrders`). Tracing pipelines is slow, so the tracing properties run at most 300 trials
+each (`maxTrials`).
 
-Other properties check the expression rewriters of the pipeline on closed expressions. Under
-`--smt`, properties compare verdicts (`verdictDisagreements`) under the verification options,
-under dropping a phase or adding a phase that rewrites without changing which assertions hold,
-and when the local variables of a procedure are renamed: no run refutes what another proves (one
-way for axiom pruning), and, except under the edited orders, an assertion the base run refutes
-keeps an obligation.
+Other properties check the expression rewriters of the pipeline on closed expressions, and, under
+`--smt`, that verification options, edited phase orders and renamed locals flip no verdict
+(`agreementAction`).
 -/
 
 open Lambda Core
@@ -202,8 +200,8 @@ open StrataGenerators.VerifierAgreement in
 /-- The `--smt` properties `name` and `name (program)`: on programs of generated procedures and
     on generated whole programs, each run of `variants` agrees with its base (`agreementAction`). -/
 def agreementTests (name : String) (variants : List VariantRun := optionRuns) : List TestDecl :=
-  [(name, drawProcs), (name ++ " (program)", drawProgram)].map fun (name, draw) =>
-    .action name (fun cfg => ActionResult.ofTuple <$>
+  [(name, drawProcs), (name ++ " (program)", drawProgram)].map fun (testName, draw) =>
+    .action testName (fun cfg => ActionResult.ofTuple <$>
         agreementAction draw cfg.numTrials cfg.maxSize variants)
       (gate := some "smt")
 
@@ -215,9 +213,9 @@ def pipelineOptionsAgree : List TestDecl :=
   agreementTests "pipeline: verification options do not change a verdict"
 
 open StrataGenerators.PhaseOrders in
-/-- When repair accepts a phase order one edit away from a default order, it gives an order that
-    validates exactly, and repairing that order again changes nothing. Repair accepts some such
-    order that does not validate exactly. -/
+/-- When repair accepts an order one edit from a default order, it gives an order that validates
+    exactly and that repair keeps; a witness shows it accepts some such order that is not
+    exact. -/
 @[strata_properties]
 def pipelineRepairedOrders : List TestDecl :=
   [ .witnesses "pipeline: a repaired phase order validates and repairing it again changes nothing"
@@ -227,16 +225,9 @@ def pipelineRepairedOrders : List TestDecl :=
         (validatedExactly? o.phases).isNone && (validatedPhases o.phases).isSome) ]
 
 open StrataGenerators.PhaseOrders in
-/-- On a generated program, an order up to three random edits from a default order, when it
-    validates exactly or after repair, keeps the claims of each phase: the checkable facts of the
-    phase contracts, distinct names, type checking where `retypeFailingExceptLift` checks it,
-    fresh generated names, and, when the default order runs the program to the end, no
-    diagnostic. A diagnostic is allowed from `typeCheck` on an input that does not type-check,
-    and for the known defects: `loopElim`, `insertLoopInvariantAsserts`, `callElim` or
-    `cfgLoopElim` refusing the markers it wrote on an earlier run, `typeCheck` refusing a call of
-    a copy that `monomorphizeFunctions` made, and `symExec` refusing the free variables of an
-    obligation that `declObligations` wrote. The repair of the edited order also validates
-    exactly and is stable under repair. -/
+/-- On a generated program, an order up to three edits from a default order that validates,
+    perhaps after repair, keeps the phase claims apart from known defects, and its repair
+    validates exactly and is stable (`GenOrderedProgram.violations`). -/
 @[strata_property (maxTrials := 300)]
 def pipelineEditedOrders : TestDecl :=
   .property "pipeline: a validated phase order a few edits from the default keeps each phase's \
@@ -244,11 +235,9 @@ def pipelineEditedOrders : TestDecl :=
     fun (x : GenOrderedProgram) => x.violations = []
 
 open StrataGenerators.PhaseOrders in
-/-- The diagnostics validated phase orders are known to raise, each on a program built by hand.
-    A known-failure witness for each holds when the order does not raise its diagnostic, and a
-    control shows that the program type-checks and that the default order of the same mode runs
-    it. One more witness checks that the orders of the defects that validate without repair do
-    validate exactly. -/
+/-- Known failures for the defects of validated orders, with controls that the default order
+    runs each program; checks that the marker and obligation defect orders validate exactly and
+    that a defect is excused only after its cause. -/
 @[strata_properties]
 def pipelineEditedOrderWitnesses : List TestDecl :=
   let raises (label msg : String) (p : Program) : Bool :=
@@ -257,46 +246,55 @@ def pipelineEditedOrderWitnesses : List TestDecl :=
     (typeCheckErrorWith Core.Factory p).isNone && defaultDiagnostics mode p = []
   let twice (mode ph : String) := s!"{mode}: insert {ph} before {ph}"
   let symExecAfterObligations := "symexec: insert declObligations before symExec"
+  let excusedOnlyAfterCause (label raiser cause : String) (p : Program) : Bool :=
+    (labeledOrder? label).any fun o =>
+      (orderViolations o p).isEmpty &&
+      !(violationsIn [(label, o.phases)] (fun earlier s =>
+          if s.phase.phase.name == raiser && (s.result matches .error _) then
+            orderStepFailing true (earlier.filter (· != cause)) s
+          else []) p).isEmpty
   let exactLabels := symExecAfterObligations ::
     [("symbolic", "loopElim"), ("symbolic", "insertLoopInvariantAsserts"),
      ("symbolic", "callElim"), ("symexec", "cfgLoopElim")].map fun (m, ph) => twice m ph
   TestDecl.witness "pipeline: the orders of the marker and obligation defects validate exactly"
     (exactLabels.all fun l =>
       (editedOrders.find? (·.label == l)).any fun o => (validatedExactly? o.phases).isSome) ::
-  [ knownFailure "the order validates, but `precondElim` adds a well-formedness lemma for `f`, \
-      `declObligations` turns it into an obligation unit with no parameters that asserts it \
-      over the free variable `x@1`, and `symExec` cannot bind that variable (\"unbound program \
-      variable(s)\")" <|
+  TestDecl.witness "pipeline: a known defect is excused only after the phase that causes it"
+    (excusedOnlyAfterCause symExecAfterObligations symExecName declObligationsName
+        declObligationsWitness &&
+      excusedOnlyAfterCause (twice "symbolic" "callElim") callElimPhaseName callElimPhaseName
+        callTwiceWitness) ::
+  [ knownFailure "`symExec` cannot bind the free `x@1` of the obligation `declObligations` \
+      writes for the well-formedness lemma of `f`" <|
       TestDecl.witness "pipeline: symExec after declObligations runs a function precondition"
         (!raises symExecAfterObligations unboundVariableMessage declObligationsWitness),
     TestDecl.witness "pipeline: the symexec order runs a function precondition"
       (runs (.symexec Core.MergeMode.default) declObligationsWitness),
-    knownFailure "the order validates, but `loopElim` refuses the guard label it wrote on its \
-      first run, as a label in the namespace it reserves for its markers" <|
+    knownFailure "a second `loopElim` refuses the guard label the first wrote, which has its \
+      reserved marker prefix" <|
       TestDecl.witness "pipeline: loopElim runs on its own output"
         (!raises (twice "symbolic" "loopElim") markerLabelMessage loopMarkersWitness),
-    knownFailure "the order validates, but `insertLoopInvariantAsserts` refuses the labels it \
-      wrote on its first run, as labels in the namespace it reserves for its markers" <|
+    knownFailure "a second `insertLoopInvariantAsserts` refuses the labels the first \
+      wrote, which have its reserved marker prefix" <|
       TestDecl.witness "pipeline: insertLoopInvariantAsserts runs on its own output"
         (!raises (twice "symbolic" "insertLoopInvariantAsserts") markerLabelMessage
           loopMarkersWitness),
     TestDecl.witness "pipeline: the symbolic order runs a loop with an invariant"
       (runs .symbolic loopMarkersWitness),
-    knownFailure "the order validates, but `callElim` refuses the havoc label it wrote on its \
-      first run, as a label in the namespace it reserves for its markers" <|
+    knownFailure "a second `callElim` refuses the havoc label the first wrote, which has its \
+      reserved marker prefix" <|
       TestDecl.witness "pipeline: callElim runs on its own output"
         (!raises (twice "symbolic" "callElim") markerLabelMessage callTwiceWitness),
     TestDecl.witness "pipeline: the symbolic order runs a call"
       (runs .symbolic callTwiceWitness),
-    knownFailure "the order validates, but `cfgLoopElim` refuses the havoc label it wrote on \
-      its first run, as a label in the namespace it reserves for its markers" <|
+    knownFailure "a second `cfgLoopElim` refuses the havoc label the first wrote, which has \
+      its reserved marker prefix" <|
       TestDecl.witness "pipeline: cfgLoopElim runs on its own output"
         (!raises (twice "symexec" "cfgLoopElim") markerLabelMessage cfgLoopWitness),
     TestDecl.witness "pipeline: the symexec order runs a loop in a control-flow graph"
       (runs (.symexec Core.MergeMode.default) cfgLoopWitness),
-    knownFailure "the order validates after repair, but `typeCheck` checks against \
-      `Core.Factory` and not the factory of the transform state, so it cannot type the call of \
-      the copy of `Set.empty` that `monomorphizeFunctions` made" <|
+    knownFailure "`typeCheck` checks against `Core.Factory`, not the transform state's factory, \
+      so it cannot type the copy of `Set.empty` that `monomorphizeFunctions` made" <|
       TestDecl.witness "pipeline: typeCheck after monomorphizeFunctions accepts its copies"
         (!raises "symbolic: insert typeCheck before simplify"
           monoCopyMessage monoCopyWitness),
@@ -304,21 +302,18 @@ def pipelineEditedOrderWitnesses : List TestDecl :=
       (runs .symbolic monoCopyWitness) ]
 
 open StrataGenerators.PhaseOrders in
-/-- Under `wp` and `symbolic`, a default order with one phase dropped, or with one phase added
-    that rewrites without changing which assertions hold, that still validates exactly never
-    refutes an assertion the default order of the same mode proves, or proves one it refutes, on
-    the labels both runs check. -/
+/-- Under `wp` and `symbolic`, dropping a phase from the default order or adding one of
+    `optionalRewritePhases`, when the order still validates exactly, flips no verdict on the
+    labels both runs check (`editedOrderRuns`). -/
 @[strata_properties]
 def pipelineEditedOrderVerdicts : List TestDecl :=
   agreementTests "pipeline: dropping a phase or adding a rewriting phase flips no verdict"
     editedOrderRuns
 
 open StrataGenerators.AlphaRenaming in
-/-- Under each of the VC generators `wp`, `symbolic` and `symexec`, renaming the local variables
-    of each procedure to fresh names shaped like the version names of symbolic evaluation never
-    turns a proved assertion into a refuted one or the converse, keeps an obligation for every
-    assertion and raises only where the original program raises (`renamingRun`). Witnesses show
-    the renaming of one local and the label of a precondition check mapped back. -/
+/-- Under `wp`, `symbolic` and `symexec`, renaming the locals of each procedure to version-like
+    names keeps verdicts and obligations and raises only where the original does
+    (`renamingRun`); witnesses check one renaming and a mapped-back precondition label. -/
 @[strata_properties]
 def pipelineRenamedLocals : List TestDecl :=
   TestDecl.witness "pipeline: renaming the local y of P(x) gives x@1"

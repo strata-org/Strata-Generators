@@ -10,8 +10,8 @@ returns only the last program. The properties here need every intermediate progr
 `tracePipeline` runs the same phases with the same transform state and returns one `PhaseStep`
 per phase: its input, its result, and the facts the phase contracts say hold on the input.
 
-Key definitions: `tracePipeline`, `tracedPipelines`, `PhaseStep`, `violationsIn`, `factViolations`,
-`requiresViolations`, `retypeViolations`, `freshViolations`, `rerunViolations`,
+Key definitions: `tracePipeline`, `tracedPipelines`, `PhaseStep`, `violationsIn`,
+`factViolations`, `requiresViolations`, `retypeViolations`, `freshViolations`, `rerunViolations`,
 `twiceViolations`, `callElimViolations`.
 -/
 
@@ -93,15 +93,17 @@ def stepLabel (mode : String) (s : PhaseStep) (what : String := "") : String :=
   s!"{mode}/{s.phase.phase.name}" ++ (if what.isEmpty then "" else s!": {what}")
 
 /-- The labels `check` reports on the steps of each run of `runs` on `p`, where a run is a label
-    and a phase list. -/
-def violationsIn (runs : List (String × List PipelinePhase)) (check : PhaseStep → List String)
-    (p : Program) : List String :=
+    and a phase list; `check` also gets the names of the phases that ran before the step. -/
+def violationsIn (runs : List (String × List PipelinePhase))
+    (check : List String → PhaseStep → List String) (p : Program) : List String :=
   runs.flatMap fun (mode, phases) =>
-    (tracePipeline phases p).flatMap fun s => (check s).map (stepLabel mode s ·)
+    ((tracePipeline phases p).foldl (fun (earlier, acc) s =>
+        (s.phase.phase.name :: earlier, acc ++ (check earlier s).map (stepLabel mode s ·)))
+      ([], [])).2
 
 /-- The labels `check` reports on the steps of every traced pipeline run on `p`. -/
 def violationsOver (check : PhaseStep → List String) (p : Program) : List String :=
-  violationsIn tracedPipelines check p
+  violationsIn tracedPipelines (fun _ => check) p
 
 -- ── Fact contracts ────────────────────────────────────────────────────────
 
@@ -323,9 +325,8 @@ def twiceViolations (p : Program) : List String :=
     let first := tracePipeline pre p
     match first.length == pre.length, first.getLast?.bind PhaseStep.output? with
     | true, some q =>
-      (tracePipeline pre q).flatMap fun s =>
-        (freshFailing s ++ retypeFailingExceptLift s ++ factsOutFailing s).map
-          (stepLabel mode s ·)
+      violationsIn [(mode, pre)]
+        (fun _ s => freshFailing s ++ retypeFailingExceptLift s ++ factsOutFailing s) q
     | _, _ => []
 
 -- ── Call elimination ──────────────────────────────────────────────────────

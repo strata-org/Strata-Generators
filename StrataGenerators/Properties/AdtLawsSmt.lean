@@ -92,10 +92,8 @@ def classify (r : Core.VCResult) : Verdict :=
   | .error _ => .refused (outcomeHead r)
   | .ok _ => if r.isSuccess then .proved else .refuted
 
-/-- Verifies `p` under `opts`, through the phases of `pipeline` when it is given and the default
-    phases of `opts` otherwise. The result holds one entry for each obligation, or the first line
-    of the error when verification throws, as `emitDatatypes` does on a field with an arrow type
-    and as a type error does. -/
+/-- Verifies `p` under `opts`, through `pipeline` when given: one result per obligation, or the
+    first line of the error verification throws. -/
 def verifyWithOptions (opts : Core.VerifyOptions) (p : Program)
     (pipeline : Option (Core.ValidatedPipeline Core.ProgramFactSet.empty) := none) :
     IO (Except String (Array Core.VCResult)) := do

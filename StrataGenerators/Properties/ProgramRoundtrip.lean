@@ -146,11 +146,9 @@ def typeNameIsFunctionName (p : Program) : Bool :=
   let fns := p.funcNames
   (p.typeNames ++ typeParamNames p).any fns.contains
 
-/-- Whether a procedure variable or a function parameter of `p` has the name of a function of
-    `p` (a function a datatype derives, or the enclosing function itself, included) and the
-    procedure or function that declares it calls that function. There the parser reads the name
-    as the variable: a call without arguments, which the printer writes bare, reads the variable,
-    and a call with arguments does not parse ("Expected function"). -/
+/-- Whether a procedure variable or function parameter of `p` is named like a function of `p`
+    that its declaration calls; the parser reads such a call as the variable, or rejects it when
+    it has arguments. -/
 def variableShadowsFunction (p : Program) : Bool :=
   let fns := p.funcNames
   let shadows (d : Decl) (vs : List String) := vs.any fun v =>

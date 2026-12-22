@@ -11,8 +11,8 @@ proves another run must not refute, and an assertion the base run refutes must s
 obligation. Axiom pruning drops axioms, so a pruned run may fail to prove what the full run
 proves, but what it proves stays proved.
 
-`agreementAction` compares each of a list of runs (`VariantRun`) with its base, by default the
-run under `baseOptions`; the default list has a run for each option set.
+`agreementAction` compares each `VariantRun` with its base, by default the run under
+`baseOptions`.
 
 Key definitions: `labelVerdicts`, `optionVariants`, `verdictDisagreements`, `VariantRun`,
 `agreementAction`.
@@ -105,15 +105,9 @@ def optionRuns : List VariantRun :=
     { name, run := StrataGenerators.AdtLawsSmt.verifyWithOptions opts,
       disagreements := fun base other => verdictDisagreements base other oneWay }
 
-/-- Checks that each run of `variants` agrees with its base on `numTrials` programs (at most 100)
-    that `draw` makes at sizes up to `maxSize`, on which the run under `baseOptions` does not
-    raise. A run is compared on a program only when its own base verifies it. Prints the verdict
-    counts of the run under `baseOptions`; for each run, how many programs it raised on, how many
-    its base raised on when it has its own base, how many labels of its base it compared and how
-    many of the programs its base verified it is meant to change; up to five distinct errors; and
-    up to three disagreeing programs. The denominator is the number of programs the run under
-    `baseOptions` verified. The property fails when that is zero, when the base of some run
-    raised on every one of those programs, or when a run disagrees with its base. -/
+/-- Checks that each run of `variants` agrees with its base on the programs from `draw`, at most
+    100, that `baseOptions` verifies; fails also when there is none or a run's base raises on all
+    of them. -/
 def agreementAction (draw : Nat → IO Program) (numTrials maxSize : Nat)
     (variants : List VariantRun := optionRuns) :
     IO (Bool × Nat × Nat × Option String) := do
