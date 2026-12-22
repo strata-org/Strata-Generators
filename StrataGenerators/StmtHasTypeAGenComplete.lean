@@ -48,15 +48,16 @@ necessary. For each of them, it gives a statement that `StatementWellTyped` acce
 support of `genStmt` does not hold.
 Those theorems are `metadata_gap` and `label_gap`.
 
-One of the gaps has a counterexample that a person can write in Core:
+Both gaps have a counterexample that a person can write in Core:
 
 * `genStmt` always emits the default metadata, and the grammar of Core has a prefix for an
   annotation on each statement. Read `metadata_gap`.
+* A label between pipes, such as `assert [|x y|]: true;`, can hold a character that no bare
+  identifier holds. Read `label_gap`.
 
-Each other gap needs a witness that lives in the abstract syntax tree alone. `genAssertCmd`,
-`genAssumeCmd`, `genCoverCmd` and `genFreshName` each draw from `genIdentName`, so each name of a parsed
-program is reachable. `mkArgs` takes a mask for an interleaving, so the order of an `inArg` and an `outArg`
-is free, and a call such as `call p(out y, 1);` is reachable.
+The order of the arguments of a call is not a gap. `mkArgs` takes a mask for an interleaving, so
+the order of an `inArg` and an `outArg` is free, and a call such as `call p(out y, 1);` is
+reachable.
 
 Three predicates of Strata come close to a condition here, and none of them discharges one:
 
@@ -105,7 +106,7 @@ statement that satisfies it.
 
 namespace StrataGenerators.Stmt.SpecComplete
 variable {octx : OpCtx} {tvars : List TyIdentifier}
-variable {maxStmtSeqLen : Nat} {pctx : PolyOpCtx}
+variable {maxStmtSeqLen : Nat} {pctx : PolyOpCtx} {maxPolyArity : Nat}
 
 -- ── bridge lemmas ──
 theorem procToTCtx_find_rev (ctx : VarCtx) (x : Identifier Unit) (mty : LMonoTy)
@@ -181,13 +182,11 @@ mutual
     draws each of these lengths from `[0, maxStmtSeqLen]`. Each other generated list is within the
     budget available at its nesting depth.
 
-    Each clause about a *name* is one condition: membership in the support of `genIdentName`, which holds
-    exactly the legal bare identifiers of Core that are not a reserved keyword, and which
-    `mem_support_genIdentName_iff_isId` describes. Therefore no
-    program that the Core parser accepts can break a name clause. The clauses
-    stay, because a `Statement` holds a bare `String`, which need not be a legal identifier. `label_gap`, in
-    `StmtHasTypeAGenCompleteGaps.lean`, is the counterexample, and no program that a person writes in Core has
-    that shape.
+    Each clause about a *name* is one condition: membership in the support of `genIdentName`, which
+    holds exactly the legal bare identifiers of Core that are not a reserved keyword
+    (`mem_support_genIdentName_iff_isId`). A Core label between pipes, such as `[|x y|]`, can hold
+    other characters, so a parsed program can break a name clause. `label_gap` in
+    `StmtHasTypeAGenCompleteGaps.lean` gives the counterexample.
 
     The clause for an `init` needs no separate condition about a keyword, because
     `genIdentName`'s support already excludes every keyword. -/
@@ -278,7 +277,8 @@ abbrev TyInstAt (kt : Lambda.KnownTypes) (ctx : VarCtx) (n : Nat) (typeArgs : Li
 abbrev InputsAt (ctx : VarCtx) (n : Nat) (exprs : List Expression.Expr) (tys : List LMonoTy) :
     Prop :=
   List.Forall₂
-    (fun e τ => e ∈ SPMF.support (genLExpr (G := SPMF) ctx.toFVarCtx octx pctx tvars [] n τ))
+    (fun e τ => e ∈ SPMF.support (genLExpr (G := SPMF) (maxNumArgs := maxPolyArity) ctx.toFVarCtx
+        octx pctx tvars [] n τ))
     exprs tys
 
 /-- The call-recipe side condition for one call, at size `n`. A call `pname tyArgs args` is
@@ -307,7 +307,8 @@ def CallLeaf (imm : List (Identifier Unit)) (procs : ProcSigCtx) (kt : Lambda.Kn
       (outTargets imm ctx (StrataGenerators.Stmt.substSig (s.typeArgs.zip σvals) s.O))
       exprs mask
       (TyInstAt (octx := octx) (tvars := tvars) kt ctx n s.typeArgs σvals ∧
-        InputsAt (octx := octx) (tvars := tvars) (pctx := pctx) ctx n exprs
+        InputsAt (octx := octx) (tvars := tvars) (pctx := pctx) (maxPolyArity := maxPolyArity) ctx
+            n exprs
           (StrataGenerators.Stmt.substSig (s.typeArgs.zip σvals) s.I).values)
 
 mutual
@@ -336,12 +337,14 @@ end
     body. -/
 def CallOk (imm : List (Identifier Unit)) (procs : ProcSigCtx) (kt : Lambda.KnownTypes)
     (ctx : VarCtx) (n : Nat) (s : Statement) : Prop :=
-  CallOkWith (CallLeaf (octx := octx) (tvars := tvars) (pctx := pctx) imm procs) kt ctx n s
+  CallOkWith (CallLeaf (octx := octx) (tvars := tvars) (pctx := pctx)
+      (maxPolyArity := maxPolyArity) imm procs) kt ctx n s
 
 /-- `CallOk` lifted to a statement chain, threading the scope with `stepCtx`. -/
 def CallOkList (imm : List (Identifier Unit)) (procs : ProcSigCtx) (kt : Lambda.KnownTypes)
     (ctx : VarCtx) (n : Nat) (ss : List Statement) : Prop :=
-  CallOkWithList (CallLeaf (octx := octx) (tvars := tvars) (pctx := pctx) imm procs) kt ctx n ss
+  CallOkWithList (CallLeaf (octx := octx) (tvars := tvars) (pctx := pctx)
+      (maxPolyArity := maxPolyArity) imm procs) kt ctx n ss
 
 -- ── Residual write side condition (`WritesOk`) ───────────────────────────────
 
@@ -373,52 +376,62 @@ end
     that is the type the generator draws the right-hand side at. -/
 def CmdExprOk (ctx : VarCtx) (n : Nat) : Cmd Expression → Prop
   | .init _ (.forAll [] mty) (.det e) _ =>
-      e ∈ SPMF.support (genLExpr (G := SPMF) ctx.toFVarCtx octx pctx tvars [] n mty)
+      e ∈ SPMF.support (genLExpr (G := SPMF) (maxNumArgs := maxPolyArity) ctx.toFVarCtx octx pctx
+          tvars [] n mty)
   | .init _ _ _ _ => True
   | .set x (.det e) _ =>
       ∀ mty, Map.find? ctx x = some mty →
-        e ∈ SPMF.support (genLExpr (G := SPMF) ctx.toFVarCtx octx pctx tvars [] n mty)
+        e ∈ SPMF.support (genLExpr (G := SPMF) (maxNumArgs := maxPolyArity) ctx.toFVarCtx octx
+            pctx tvars [] n mty)
   | .set _ _ _ => True
   | .assert _ e _ =>
-      e ∈ SPMF.support (genLExpr (G := SPMF) ctx.toFVarCtx octx pctx tvars [] n .bool)
+      e ∈ SPMF.support (genLExpr (G := SPMF) (maxNumArgs := maxPolyArity) ctx.toFVarCtx octx pctx
+          tvars [] n .bool)
   | .assume _ e _ =>
-      e ∈ SPMF.support (genLExpr (G := SPMF) ctx.toFVarCtx octx pctx tvars [] n .bool)
+      e ∈ SPMF.support (genLExpr (G := SPMF) (maxNumArgs := maxPolyArity) ctx.toFVarCtx octx pctx
+          tvars [] n .bool)
   | .cover _ e _ =>
-      e ∈ SPMF.support (genLExpr (G := SPMF) ctx.toFVarCtx octx pctx tvars [] n .bool)
+      e ∈ SPMF.support (genLExpr (G := SPMF) (maxNumArgs := maxPolyArity) ctx.toFVarCtx octx pctx
+          tvars [] n .bool)
 
 mutual
 /-- **Expression reachability, threaded through the evolving scope and size.** Every
     expression the statement holds is in `genLExpr`'s support at the size of *its own*
     nesting level and in the scope available *there*.
 
-    A hypothesis of the form `∀ d ctx, GenLExprComplete ctx.toFVarCtx octx tvars d` is **unsatisfiable**, which
-    `Gaps.hExprC_unsatisfiable` proves. `GenLExprComplete` asks for *each* well-typed expression at a *fixed*
-    depth, and that fails twice over. An annotated free
-    variable is well-typed in the empty context but unreachable when the scope is
-    empty, and the support of `genLExpr` at a fixed depth has a bounded depth, and the specification accepts a
-    term of each depth. An existential over the depth repairs neither obstruction, which
-    `Gaps.not_exists_depth_GenLExprComplete` proves. The quantifier must move *inside*, to one expression at a
-    time, and this predicate does that.
+    A hypothesis of the form `∀ d ctx, GenLExprComplete k ctx.toFVarCtx octx tvars d` is
+    **unsatisfiable** at every arity cap `k`, which `Gaps.hExprC_unsatisfiable` proves.
+    `GenLExprComplete` asks for *each* well-typed expression at a *fixed* depth, and that fails
+    twice over. An annotated free variable is well-typed in the empty context but unreachable when
+    the scope is empty, and the support of `genLExpr` at a fixed depth has a bounded depth, and the
+    specification accepts a term of each depth. An existential over the depth repairs neither
+    obstruction, which `Gaps.not_exists_depth_GenLExprComplete` proves. The quantifier must move
+    *inside*, to one expression at a time, and this predicate does that.
 
     It is satisfiable, and `exprOk_assert_of_syntactic` discharges a clause of it from
     the syntactic side conditions of `genLExpr_complete`. Nested bodies drop to `n - 1`
     and re-thread the scope, exactly as `AlphabetOk` and `CallOk` do. -/
 def ExprOk (ctx : VarCtx) (n : Nat) : Statement → Prop
-  | .cmd (CmdExt.cmd c) => CmdExprOk (octx := octx) (tvars := tvars) (pctx := pctx) ctx n c
+  | .cmd (CmdExt.cmd c) => CmdExprOk (octx := octx) (tvars := tvars) (pctx := pctx)
+      (maxPolyArity := maxPolyArity) ctx n c
   -- A call's by-value inputs are `CallOk`'s business, not this predicate's.
   | .cmd (CmdExt.call _ _ _ _) => True
   | .block _ body _ => ExprOkList ctx (n - 1) body
   | .ite cond t e _ =>
       (∀ g, cond = .det g →
-        g ∈ SPMF.support (genLExpr (G := SPMF) ctx.toFVarCtx octx pctx tvars [] n .bool)) ∧
+        g ∈ SPMF.support (genLExpr (G := SPMF) (maxNumArgs := maxPolyArity) ctx.toFVarCtx octx
+            pctx tvars [] n .bool)) ∧
       ExprOkList ctx (n - 1) t ∧ ExprOkList ctx (n - 1) e
   | .loop guard measure invs body _ =>
       (∀ g, guard = .det g →
-        g ∈ SPMF.support (genLExpr (G := SPMF) ctx.toFVarCtx octx pctx tvars [] n .bool)) ∧
+        g ∈ SPMF.support (genLExpr (G := SPMF) (maxNumArgs := maxPolyArity) ctx.toFVarCtx octx
+            pctx tvars [] n .bool)) ∧
       (∀ m, measure = some m →
-        m ∈ SPMF.support (genLExpr (G := SPMF) ctx.toFVarCtx octx pctx tvars [] n .int)) ∧
+        m ∈ SPMF.support (genLExpr (G := SPMF) (maxNumArgs := maxPolyArity) ctx.toFVarCtx octx
+            pctx tvars [] n .int)) ∧
       (∀ p ∈ invs, p.2 ∈
-        SPMF.support (genLExpr (G := SPMF) ctx.toFVarCtx octx pctx tvars [] n .bool)) ∧
+        SPMF.support (genLExpr (G := SPMF) (maxNumArgs := maxPolyArity) ctx.toFVarCtx octx pctx
+            tvars [] n .bool)) ∧
       ExprOkList ctx (n - 1) body
   | .exit _ _ => True
 
@@ -435,8 +448,9 @@ end
     derivation discharges the `assume`/`cover`/`ite`/`loop` clauses, which are the
     same membership at `.bool`, and the `init`/`set` clauses at their own type.
 
-    This is what the old `hExprC` could never have: reachability is claimed for *one*
-    expression, in a scope that holds its free variables, at a depth that bounds it. -/
+    Unlike a hypothesis over every environment (`Gaps.hExprC_unsatisfiable`), reachability is
+    claimed for *one* expression, in a scope that holds its free variables, at a depth that bounds
+    it. -/
 theorem exprOk_assert_of_syntactic (ctx : VarCtx) (n : Nat) (l : String)
     (e : Expression.Expr) (md : Imperative.MetaData Expression)
     (hwt : HasTypeA' [] e .bool)
@@ -444,15 +458,16 @@ theorem exprOk_assert_of_syntactic (ctx : VarCtx) (n : Nat) (l : String)
     (hvars : allVarsInCtx ctx.toFVarCtx octx e)
     (hats : AllTypesSimple tvars n [] e)
     (hdepth : termDepth [] e ≤ n) :
-    CmdExprOk (octx := octx) (tvars := tvars) (pctx := pctx) ctx n (.assert l e md) :=
-  genLExpr_complete ctx.toFVarCtx octx pctx tvars [] n .bool 3 e
+    CmdExprOk (octx := octx) (tvars := tvars) (pctx := pctx) (maxPolyArity := maxPolyArity) ctx n
+        (.assert l e md) :=
+  genLExpr_complete ctx.toFVarCtx octx pctx tvars [] n .bool maxPolyArity e
     (Or.inl ⟨hwt, hnames, hvars, hats, hdepth⟩)
 
 /-- **`ExprOk` holds of one concrete statement**, at each size and in the empty scope. That statement is
     `assert [l]: true;`. This witness is what gives `spec_complete_at` real content, and
     `Gaps.hExprC_unsatisfiable` proves that a hypothesis over each environment has no such witness. -/
 theorem exprOk_assert_true (n : Nat) :
-    ExprOk (octx := octx) (tvars := tvars) (pctx := pctx) []  n
+    ExprOk (octx := octx) (tvars := tvars) (pctx := pctx) (maxPolyArity := maxPolyArity) []  n
       (.cmd (CmdExt.cmd (.assert "l" (LExpr.const genLoc (LConst.boolConst true)) default))) := by
   simp only [ExprOk]
   exact exprOk_assert_of_syntactic [] n "l" _ default
@@ -473,18 +488,22 @@ theorem genCmdStmt_complete_spec (imm : List (Identifier Unit)) (procs : ProcSig
     (hwt : CmdWellTyped C ts c ts')
     (hshape : InGenShape (.cmd (CmdExt.cmd c))) (hwrites : WritesOk imm (.cmd (CmdExt.cmd c)))
     (hok : AlphabetOk tvars maxStmtSeqLen n (.cmd (CmdExt.cmd c)))
-    (hExprC : CmdExprOk (octx := octx) (tvars := tvars) (pctx := pctx) ctx n c) :
+    (hExprC : CmdExprOk (octx := octx) (tvars := tvars) (pctx := pctx)
+        (maxPolyArity := maxPolyArity) ctx n c) :
     ∃ ctx', Strata.Util.HMaps.Equiv ts' (procToTCtx ctx').types ∧
       ctx' = stepCtx ctx (.cmd (CmdExt.cmd c)) ∧
       (⟨[Stmt.cmd (CmdExt.cmd c)], ctx'⟩ : GenStmtResult) ∈
-        SPMF.support (genStmt (G := SPMF) octx tvars imm procs labels C ctx pctx n maxStmtSeqLen) := by
+        SPMF.support (genStmt (G := SPMF) (maxPolyArity := maxPolyArity) octx tvars imm procs
+            labels C ctx pctx n maxStmtSeqLen) := by
   -- Reduce the goal to membership in `genCmd`'s support via the `genCmdStmt` wrapper
   -- and the `genCmdStmt_mem` lifting into `genStmt`.
   have hlift : ∀ (r : GenCmdResult),
       r ∈ SPMF.support
-        (genCmd (G := SPMF) octx tvars imm ctx n pctx [] C.knownTypes) →
+        (genCmd (G := SPMF) (maxPolyArity := maxPolyArity) octx tvars imm ctx n pctx []
+            C.knownTypes) →
       (⟨[Stmt.cmd (CmdExt.cmd r.cmd)], r.outCtx⟩ : GenStmtResult) ∈
-        SPMF.support (genStmt (G := SPMF) octx tvars imm procs labels C ctx pctx n maxStmtSeqLen) := by
+        SPMF.support (genStmt (G := SPMF) (maxPolyArity := maxPolyArity) octx tvars imm procs
+            labels C ctx pctx n maxStmtSeqLen) := by
     intro r hr
     refine genCmdStmt_mem procs C ctx n _ ?_
     simp only [genCmdStmt, mem_support_bind_iff, mem_support_pure_iff]
@@ -749,15 +768,18 @@ theorem callLeaf_complete (P : Program) (imm : List (Identifier Unit)) (procs : 
     (callArgs : List (CallArg Expression))
     (hwt : CmdExtWellTyped C P ts (CmdExt.call pname tyArgs callArgs default) ts')
     (hΓ : Strata.Util.HMaps.Equiv ts (procToTCtx ctx).types)
-    (hleaf : CallLeaf (octx := octx) (tvars := tvars) (pctx := pctx) imm procs C.knownTypes ctx n
+    (hleaf : CallLeaf (octx := octx) (tvars := tvars) (pctx := pctx)
+        (maxPolyArity := maxPolyArity) imm procs C.knownTypes ctx n
       pname tyArgs callArgs) :
     (⟨[Statement.call pname tyArgs callArgs default], ctx⟩ : GenStmtResult) ∈
-      SPMF.support (genStmt (G := SPMF) octx tvars imm procs L C ctx pctx n maxStmtSeqLen) := by
+      SPMF.support (genStmt (G := SPMF) (maxPolyArity := maxPolyArity) octx tvars imm procs L C
+          ctx pctx n maxStmtSeqLen) := by
   obtain ⟨s, σvals, exprs, mask, hsmem, hpname, hargs, htyArgs, hMusable, hσvals, hForall⟩ :=
     hleaf
   obtain ⟨hNodup, hEmpty, hgen⟩ := call_recipe_guards (σ := s.typeArgs.zip σvals) hwt hΓ
     hargs
   have hmem := genCallStmt_mem_complete (octx := octx) (tvars := tvars) (pctx := pctx)
+      (maxPolyArity := maxPolyArity)
     (immutableVars := imm) procs C ctx n s hsmem σvals hσvals exprs mask hMusable
     hNodup hForall hgen
   exact mem_of_bare_call hpname hargs htyArgs hEmpty
@@ -779,7 +801,8 @@ theorem spec_complete_at_with (P : Program) (imm : List (Identifier Unit)) (proc
       Strata.Util.HMaps.Equiv ts (procToTCtx ctx).types →
       Leaf C.knownTypes ctx n pname tyArgs callArgs →
       (⟨[Statement.call pname tyArgs callArgs default], ctx⟩ : GenStmtResult) ∈
-        SPMF.support (genStmt (G := SPMF) octx tvars imm procs L C ctx pctx n maxStmtSeqLen))
+        SPMF.support (genStmt (G := SPMF) (maxPolyArity := maxPolyArity) octx tvars imm procs L C
+            ctx pctx n maxStmtSeqLen))
     (C : LContext CoreLParams) (ts : TypeScopes) (labels : List String)
     (s : Statement) (ts' : TypeScopes)
     (h : StatementWellTyped P C ts labels s ts') :
@@ -787,22 +810,25 @@ theorem spec_complete_at_with (P : Program) (imm : List (Identifier Unit)) (proc
       Strata.Util.HMaps.Equiv ts (procToTCtx ctx).types →
       InGenShape s → WritesOk imm s → AlphabetOk tvars maxStmtSeqLen n s →
       CallOkWith Leaf C.knownTypes ctx n s →
-      ExprOk (octx := octx) (tvars := tvars) (pctx := pctx) ctx n s →
+      ExprOk (octx := octx) (tvars := tvars) (pctx := pctx) (maxPolyArity := maxPolyArity) ctx n s →
       ∃ ctx', Strata.Util.HMaps.Equiv ts' (procToTCtx ctx').types ∧
         ctx' = stepCtx ctx s ∧
         (⟨[s], ctx'⟩ : GenStmtResult) ∈
-          SPMF.support (genStmt (G := SPMF) octx tvars imm procs labels C ctx pctx n maxStmtSeqLen) := by
+          SPMF.support (genStmt (G := SPMF) (maxPolyArity := maxPolyArity) octx tvars imm procs
+              labels C ctx pctx n maxStmtSeqLen) := by
   induction h using StatementWellTyped.rec (motive_2 := fun ts L ss ts' _ =>
     ∀ (ctx : VarCtx) (n : Nat),
       Strata.Util.HMaps.Equiv ts (procToTCtx ctx).types →
       InGenShapeList ss → WritesOkList imm ss → AlphabetOkList tvars maxStmtSeqLen n ss →
       CallOkWithList Leaf C.knownTypes ctx n ss →
-      ExprOkList (octx := octx) (tvars := tvars) (pctx := pctx) ctx n ss →
+      ExprOkList (octx := octx) (tvars := tvars) (pctx := pctx) (maxPolyArity := maxPolyArity) ctx
+          n ss →
       ∃ ctx', Strata.Util.HMaps.Equiv ts' (procToTCtx ctx').types ∧
         ctx' = stepCtxList ctx ss ∧
         ((ss, ctx') : List Statement × VarCtx) ∈
           SPMF.support
-            (genStmtChain (G := SPMF) octx tvars imm procs L C ctx pctx n ss.length maxStmtSeqLen)) with
+            (genStmtChain (G := SPMF) (maxPolyArity := maxPolyArity) octx tvars imm procs L C ctx
+                pctx n ss.length maxStmtSeqLen)) with
   | cmd ts L c ts' hc =>
     intro ctx n hΓ hnf hwr hok hcall hexpr
     have hc0 := hc
@@ -922,13 +948,15 @@ theorem spec_complete_at (P : Program) (imm : List (Identifier Unit)) (procs : P
     ∀ (ctx : VarCtx) (n : Nat),
       Strata.Util.HMaps.Equiv ts (procToTCtx ctx).types →
       InGenShape s → WritesOk imm s → AlphabetOk tvars maxStmtSeqLen n s →
-      CallOk (octx := octx) (tvars := tvars) (pctx := pctx) imm procs C.knownTypes ctx n s →
-      ExprOk (octx := octx) (tvars := tvars) (pctx := pctx) ctx n s →
+      CallOk (octx := octx) (tvars := tvars) (pctx := pctx) (maxPolyArity := maxPolyArity) imm
+          procs C.knownTypes ctx n s →
+      ExprOk (octx := octx) (tvars := tvars) (pctx := pctx) (maxPolyArity := maxPolyArity) ctx n s →
       ∃ ctx', Strata.Util.HMaps.Equiv ts' (procToTCtx ctx').types ∧
         ctx' = stepCtx ctx s ∧
         (⟨[s], ctx'⟩ : GenStmtResult) ∈
           SPMF.support
-            (genStmt (G := SPMF) octx tvars imm procs labels C ctx pctx n maxStmtSeqLen) :=
+            (genStmt (G := SPMF) (maxPolyArity := maxPolyArity) octx tvars imm procs labels C ctx
+                pctx n maxStmtSeqLen) :=
   fun ctx n hΓ hnf hwr hok hcall hexpr =>
     spec_complete_at_with P imm procs _
       (fun C ts L ts' ctx n pname tyArgs callArgs hwt hΓ hleaf =>

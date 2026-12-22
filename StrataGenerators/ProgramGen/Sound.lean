@@ -40,6 +40,8 @@ open StrataGenerators.Procedure
 
 namespace ProgramGen
 
+variable {maxPolyArity : Nat}
+
 /-! ## Name tracking for `getNames.Nodup`
 
 Each declaration step emits declarations whose names are drawn fresh against
@@ -1089,7 +1091,7 @@ theorem inv_addFactory {s : GenState} (hinv : Inv s) {fn : LFunc CoreLParams}
 theorem genAxiom_exprTyped {s : GenState} (hinv : Inv s) {depth : Nat}
     {decl : Decl} {name : String}
     (h : (decl, name) ∈ SPMF.support
-      (genAxiom (G := SPMF) s.octx s.pctx s.reserved depth)) :
+      (genAxiom (G := SPMF) (maxPolyArity := maxPolyArity) s.octx s.pctx s.reserved depth)) :
     ∃ a, decl = .ax a .empty ∧ ExprWellTyped s.C [] a.e .bool ∧
       ∀ v ∈ annotTyVars a.e, v ∈ ([] : List TyIdentifier) := by
   simp only [genAxiom, mem_support_bind_iff, mem_support_pure_iff, Prod.mk.injEq] at h
@@ -1103,8 +1105,8 @@ theorem genAxiom_exprTyped {s : GenState} (hinv : Inv s) {depth : Nat}
   have hsc : ExprScopedCtx [] [] (opsOver [] s.octx) s.pctx :=
     ⟨fun _ hp => absurd hp List.not_mem_nil, fun p hp => (hops p hp).2,
       fun nm bvs body hmem => hinv.polysClosed nm bvs body (List.mem_append_left _ hmem)⟩
-  have hbool := (closureHyps_annotsOk [] hctx).bool
-  have hboolV := (closureHyps_annotTyVars hsc).bool
+  have hbool := (closureHyps_annotsOk (maxNumArgs := maxPolyArity) [] hctx).bool
+  have hboolV := (closureHyps_annotTyVars (maxNumArgs := maxPolyArity) hsc).bool
   exact ⟨{ name := nm, e := e }, hdecl, genLExpr_exprWellTyped hctx hbool he,
     genLExpr_annotTyVars hsc hboolV he⟩
 
@@ -1399,7 +1401,8 @@ theorem genDeclAxiom_names {s : GenState} {b : Bounds} {ds : List Decl} {s' : Ge
   refine IsSoundFor.of_mem_pair h ?_
   rw [IsSoundFor.iff_obs]; unfold genDeclAxiom genAxiom
   walk [(isSoundFor_self_support (genDeclName (G := SPMF) s.reserved)).obs,
-    (true_law (genLExpr (G := SPMF) [] (opsOver [] s.octx) s.pctx [] [] b.exprDepth .bool)).obs]
+    (true_law (genLExpr (G := SPMF) (maxNumArgs := b.maxPolyArity) [] (opsOver [] s.octx) s.pctx
+        [] [] b.exprDepth .bool)).obs]
   refine namesStep_single ?_ rfl (genDeclName_fresh ‹_›).1
   simp [declNames, mkAxiomDecl, Decl.names, Decl.name]
 
@@ -1478,7 +1481,8 @@ theorem genDeclFunction_names {s : GenState} {b : Bounds} {ds : List Decl} {s' :
     NamesStep s ds s' := by
   refine IsSoundFor.of_mem_pair h ?_
   rw [IsSoundFor.iff_obs]; unfold genDeclFunction; dsimp only
-  walk [(true_law (genFunction (G := SPMF) [] s.octx b.funcDepth (s.bodyPctx b.allBodyPolyOps)
+  walk [(true_law (genFunction (G := SPMF) (maxPolyArity := b.maxPolyArity) [] s.octx b.funcDepth
+      (s.bodyPctx b.allBodyPolyOps)
       (fun _ => false) s.dtCons)).obs,
     (isSoundFor_self_support (genDeclName (G := SPMF) s.reserved)).obs]
   all_goals first
@@ -1493,7 +1497,8 @@ theorem genDeclProcedure_names {s : GenState} {b : Bounds} {ds : List Decl} {s' 
     NamesStep s ds s' := by
   refine IsSoundFor.of_mem_pair h ?_
   rw [IsSoundFor.iff_obs]; unfold genDeclProcedure; dsimp only
-  walk [(true_law (genProcedure (G := SPMF) s.octx s.procs s.C s.Γ b.procSize b.procLen
+  walk [(true_law (genProcedure (G := SPMF) (maxPolyArity := b.maxPolyArity) s.octx s.procs s.C
+      s.Γ b.procSize b.procLen
     (s.bodyPctx b.allBodyPolyOps) b.maxStmtSeqLen)).obs,
     (isSoundFor_self_support (genDeclName (G := SPMF) s.reserved)).obs]
   refine namesStep_single ?_ rfl (genDeclName_fresh ‹_›).1

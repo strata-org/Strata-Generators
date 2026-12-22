@@ -406,55 +406,60 @@ statement nested inside a `block`, an `ite` or a `loop` body is therefore tuned 
 def genStmtT [_root_.Gen G] (θ : Tuning) (octx : OpCtx) (tvars : List TyIdentifier)
     (immutableVars : List (Identifier Unit)) (procs : ProcSigCtx) (labels : List String)
     (C : LContext CoreLParams) (ctx : VarCtx) (pctx : PolyOpCtx := []) (size : Nat)
-    (maxStmtSeqLen : Nat := maxStmtSeqLenFor θ) : G GenStmtResult :=
-  genStmt._mutual.tuned θ octx tvars immutableVars procs C pctx maxStmtSeqLen
+    (maxStmtSeqLen : Nat := maxStmtSeqLenFor θ)
+    (maxPolyArity : Nat := defaultMaxPolyArity) : G GenStmtResult :=
+  genStmt._mutual.tuned θ octx tvars immutableVars procs C pctx maxStmtSeqLen maxPolyArity
     (PSum.inl ⟨labels, ctx, size⟩)
 
 /-- `genStmtChain` with every branch weight read from `θ`. -/
 def genStmtChainT [_root_.Gen G] (θ : Tuning) (octx : OpCtx) (tvars : List TyIdentifier)
     (immutableVars : List (Identifier Unit)) (procs : ProcSigCtx) (labels : List String)
     (C : LContext CoreLParams) (ctx : VarCtx) (pctx : PolyOpCtx := []) (size len : Nat)
-    (maxStmtSeqLen : Nat := maxStmtSeqLenFor θ) :
+    (maxStmtSeqLen : Nat := maxStmtSeqLenFor θ) (maxPolyArity : Nat := defaultMaxPolyArity) :
     G (List Statement × VarCtx) :=
-  genStmt._mutual.tuned θ octx tvars immutableVars procs C pctx maxStmtSeqLen
+  genStmt._mutual.tuned θ octx tvars immutableVars procs C pctx maxStmtSeqLen maxPolyArity
     (PSum.inr ⟨labels, ctx, size, len⟩)
 
 /-- `genProgramStmts` with every branch weight read from `θ`. This is the entry point that the
 statement family's harness draws from. -/
 def genProgramStmtsT [_root_.Gen G] (θ : Tuning) (octx : OpCtx) (tvars : List TyIdentifier)
     (size len : Nat) (pctx : PolyOpCtx := [])
-    (maxStmtSeqLen : Nat := maxStmtSeqLenFor θ) :
+    (maxStmtSeqLen : Nat := maxStmtSeqLenFor θ) (maxPolyArity : Nat := defaultMaxPolyArity) :
     G (List Statement × VarCtx) :=
   genStmtChainT θ octx tvars [] [] [] (LContext.default) [] pctx size len maxStmtSeqLen
+    maxPolyArity
 
 /-- `genCmds` with every branch weight read from `θ`: the fold `genCmdsWith` over the tuned
 `genCmd`. -/
 def genCmdsT [_root_.Gen G] (θ : Tuning) (octx : OpCtx) (tvars : List TyIdentifier)
     (immutableVars : List (Identifier Unit)) (ctx : VarCtx) (depth : Nat) (n : Nat)
-    (avoid : List String := []) (kt : Lambda.KnownTypes := Core.KnownTypes) :
-    G (List (Cmd Expression) × VarCtx) :=
-  genCmdsWith (genCmd.tuned θ octx tvars immutableVars · depth [] avoid kt) ctx n
+    (avoid : List String := []) (kt : Lambda.KnownTypes := Core.KnownTypes)
+    (maxPolyArity : Nat := defaultMaxPolyArity) : G (List (Cmd Expression) × VarCtx) :=
+  genCmdsWith (genCmd.tuned θ octx tvars immutableVars · depth [] avoid kt maxPolyArity) ctx n
 
 /-- `genProcedure` with the statement weights of its *body* read from `θ`: `genProcedureWith` over
 `genStmtChainT θ`. -/
 def genProcedureT [_root_.Gen G] (θ : Tuning) (octx : OpCtx) (procs : ProcSigCtx)
     (C : LContext CoreLParams) (_Γ : TContext Unit) (size len : Nat)
-    (pctx : PolyOpCtx := []) (maxStmtSeqLen : Nat := maxStmtSeqLenFor θ) : G Procedure :=
+    (pctx : PolyOpCtx := []) (maxStmtSeqLen : Nat := maxStmtSeqLenFor θ)
+    (maxPolyArity : Nat := defaultMaxPolyArity) : G Procedure :=
   StrataGenerators.Procedure.genProcedureWith
     (fun tvars immutableVars C' ctx => do
       let ⟨⟨l, _⟩⟩ ← RandomChoice.choose 0 len (Nat.zero_le _)
       genStmtChainT θ (opsOver tvars octx) tvars immutableVars procs [] C' ctx pctx size l
-        maxStmtSeqLen)
-    octx C size pctx
+        maxStmtSeqLen maxPolyArity)
+    octx C size pctx maxPolyArity
 
 /-- `genIndirPoly` with the weights of the generator it falls back to read from `θ`. The body is
 `StrataGenerators.genIndirPoly`'s body, with both `genLExprBase`-valued defaults tuned. -/
 def genIndirPolyT [_root_.Gen G] (θ : Tuning) (fctx : FVarCtx) (octx : OpCtx) (pctx : PolyOpCtx)
-    (tvars : List TyIdentifier) (bctx : BVarCtx) (depth : Nat) (τ : LMonoTy) (maxNumArgs : Nat := 3)
-    (genArg : LMonoTy → G LExpr' := genLExprBase.tuned θ fctx octx pctx tvars bctx depth) :
+    (tvars : List TyIdentifier) (bctx : BVarCtx) (depth : Nat) (τ : LMonoTy)
+    (maxNumArgs : Nat := defaultMaxPolyArity)
+    (genArg : LMonoTy → G LExpr' := genLExprBase.tuned θ maxNumArgs fctx octx pctx tvars bctx
+        depth) :
     G LExpr' :=
   genIndirPolyCore fctx octx pctx bctx τ genArg
-    (genLExprBase.tuned θ fctx octx pctx tvars bctx depth τ) maxNumArgs
+    (genLExprBase.tuned θ maxNumArgs fctx octx pctx tvars bctx depth τ) maxNumArgs
 
 /-- `genLExpr` with `genLExprBase`'s branch weights read from `θ`, threaded through its own recursion
 on `depth`.
@@ -462,23 +467,24 @@ on `depth`.
 This is what makes an expression weight reach the generator that the `expr:` properties draw from.
 `genLExpr` calls `genLExprBase` *by name*, and so does `genIndirPoly`, so `@[tunable]` cannot thread
 `θ` across that boundary. This wrapper therefore restates `genLExpr`'s body over the tuned callee.
-`genLExprT_defaults` below keeps the restatement from drifting.
+`genLExprT_defaults` keeps the restatement from drifting.
 
 `genLExpr`'s own root `frequency` keeps its literal weights. That is the 1 to 9 split between the base
 rules and an operator application. `θ` addresses `genLExprBase`'s 86 branches, and a second
 generator's sites in the same flat index space would move every `ExprIdx` name to the wrong
 branch. -/
 def genLExprT [_root_.Gen G] (θ : Tuning) (fctx : FVarCtx) (octx : OpCtx) (pctx : PolyOpCtx)
-    (tvars : List TyIdentifier) (bctx : BVarCtx) (depth : Nat) (τ : LMonoTy) (maxNumArgs : Nat := 3)
+    (tvars : List TyIdentifier) (bctx : BVarCtx) (depth : Nat) (τ : LMonoTy)
+    (maxNumArgs : Nat := defaultMaxPolyArity)
     (retryCont : (LMonoTy → G LExpr') → (LMonoTy → G LExpr') := id) : G LExpr' :=
   let genArg : LMonoTy → G LExpr' :=
     retryCont <|
       match depth with
-      | 0 => genLExprBase.tuned θ fctx octx pctx tvars bctx 0
+      | 0 => genLExprBase.tuned θ maxNumArgs fctx octx pctx tvars bctx 0
       | n + 1 => fun σ => genLExprT θ fctx octx pctx tvars bctx n σ maxNumArgs retryCont
   if h : (findOpsInCtx octx τ).length > 0 then
     frequency
-      [ (1, fun () => genLExprBase.tuned θ fctx octx pctx tvars bctx depth τ),
+      [ (1, fun () => genLExprBase.tuned θ maxNumArgs fctx octx pctx tvars bctx depth τ),
         (9, fun () =>
         oneOf
           [ fun () => genIndir octx τ genArg h,
@@ -486,7 +492,7 @@ def genLExprT [_root_.Gen G] (θ : Tuning) (fctx : FVarCtx) (octx : OpCtx) (pctx
       (by simp)
   else
     oneOf
-      [ fun () => genLExprBase.tuned θ fctx octx pctx tvars bctx depth τ,
+      [ fun () => genLExprBase.tuned θ maxNumArgs fctx octx pctx tvars bctx depth τ,
         fun () => genIndirPolyT θ fctx octx pctx tvars bctx depth τ maxNumArgs genArg ]
 
 -- ══════════════════════════════════════════════════════════════════════════
@@ -506,46 +512,53 @@ unseal StrataGenerators.Stmt.genStmt StrataGenerators.Stmt.genStmtChain
 /-- At the shipping weights, the tuned statement generator is `genStmt`. -/
 @[simp] theorem genStmtT_defaults [_root_.Gen G] (octx : OpCtx) (tvars : List TyIdentifier)
     (immutableVars : List (Identifier Unit)) (procs : ProcSigCtx) (labels : List String)
-    (C : LContext CoreLParams) (ctx : VarCtx) (pctx : PolyOpCtx) (size maxStmtSeqLen : Nat) :
+    (C : LContext CoreLParams) (ctx : VarCtx) (pctx : PolyOpCtx)
+    (size maxStmtSeqLen maxPolyArity : Nat) :
     genStmtT (G := G) stmtDefault octx tvars immutableVars procs labels C ctx pctx size maxStmtSeqLen
-      = genStmt octx tvars immutableVars procs labels C ctx pctx size maxStmtSeqLen := rfl
+        maxPolyArity
+      = genStmt octx tvars immutableVars procs labels C ctx pctx size maxStmtSeqLen
+        maxPolyArity := rfl
 
 /-- At the shipping weights, the tuned statement-chain generator is `genStmtChain`. -/
 @[simp] theorem genStmtChainT_defaults [_root_.Gen G] (octx : OpCtx) (tvars : List TyIdentifier)
     (immutableVars : List (Identifier Unit)) (procs : ProcSigCtx) (labels : List String)
-    (C : LContext CoreLParams) (ctx : VarCtx) (pctx : PolyOpCtx) (size len maxStmtSeqLen : Nat) :
+    (C : LContext CoreLParams) (ctx : VarCtx) (pctx : PolyOpCtx)
+    (size len maxStmtSeqLen maxPolyArity : Nat) :
     genStmtChainT (G := G) stmtDefault octx tvars immutableVars procs labels C ctx pctx size len
-        maxStmtSeqLen
-      = genStmtChain octx tvars immutableVars procs labels C ctx pctx size len maxStmtSeqLen := rfl
+        maxStmtSeqLen maxPolyArity
+      = genStmtChain octx tvars immutableVars procs labels C ctx pctx size len maxStmtSeqLen
+        maxPolyArity := rfl
 
 /-- At the shipping weights, the tuned statement-list generator is `genProgramStmts`. -/
 @[simp] theorem genProgramStmtsT_defaults [_root_.Gen G] (octx : OpCtx)
-    (tvars : List TyIdentifier) (size len : Nat) (pctx : PolyOpCtx) (maxStmtSeqLen : Nat) :
-    genProgramStmtsT (G := G) stmtDefault octx tvars size len pctx maxStmtSeqLen
-      = genProgramStmts octx tvars size len pctx maxStmtSeqLen := rfl
+    (tvars : List TyIdentifier) (size len : Nat) (pctx : PolyOpCtx)
+    (maxStmtSeqLen maxPolyArity : Nat) :
+    genProgramStmtsT (G := G) stmtDefault octx tvars size len pctx maxStmtSeqLen maxPolyArity
+      = genProgramStmts octx tvars size len pctx maxStmtSeqLen maxPolyArity := rfl
 
 /-- At the shipping weights, the tuned command chain is `genCmds`, for any chain length. -/
 @[simp] theorem genCmdsT_defaults [_root_.Gen G] (octx : OpCtx) (tvars : List TyIdentifier)
     (immutableVars : List (Identifier Unit)) (ctx : VarCtx) (depth n : Nat) (avoid : List String)
-    (kt : Lambda.KnownTypes) :
-    genCmdsT (G := G) cmdDefault octx tvars immutableVars ctx depth n avoid kt
-      = genCmds octx tvars immutableVars ctx depth n avoid kt := by
+    (kt : Lambda.KnownTypes) (maxPolyArity : Nat) :
+    genCmdsT (G := G) cmdDefault octx tvars immutableVars ctx depth n avoid kt maxPolyArity
+      = genCmds octx tvars immutableVars ctx depth n avoid kt maxPolyArity := by
   simp only [genCmdsT, genCmds, cmdDefault, genCmd.tuned_defaults]
 
 /-- At the shipping weights, the tuned procedure generator is `genProcedure`. -/
 @[simp] theorem genProcedureT_defaults [_root_.Gen G] (octx : OpCtx) (procs : ProcSigCtx)
     (C : LContext CoreLParams) (Γ : TContext Unit) (size len : Nat) (pctx : PolyOpCtx)
-    (maxStmtSeqLen : Nat) :
-    genProcedureT (G := G) stmtDefault octx procs C Γ size len pctx maxStmtSeqLen
-      = StrataGenerators.Procedure.genProcedure octx procs C Γ size len pctx maxStmtSeqLen := rfl
+    (maxStmtSeqLen maxPolyArity : Nat) :
+    genProcedureT (G := G) stmtDefault octx procs C Γ size len pctx maxStmtSeqLen maxPolyArity
+      = StrataGenerators.Procedure.genProcedure octx procs C Γ size len pctx maxStmtSeqLen
+        maxPolyArity := rfl
 
 /-- At the shipping weights, the tuned base expression generator is `genLExprBase`, as a *function*
 of the target type. `@[tunable]` states its own version at full application, and `genLExprT` needs
 this partially applied form for its argument generator. -/
-theorem genLExprBase_tuned_defaults_fn [_root_.Gen G] (fctx : FVarCtx) (octx : OpCtx)
-    (pctx : PolyOpCtx) (tvars : List TyIdentifier) (bctx : BVarCtx) (n : Nat) :
-    genLExprBase.tuned (G := G) exprBreadth fctx octx pctx tvars bctx n
-      = genLExprBase fctx octx pctx tvars bctx n :=
+theorem genLExprBase_tuned_defaults_fn [_root_.Gen G] (maxNumArgs : Nat) (fctx : FVarCtx)
+    (octx : OpCtx) (pctx : PolyOpCtx) (tvars : List TyIdentifier) (bctx : BVarCtx) (n : Nat) :
+    genLExprBase.tuned (G := G) exprBreadth maxNumArgs fctx octx pctx tvars bctx n
+      = genLExprBase maxNumArgs fctx octx pctx tvars bctx n :=
   funext fun _ => genLExprBase.tuned_defaults ..
 
 /-- At the shipping weights, the tuned expression generator is `genLExpr`, at every depth. Proved by

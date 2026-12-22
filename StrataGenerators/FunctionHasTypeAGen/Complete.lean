@@ -7,6 +7,8 @@ open StrataGenerators.Dedup
 
 namespace StrataGenerators.Function
 
+variable {maxPolyArity : Nat}
+
 /-- `genRareFlag` reaches both values. -/
 theorem mem_support_genRareFlag (b : Bool) :
     b ∈ SPMF.support (genRareFlag (G := SPMF)) := by
@@ -106,12 +108,16 @@ theorem genMeasure_complete (dts : List (String × Nat)) (fctx : FVarCtx) (octx 
     (inputs : ListMap (Identifier Unit) LMonoTy) (o : Option LExpr')
     (ho : ∀ m, o = some m →
       (measureOnFormal inputs m = true ∧
-        m ∈ SPMF.support (genLExpr (G := SPMF) fctx octx pctx tvars [] depth .int)) ∨
+        m ∈ SPMF.support (genLExpr (G := SPMF) (maxNumArgs := maxPolyArity) fctx octx pctx tvars
+            [] depth .int)) ∨
       ∃ p ∈ datatypeFormals dts inputs, m = .read genLoc p.1 (some p.2)) :
-    o ∈ SPMF.support (genMeasure (G := SPMF) dts fctx octx tvars depth pctx inputs) := by
+    o ∈ SPMF.support (genMeasure (G := SPMF) (maxPolyArity := maxPolyArity) dts fctx octx tvars
+        depth pctx inputs) := by
   have hint : (∀ m, o = some m → measureOnFormal inputs m = true ∧
-      m ∈ SPMF.support (genLExpr (G := SPMF) fctx octx pctx tvars [] depth .int)) →
-      o ∈ SPMF.support (genIntMeasure (G := SPMF) fctx octx tvars depth pctx inputs) := by
+      m ∈ SPMF.support (genLExpr (G := SPMF) (maxNumArgs := maxPolyArity) fctx octx pctx tvars []
+          depth .int)) →
+      o ∈ SPMF.support (genIntMeasure (G := SPMF) (maxPolyArity := maxPolyArity) fctx octx tvars
+          depth pctx inputs) := by
     intro h
     rw [genIntMeasure, mem_support_map_iff]
     refine ⟨o, genOptExpr_complete _ _ _ _ _ o (fun m hm => (h m hm).2), ?_⟩
@@ -124,11 +130,13 @@ theorem genMeasure_complete (dts : List (String × Nat)) (fctx : FVarCtx) (octx 
     rw [mem_support_frequency_iff]
     cases o with
     | none =>
-      exact ⟨3, fun () => genIntMeasure fctx octx tvars depth pctx inputs, by simp, by omega,
+      exact ⟨3, fun () => genIntMeasure fctx octx tvars depth pctx inputs maxPolyArity, by simp,
+          by omega,
         hint (fun _ hm => absurd hm (by simp))⟩
     | some m =>
       rcases ho m rfl with hl | ⟨p, hp, rfl⟩
-      · exact ⟨3, fun () => genIntMeasure fctx octx tvars depth pctx inputs, by simp, by omega,
+      · exact ⟨3, fun () => genIntMeasure fctx octx tvars depth pctx inputs maxPolyArity, by simp,
+          by omega,
           hint (fun m' hm' => Option.some.inj hm' ▸ hl)⟩
       · refine ⟨1, fun () => (fun p => some (.read genLoc p.1 (some p.2))) <$>
           elements (datatypeFormals dts inputs) hne, by simp, by omega, ?_⟩
@@ -152,19 +160,20 @@ theorem genFuncParts_complete (genRecursive : SPMF Bool) (fctx : FVarCtx) (octx 
     (func : Function) (hwt : FuncWellTyped C ts func)
     (hRec : func.isRecursive ∈ SPMF.support genRecursive)
     (hBodyReach : ∀ b, func.body = some b →
-      b ∈ SPMF.support (genLExpr (G := SPMF) (funcFctx fctx func.inputs func.typeArgs)
+      b ∈ SPMF.support (genLExpr (G := SPMF) (maxNumArgs := maxPolyArity)
+          (funcFctx fctx func.inputs func.typeArgs)
         (opsOver func.typeArgs octx) pctx func.typeArgs [] depth func.output))
     (hPreLen : func.preconditions.length ≤ maxFuncClauses depth)
     (hPreReach : ∀ p ∈ func.preconditions, p.expr ∈ SPMF.support
-      (genLExpr (G := SPMF) (funcFctx fctx func.inputs func.typeArgs)
+      (genLExpr (G := SPMF) (maxNumArgs := maxPolyArity) (funcFctx fctx func.inputs func.typeArgs)
         (opsOver func.typeArgs octx) pctx func.typeArgs [] depth .bool))
     (hPreMd : ∀ p ∈ func.preconditions, p.md = genLoc)
     (hAxiomsLen : func.axioms.length ≤ maxFuncClauses depth)
     (hAxiomsReach : ∀ ax ∈ func.axioms, ax ∈ SPMF.support
-      (genLExpr (G := SPMF) (funcFctx fctx func.inputs func.typeArgs)
+      (genLExpr (G := SPMF) (maxNumArgs := maxPolyArity) (funcFctx fctx func.inputs func.typeArgs)
         (opsOver func.typeArgs octx) pctx func.typeArgs [] depth .bool))
     (hMeasureReach : ∀ m, func.measure = some m → m ∈ SPMF.support
-      (genLExpr (G := SPMF) (funcFctx fctx func.inputs func.typeArgs)
+      (genLExpr (G := SPMF) (maxNumArgs := maxPolyArity) (funcFctx fctx func.inputs func.typeArgs)
         (opsOver func.typeArgs octx) pctx func.typeArgs [] depth .int) ∨
       ∃ p ∈ datatypeFormals dts func.inputs, m = .read genLoc p.1 (some p.2))
     (hAttrLen : func.attr.size ≤ depth)
@@ -173,7 +182,8 @@ theorem genFuncParts_complete (genRecursive : SPMF Bool) (fctx : FVarCtx) (octx 
       b ∈ SPMF.support (genIdentName (G := SPMF)))
     (hLemmasLen : func.lemmas.length ≤ depth)
     (hLemmasReach : ∀ s ∈ func.lemmas, s ∈ SPMF.support (genIdentName (G := SPMF))) :
-    func ∈ SPMF.support (genFuncParts (G := SPMF) genRecursive fctx octx depth pctx dts
+    func ∈ SPMF.support (genFuncParts (G := SPMF) (maxPolyArity := maxPolyArity) genRecursive fctx
+        octx depth pctx dts
       (funcStub func)) := by
   -- A bare-variable measure is a formal.
   have hon : ∀ m, func.measure = some m → measureOnFormal func.inputs m = true := by
@@ -237,19 +247,20 @@ theorem genFunction_complete (fctx : FVarCtx) (octx : OpCtx) (depth : Nat) (pctx
       ty ∈ SPMF.support (genInputTy (G := SPMF) dts func.typeArgs depth))
     (hOutputReach : func.output ∈ SPMF.support (genLMonoTy (G := SPMF) func.typeArgs depth))
     (hBodyReach : ∀ b, func.body = some b →
-      b ∈ SPMF.support (genLExpr (G := SPMF) (funcFctx fctx func.inputs func.typeArgs)
+      b ∈ SPMF.support (genLExpr (G := SPMF) (maxNumArgs := maxPolyArity)
+          (funcFctx fctx func.inputs func.typeArgs)
         (opsOver func.typeArgs octx) pctx func.typeArgs [] depth func.output))
     (hPreLen : func.preconditions.length ≤ maxFuncClauses depth)
     (hPreReach : ∀ p ∈ func.preconditions, p.expr ∈ SPMF.support
-      (genLExpr (G := SPMF) (funcFctx fctx func.inputs func.typeArgs)
+      (genLExpr (G := SPMF) (maxNumArgs := maxPolyArity) (funcFctx fctx func.inputs func.typeArgs)
         (opsOver func.typeArgs octx) pctx func.typeArgs [] depth .bool))
     (hPreMd : ∀ p ∈ func.preconditions, p.md = genLoc)
     (hAxiomsLen : func.axioms.length ≤ maxFuncClauses depth)
     (hAxiomsReach : ∀ ax ∈ func.axioms, ax ∈ SPMF.support
-      (genLExpr (G := SPMF) (funcFctx fctx func.inputs func.typeArgs)
+      (genLExpr (G := SPMF) (maxNumArgs := maxPolyArity) (funcFctx fctx func.inputs func.typeArgs)
         (opsOver func.typeArgs octx) pctx func.typeArgs [] depth .bool))
     (hMeasureReach : ∀ m, func.measure = some m → m ∈ SPMF.support
-      (genLExpr (G := SPMF) (funcFctx fctx func.inputs func.typeArgs)
+      (genLExpr (G := SPMF) (maxNumArgs := maxPolyArity) (funcFctx fctx func.inputs func.typeArgs)
         (opsOver func.typeArgs octx) pctx func.typeArgs [] depth .int) ∨
       ∃ p ∈ datatypeFormals dts func.inputs, m = .read genLoc p.1 (some p.2))
     (hAttrLen : func.attr.size ≤ depth)
@@ -259,7 +270,8 @@ theorem genFunction_complete (fctx : FVarCtx) (octx : OpCtx) (depth : Nat) (pctx
     (hLemmasLen : func.lemmas.length ≤ depth)
     (hLemmasReach : ∀ s ∈ func.lemmas, s ∈ SPMF.support (genIdentName (G := SPMF)))
     (hAvoidInputs : ∀ x ∈ func.inputs.keys, avoid x.name = false) :
-    func ∈ SPMF.support (genFunction (G := SPMF) fctx octx depth pctx avoid dts) := by
+    func ∈ SPMF.support (genFunction (G := SPMF) (maxPolyArity := maxPolyArity) fctx octx depth
+        pctx avoid dts) := by
   simp only [genFunction, mem_support_bind_iff]
   exact ⟨func.name.name, hNameReach, _,
     genFuncSig_complete depth avoid dts func hwt.typeArgsNodup hwt.inputsNodup

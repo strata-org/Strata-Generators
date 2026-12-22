@@ -10,7 +10,7 @@ Every statement here is about `genStmtT θ … n maxStmtSeqLen`, the statement g
 branch weights read from `θ` through the whole mutual recursion, for **every** `θ`, every size `n`
 and every body-length cap `maxStmtSeqLen`, in every context. The shipping generator is the case
 `θ = stmtDefault` (`genStmtT_defaults`, by `rfl`), and the `_default` corollaries state it with
-numerals.
+numerals. Every result is at the default arity cap of polymorphic operators.
 
 ## The two quantities
 
@@ -44,10 +44,10 @@ E[#loops] ≤ loopShare θ / (1 − r)        (every n; finite exactly when r < 
 The same holds for the number of `block`, `ite` and `loop` statements together, with the share
 `nestingShare θ = (w₃ + w₄ + w₅ + w₆) / W` in place of `loopShare θ`.
 
-At the shipping weights `loopShare = 1/18` and `r = maxStmtSeqLen / 6`. At the default cap
-`maxStmtSeqLen = 5`, `r = 5/6`: `genStmt_expect_numLoops_le_one` says that the expected number of
-loops is at most `1` at every size, and `genStmt_expect_numNesting_le` that the expected number of
-nested statements is at most `4`. These two corollaries are about the shipping weights only. A
+At the shipping weights `loopShare = 1/18` and `r = maxStmtSeqLen / 6`. At the default body-length
+cap `maxStmtSeqLen = 5`, `r = 5/6`: `genStmt_expect_numLoops_le_one` says that the expected number
+of loops is at most `1` at every size, and `genStmt_expect_numNesting_le` that the expected number
+of nested statements is at most `4`. These two corollaries are about the shipping weights only. A
 tuning profile `θ` has its own `r`, and the geometric bound is finite only if that `r` is less than
 `1`. A cap of `7` or more at the shipping weights gives `r > 1`, and then the upper bound grows like
 `rⁿ`. No theorem here shows that the expected count itself grows.
@@ -774,7 +774,7 @@ theorem expectedChildStmts_default (maxStmtSeqLen : Nat) :
       = 3 * maxStmtSeqLen * 18⁻¹ * (2 * 2⁻¹) := by ring
     _ = 3 * maxStmtSeqLen * 18⁻¹ := by rw [h2, mul_one]
 
-/-- At the default cap `5`, `r = 5/6`, and `1 / (1 − r) = 6`. -/
+/-- At the default body-length cap `5`, `r = 5/6`, and `1 / (1 − r) = 6`. -/
 theorem inv_one_sub_expectedChildStmts_default :
     (1 - expectedChildStmts defaultMaxStmtSeqLen stmtDefault)⁻¹ = 18 / 3 := by
   rw [expectedChildStmts_default, show ((defaultMaxStmtSeqLen : ℕ) : ℝ≥0∞) = 5 from rfl]
@@ -785,8 +785,8 @@ theorem inv_one_sub_expectedChildStmts_default :
     exact (ENNReal.div_self (by norm_num) (by norm_num)).symm
   rw [h, ENNReal.inv_div (by norm_num) (by norm_num)]
 
-/-- **At the shipping weights and the default cap, the expected number of loops is at most `1`, at
-every size**, in every context. -/
+/-- **At the shipping weights and the default body-length cap, the expected number of loops is at
+most `1`, at every size**, in every context. -/
 theorem genStmt_expect_numLoops_le_one (octx : OpCtx) (tvars : List TyIdentifier)
     (immutableVars : List (Identifier Unit)) (procs : ProcSigCtx) (pctx : PolyOpCtx) (size : Nat)
     (labels : List String) (C : LContext CoreLParams) (ctx : VarCtx) :
@@ -798,8 +798,8 @@ theorem genStmt_expect_numLoops_le_one (octx : OpCtx) (tvars : List TyIdentifier
   refine le_trans h ?_
   ennr
 
-/-- **At the shipping weights and the default cap, the expected number of nested statements is at
-most `4`, at every size**, in every context. -/
+/-- **At the shipping weights and the default body-length cap, the expected number of nested
+statements is at most `4`, at every size**, in every context. -/
 theorem genStmt_expect_numNesting_le (octx : OpCtx) (tvars : List TyIdentifier)
     (immutableVars : List (Identifier Unit)) (procs : ProcSigCtx) (pctx : PolyOpCtx) (size : Nat)
     (labels : List String) (C : LContext CoreLParams) (ctx : VarCtx) :

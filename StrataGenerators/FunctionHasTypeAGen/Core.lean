@@ -234,8 +234,10 @@ def genInputTy [Gen G] (dts : List (String × Nat)) (tvars : List TyIdentifier) 
     where `genLExpr` made `e` at the type `τ`, in the empty context of bound variables. The bias is
     3 to 1 toward `some`, so a body is usually present. -/
 def genOptExpr [Gen G] (fctx : FVarCtx) (octx : OpCtx) (tvars : List TyIdentifier)
-    (depth : Nat) (τ : LMonoTy) (pctx : PolyOpCtx := []) : G (Option LExpr') :=
-  biasedOptionGen (3 / 4) (genLExpr fctx octx pctx tvars [] depth τ)
+    (depth : Nat) (τ : LMonoTy) (pctx : PolyOpCtx := [])
+    (maxPolyArity : Nat := defaultMaxPolyArity) :
+    G (Option LExpr') :=
+  biasedOptionGen (3 / 4) (genLExpr fctx octx pctx tvars [] depth τ (maxNumArgs := maxPolyArity))
 
 -- ── The variables a function's expressions read ─────────────────────────
 
@@ -273,10 +275,11 @@ def funcFctx (fctx : FVarCtx) (inputs : ListMap (Identifier Unit) LMonoTy)
     `elements` total. `genPrecondition` gives the proof from a `dif`. -/
 def genInputMentioningPrecond [Gen G] (octx : OpCtx)
     (inputs : ListMap (Identifier Unit) LMonoTy) (tvars : List TyIdentifier)
-    (depth : Nat) (hne : inputs.toList ≠ []) (pctx : PolyOpCtx := []) (ambient : FVarCtx := []) :
-    G LExpr' := do
+    (depth : Nat) (hne : inputs.toList ≠ []) (pctx : PolyOpCtx := []) (ambient : FVarCtx := [])
+    (maxPolyArity : Nat := defaultMaxPolyArity) : G LExpr' := do
   let (x, τ) ← elements inputs.toList hne
   let e ← genLExpr (inputsAsFVarCtx inputs ++ ambient) octx pctx tvars [] depth τ
+    (maxNumArgs := maxPolyArity)
   pure (.eq genLoc (.read genLoc x (some τ)) e)
 
 /-- Makes a precondition of the type `bool`, which is a `requires` clause, over the formal
@@ -289,16 +292,20 @@ def genInputMentioningPrecond [Gen G] (octx : OpCtx)
     The code threads `octx` through without a change, so a precondition can itself call a *partial*
     operator, such as `Int.SafeDiv`, when the caller gives one. -/
 def genPrecondition [Gen G] (octx : OpCtx) (inputs : ListMap (Identifier Unit) LMonoTy)
-    (tvars : List TyIdentifier) (depth : Nat) (pctx : PolyOpCtx := []) (ambient : FVarCtx := []) :
+    (tvars : List TyIdentifier) (depth : Nat) (pctx : PolyOpCtx := []) (ambient : FVarCtx := [])
+    (maxPolyArity : Nat := defaultMaxPolyArity) :
     G (Strata.DL.Util.FuncPrecondition LExpr' ExprSourceLoc) := do
   let e ← (if hne : inputs.toList ≠ [] then
       frequency
-        [ (3, fun () => genInputMentioningPrecond octx inputs tvars depth hne pctx ambient),
+        [ (3, fun () =>
+            genInputMentioningPrecond octx inputs tvars depth hne pctx ambient maxPolyArity),
           (1, fun () =>
-            genLExpr (inputsAsFVarCtx inputs ++ ambient) octx pctx tvars [] depth .bool) ]
+            genLExpr (inputsAsFVarCtx inputs ++ ambient) octx pctx tvars [] depth .bool
+              (maxNumArgs := maxPolyArity)) ]
         (by show 0 < 3 + 1; omega)
     else
-      genLExpr (inputsAsFVarCtx inputs ++ ambient) octx pctx tvars [] depth .bool)
+      genLExpr (inputsAsFVarCtx inputs ++ ambient) octx pctx tvars [] depth .bool
+        (maxNumArgs := maxPolyArity))
   pure { expr := e, md := genLoc }
 
 /-- The most preconditions, and the most axioms, that a function generated at `depth` has: two,
@@ -309,9 +316,11 @@ def maxFuncClauses (depth : Nat) : Nat := max 2 (depth - 1)
 /-- The `preconditions` field of a generated function: at most `maxFuncClauses depth` clauses
     from `genPrecondition`. -/
 def genPreconditions [Gen G] (octx : OpCtx) (inputs : ListMap (Identifier Unit) LMonoTy)
-    (tvars : List TyIdentifier) (depth : Nat) (pctx : PolyOpCtx := []) (ambient : FVarCtx := []) :
+    (tvars : List TyIdentifier) (depth : Nat) (pctx : PolyOpCtx := []) (ambient : FVarCtx := [])
+    (maxPolyArity : Nat := defaultMaxPolyArity) :
     G (List (Strata.DL.Util.FuncPrecondition LExpr' ExprSourceLoc)) :=
-  listOfMaxLength (maxFuncClauses depth) (genPrecondition octx inputs tvars depth pctx ambient)
+  listOfMaxLength (maxFuncClauses depth)
+    (genPrecondition octx inputs tvars depth pctx ambient maxPolyArity)
 
 -- ── The generators for the flags, the measure and the attributes ───────
 
@@ -338,23 +347,25 @@ def datatypeFormals (dts : List (String × Nat)) (inputs : ListMap (Identifier U
 
 /-- Makes an optional `int` measure whose bare variable, if it is one, is a formal. -/
 def genIntMeasure [Gen G] (fctx : FVarCtx) (octx : OpCtx) (tvars : List TyIdentifier)
-    (depth : Nat) (pctx : PolyOpCtx) (inputs : ListMap (Identifier Unit) LMonoTy) :
-    G (Option LExpr') :=
-  (fun m => m.filter (measureOnFormal inputs)) <$> genOptExpr fctx octx tvars depth .int pctx
+    (depth : Nat) (pctx : PolyOpCtx) (inputs : ListMap (Identifier Unit) LMonoTy)
+    (maxPolyArity : Nat := defaultMaxPolyArity) : G (Option LExpr') :=
+  (fun m => m.filter (measureOnFormal inputs)) <$>
+    genOptExpr fctx octx tvars depth .int pctx maxPolyArity
 
 /-- Makes an optional measure: one from `genIntMeasure`, or, one time in four when there is one, a
     formal whose type is a datatype of `dts`. -/
 def genMeasure [Gen G] (dts : List (String × Nat)) (fctx : FVarCtx) (octx : OpCtx)
     (tvars : List TyIdentifier) (depth : Nat) (pctx : PolyOpCtx)
-    (inputs : ListMap (Identifier Unit) LMonoTy) : G (Option LExpr') :=
+    (inputs : ListMap (Identifier Unit) LMonoTy)
+    (maxPolyArity : Nat := defaultMaxPolyArity) : G (Option LExpr') :=
   if h : datatypeFormals dts inputs ≠ [] then
     frequency
-      [ (3, fun () => genIntMeasure fctx octx tvars depth pctx inputs),
+      [ (3, fun () => genIntMeasure fctx octx tvars depth pctx inputs maxPolyArity),
         (1, fun () => (fun p => some (.read genLoc p.1 (some p.2))) <$>
           elements (datatypeFormals dts inputs) h) ]
       (by simp)
   else
-    genIntMeasure fctx octx tvars depth pctx inputs
+    genIntMeasure fctx octx tvars depth pctx inputs maxPolyArity
 
 /-- The parameter index that a function attribute names, if any. -/
 def attrParamIdx : Strata.DL.Util.FuncAttr → Option Nat
@@ -412,17 +423,19 @@ def genFuncSig [Gen G] (name : String) (depth : Nat) (avoid : String → Bool)
     axioms, attributes and lemma names, and a recursion flag from `genRecursive` that allows a
     measure from `genMeasure`. -/
 def genFuncParts [Gen G] (genRecursive : G Bool) (fctx : FVarCtx) (octx : OpCtx) (depth : Nat)
-    (pctx : PolyOpCtx) (dts : List (String × Nat)) (sig : Function) : G Function := do
+    (pctx : PolyOpCtx) (dts : List (String × Nat)) (sig : Function)
+    (maxPolyArity : Nat := defaultMaxPolyArity) :
+    G Function := do
   let exprFctx := funcFctx fctx sig.inputs sig.typeArgs
   let exprOctx := opsOver sig.typeArgs octx
-  let body ← genOptExpr exprFctx exprOctx sig.typeArgs depth sig.output pctx
+  let body ← genOptExpr exprFctx exprOctx sig.typeArgs depth sig.output pctx maxPolyArity
   let preconditions ← genPreconditions exprOctx sig.inputs sig.typeArgs depth pctx
-    (ambientFctx fctx sig.inputs sig.typeArgs)
+    (ambientFctx fctx sig.inputs sig.typeArgs) maxPolyArity
   let axioms ← listOfMaxLength (maxFuncClauses depth)
-    (genLExpr exprFctx exprOctx pctx sig.typeArgs [] depth .bool)
+    (genLExpr exprFctx exprOctx pctx sig.typeArgs [] depth .bool (maxNumArgs := maxPolyArity))
   let isRecursive ← genRecursive
   let measure ← (if isRecursive then
-      genMeasure dts exprFctx exprOctx sig.typeArgs depth pctx sig.inputs
+      genMeasure dts exprFctx exprOctx sig.typeArgs depth pctx sig.inputs maxPolyArity
     else pure none)
   let attr ← listOfMaxLength depth (genFuncAttr depth)
   let lemmas ← genNameList depth
@@ -460,10 +473,11 @@ def genFuncParts [Gen G] (genRecursive : G Bool) (fctx : FVarCtx) (octx : OpCtx)
 
     Every expression draws on the formals and on the ambient variables of `fctx` that no formal
     shadows and whose types are over the type arguments (`funcFctx`), on the operators whose types
-    are over the type arguments (`opsOver`), and on every scheme of `pctx`. -/
+    are over the type arguments (`opsOver`), and on the schemes of `pctx` with at most
+    `maxPolyArity` arguments. -/
 def genFunction [Gen G] (fctx : FVarCtx) (octx : OpCtx) (depth : Nat)
     (pctx : PolyOpCtx := []) (avoid : String → Bool := fun _ => false)
-    (dts : List (String × Nat) := []) : G Function := do
+    (dts : List (String × Nat) := []) (maxPolyArity : Nat := defaultMaxPolyArity) : G Function := do
   let name ← genIdentName
   let sig ← genFuncSig name depth avoid dts
-  genFuncParts genRareFlag fctx octx depth pctx dts sig
+  genFuncParts genRareFlag fctx octx depth pctx dts sig maxPolyArity

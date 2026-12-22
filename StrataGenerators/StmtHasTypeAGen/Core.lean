@@ -117,10 +117,13 @@ def genFreshLabel [Gen G] (labels : List String) : G String := do
     change, and each statement of soundness and of completeness therefore does not change either. Read
     `genCondOrNondet_det_sound` and `genCondOrNondet_complete`. -/
 def genCondOrNondet [Gen G] (octx : OpCtx) (tvars : List TyIdentifier)
-    (ctx : VarCtx) (depth : Nat) (pctx : PolyOpCtx := []) : G (ExprOrNondet Expression) :=
+    (ctx : VarCtx) (depth : Nat) (pctx : PolyOpCtx := [])
+    (maxPolyArity : Nat := defaultMaxPolyArity) :
+    G (ExprOrNondet Expression) :=
   frequency
     [ (1, fun () => pure .nondet),
-      (4, fun () => ExprOrNondet.det <$> genLExpr ctx.toFVarCtx octx pctx tvars [] depth .bool) ]
+      (4, fun () => ExprOrNondet.det <$>
+        genLExpr ctx.toFVarCtx octx pctx tvars [] depth .bool (maxNumArgs := maxPolyArity)) ]
     (by simp)
 
 /-- Generate an optional loop measure: either `none`, or `some m` for an
@@ -128,25 +131,31 @@ def genCondOrNondet [Gen G] (octx : OpCtx) (tvars : List TyIdentifier)
     `1` for `none` versus `3` for `some`), so generated loops usually carry a
     measure. -/
 def genOptMeasure [Gen G] (octx : OpCtx) (tvars : List TyIdentifier)
-    (ctx : VarCtx) (depth : Nat) (pctx : PolyOpCtx := []) : G (Option Expression.Expr) :=
-  biasedOptionGen (3 / 4) (genLExpr ctx.toFVarCtx octx pctx tvars [] depth .int)
+    (ctx : VarCtx) (depth : Nat) (pctx : PolyOpCtx := [])
+    (maxPolyArity : Nat := defaultMaxPolyArity) :
+    G (Option Expression.Expr) :=
+  biasedOptionGen (3 / 4)
+    (genLExpr ctx.toFVarCtx octx pctx tvars [] depth .int (maxNumArgs := maxPolyArity))
 
 /-- Generate a single loop invariant: a label (a non-empty, non-keyword
     identifier via `genIdentName`, since an invariant label appears in identifier
     position) paired with a boolean expression. -/
 def genInvariant [Gen G] (octx : OpCtx) (tvars : List TyIdentifier)
-    (ctx : VarCtx) (depth : Nat) (pctx : PolyOpCtx := []) : G (String × Expression.Expr) := do
+    (ctx : VarCtx) (depth : Nat) (pctx : PolyOpCtx := [])
+    (maxPolyArity : Nat := defaultMaxPolyArity) :
+    G (String × Expression.Expr) := do
   let l ← genIdentName
-  let e ← genLExpr ctx.toFVarCtx octx pctx tvars [] depth .bool
+  let e ← genLExpr ctx.toFVarCtx octx pctx tvars [] depth .bool (maxNumArgs := maxPolyArity)
   pure (l, e)
 
 /-- Generate a list of up to `maxLen` loop invariants, each a `(label, boolean expression)` pair
     whose expression has size `depth`. `genStmt` passes `maxStmtSeqLen` as `maxLen`, so the length
     of the list does not grow with the size, as for a nested body. -/
 def genInvariants [Gen G] (octx : OpCtx) (tvars : List TyIdentifier)
-    (ctx : VarCtx) (maxLen depth : Nat) (pctx : PolyOpCtx := []) :
+    (ctx : VarCtx) (maxLen depth : Nat) (pctx : PolyOpCtx := [])
+    (maxPolyArity : Nat := defaultMaxPolyArity) :
     G (List (String × Expression.Expr)) :=
-  listOfMaxLength maxLen (genInvariant octx tvars ctx depth pctx)
+  listOfMaxLength maxLen (genInvariant octx tvars ctx depth pctx maxPolyArity)
 
 -- ── Non-nesting (leaf) statement sub-generators ──────────────────────────
 
@@ -155,8 +164,8 @@ def genInvariants [Gen G] (octx : OpCtx) (tvars : List TyIdentifier)
 def genCmdStmt [Gen G] (octx : OpCtx) (tvars : List TyIdentifier)
     (immutableVars : List (Identifier Unit))
     (C : LContext CoreLParams) (ctx : VarCtx) (depth : Nat)
-    (pctx : PolyOpCtx := []) : G GenStmtResult := do
-  let r ← genCmd octx tvars immutableVars ctx depth pctx [] C.knownTypes
+    (pctx : PolyOpCtx := []) (maxPolyArity : Nat := defaultMaxPolyArity) : G GenStmtResult := do
+  let r ← genCmd octx tvars immutableVars ctx depth pctx [] C.knownTypes maxPolyArity
   pure ⟨[Stmt.cmd (CmdExt.cmd r.cmd)], r.outCtx⟩
 
 /-- Generate an `exit` statement that targets a block around it. The typing rule
@@ -268,7 +277,8 @@ def genCallTail [Gen G] (octx : OpCtx) (tvars : List TyIdentifier)
     (immutableVars : List (Identifier Unit))
     (C : LContext CoreLParams) (ctx : VarCtx) (depth : Nat) (pctx : PolyOpCtx)
     (s : ProcSig) (σ : List (TyIdentifier × LMonoTy))
-    (outTargets : @LMonoTySignature Unit) : G GenStmtResult :=
+    (outTargets : @LMonoTySignature Unit)
+    (maxPolyArity : Nat := defaultMaxPolyArity) : G GenStmtResult :=
   -- The instantiated blocks: types substituted, names untouched.
   let Mσ := StrataGenerators.Stmt.substSig σ s.M
   let Iσ := StrataGenerators.Stmt.substSig σ s.I
@@ -283,7 +293,8 @@ def genCallTail [Gen G] (octx : OpCtx) (tvars : List TyIdentifier)
     let toInit := inoutNames.filter (needsInit ctx) ++ outTargets.filter (needsInit ctx)
     do
       -- Generate the by-value inputs at the instantiated input types and assemble the call.
-      let exprs ← Iσ.values.mapM (fun τ => genLExpr ctx.toFVarCtx octx pctx tvars [] depth τ)
+      let exprs ← Iσ.values.mapM (fun τ =>
+        genLExpr ctx.toFVarCtx octx pctx tvars [] depth τ (maxNumArgs := maxPolyArity))
       -- The call rule asks every binder and operator annotation of an input to be a known type.
       if exprs.all (annotsKnownIn C.knownTypes) = true then do
         -- Sample how the by-value inputs and the out targets interleave. The call rule reads the
@@ -387,7 +398,7 @@ def genCallStmt [Gen G] (octx : OpCtx) (tvars : List TyIdentifier)
     (immutableVars : List (Identifier Unit))
     (procs : ProcSigCtx)
     (C : LContext CoreLParams) (ctx : VarCtx) (depth : Nat)
-    (pctx : PolyOpCtx := []) : G GenStmtResult :=
+    (pctx : PolyOpCtx := []) (maxPolyArity : Nat := defaultMaxPolyArity) : G GenStmtResult :=
   match procs with
   | [] => default
   | p₀ :: ps => do
@@ -408,7 +419,7 @@ def genCallStmt [Gen G] (octx : OpCtx) (tvars : List TyIdentifier)
     -- block, by `outTargets`.
     let Oσ := StrataGenerators.Stmt.substSig σ s.O
     genCallTail octx tvars immutableVars C ctx depth pctx s σ
-      (outTargets immutableVars ctx Oσ)
+      (outTargets immutableVars ctx Oσ) maxPolyArity
 
 /-- Choose, for each output-only formal of a callee, either an existing caller variable (`some v`)
     or a fresh name (`none`). `cands` holds the variables still allowed. Once a variable is chosen,
@@ -516,7 +527,7 @@ def genCallStmtMatch [Gen G] (octx : OpCtx) (tvars : List TyIdentifier)
     (immutableVars : List (Identifier Unit))
     (procs : ProcSigCtx)
     (C : LContext CoreLParams) (ctx : VarCtx) (depth : Nat)
-    (pctx : PolyOpCtx := []) : G GenStmtResult :=
+    (pctx : PolyOpCtx := []) (maxPolyArity : Nat := defaultMaxPolyArity) : G GenStmtResult :=
   match procs with
   | [] => default
   | p₀ :: ps => do
@@ -538,7 +549,7 @@ def genCallStmtMatch [Gen G] (octx : OpCtx) (tvars : List TyIdentifier)
       -- Each matched formal must have exactly the type of its variable after the instantiation.
       if targetsMatched Oσ chosen = true then
         genCallTail octx tvars immutableVars C ctx depth pctx s σ
-          (matchOutTargets (outNameBase ctx []) Oσ chosen)
+          (matchOutTargets (outNameBase ctx []) Oσ chosen) maxPolyArity
       else
         default
 
@@ -572,10 +583,10 @@ mutual
 /-- Generate a well-typed `Statement` given the ambient context `C`, the variable
     scope `ctx`, and a single `size` budget.
 
-    The parameter `size` is the knob for the size of a draw. It bounds the depth of the nesting of the statement
-    *and* the size of an expression, because the generator passes it to each sub-generator for a leaf and for an
-    expression. There is no separate `fuel` for the nesting: `size` plays both roles, as the one `Nat` argument
-    of `genLExprBase` does for expressions.
+    The parameter `size` is the knob for the size of a draw. It bounds the depth of the nesting of
+    the statement *and* the size of an expression, because the generator passes it to each
+    sub-generator for a leaf and for an expression. There is no separate `fuel` for the nesting:
+    `size` plays both roles, as the depth argument of `genLExprBase` does for expressions.
 
     The parameter `maxStmtSeqLen` bounds the length of each nested body: each body length is uniform on
     `[0, maxStmtSeqLen]`. It does not change with `size`, so the expected number of statements in a draw stays
@@ -611,8 +622,8 @@ mutual
 
     **Why `exit` and `call` fall back to a command.** An `exit` needs an enclosing block label, and a
     `call` needs a callee. With `labels = []` or with `procs = []` those generators have *empty
-    support* and can only throw. The weight `if labels.isEmpty then 0 else 1` used to prune them, and
-    `frequency` skips a zero-weight branch. But `@[tunable]` cannot see a weight that an `if`
+    support* and can only throw. A weight `if labels.isEmpty then 0 else 1` would prune them, since
+    `frequency` skips a zero-weight branch, but `@[tunable]` cannot see a weight that an `if`
     computes, and it rejects a literal `0`, which would break support-completeness.
 
     So the *branch* prunes itself instead of its weight: it defers to `genCmdStmt`, which branch 0
@@ -629,75 +640,81 @@ def genStmt [Gen G] (octx : OpCtx) (tvars : List TyIdentifier)
     (procs : ProcSigCtx)
     (labels : List String)
     (C : LContext CoreLParams) (ctx : VarCtx) (pctx : PolyOpCtx := []) (size : Nat)
-    (maxStmtSeqLen : Nat := defaultMaxStmtSeqLen) : G GenStmtResult :=
+    (maxStmtSeqLen : Nat := defaultMaxStmtSeqLen) (maxPolyArity : Nat := defaultMaxPolyArity) :
+    G GenStmtResult :=
   match size with
   | 0 =>
     -- An `exit` needs an enclosing block label, and a `call` needs a callee. With
     -- `labels = []` or with `procs = []` those generators have *empty support* and can only
     -- throw, so the branch defers to `genCmdStmt`, which is branch 0's generator. The
-    -- docstring says why the pruning moved from the weight into the branch.
+    -- docstring says why the pruning is in the branch and not in the weight.
     frequency
-      [ (4, fun () => genCmdStmt octx tvars immutableVars C ctx 0 pctx),
+      [ (4, fun () => genCmdStmt octx tvars immutableVars C ctx 0 pctx maxPolyArity),
         (1, fun () =>
-          if labels.isEmpty then genCmdStmt octx tvars immutableVars C ctx 0 pctx
+          if labels.isEmpty then genCmdStmt octx tvars immutableVars C ctx 0 pctx maxPolyArity
           else genExitStmt labels ctx),
         (3, fun () =>
-          if procs.isEmpty then genCmdStmt octx tvars immutableVars C ctx 0 pctx
-          else genCallStmt octx tvars immutableVars procs C ctx 0 pctx),
+          if procs.isEmpty then genCmdStmt octx tvars immutableVars C ctx 0 pctx maxPolyArity
+          else genCallStmt octx tvars immutableVars procs C ctx 0 pctx maxPolyArity),
         (3, fun () =>
-          if procs.isEmpty then genCmdStmt octx tvars immutableVars C ctx 0 pctx
-          else genCallStmtMatch octx tvars immutableVars procs C ctx 0 pctx) ]
+          if procs.isEmpty then genCmdStmt octx tvars immutableVars C ctx 0 pctx maxPolyArity
+          else genCallStmtMatch octx tvars immutableVars procs C ctx 0 pctx maxPolyArity) ]
       (by show 0 < 4+1+3+3; omega)
   | size + 1 =>
     -- As in the `size = 0` case, `exit` and `call` defer to `genCmdStmt` when their own
     -- support is provably empty, which happens with no enclosing label and with no callee.
     frequency
-      [ (7, fun () => genCmdStmt octx tvars immutableVars C ctx (size + 1) pctx),
+      [ (7, fun () => genCmdStmt octx tvars immutableVars C ctx (size + 1) pctx maxPolyArity),
         (1, fun () =>
           if labels.isEmpty then genCmdStmt octx tvars immutableVars C ctx (size + 1) pctx
+              maxPolyArity
           else genExitStmt labels ctx),
         (3, fun () =>
           if procs.isEmpty then genCmdStmt octx tvars immutableVars C ctx (size + 1) pctx
-          else genCallStmt octx tvars immutableVars procs C ctx (size + 1) pctx),
+              maxPolyArity
+          else genCallStmt octx tvars immutableVars procs C ctx (size + 1) pctx maxPolyArity),
         (1, fun () => do
           -- The block's `label` must not shadow an enclosing one (`label ∉ L`,
-          -- the new-spec `block` premise), so it is drawn fresh from `labels`.
+          -- a premise of the `block` typing rule), so it is drawn fresh from `labels`.
           let label ← genFreshLabel labels
           let ⟨⟨len, _⟩⟩ ← RandomChoice.choose 0 maxStmtSeqLen (Nat.zero_le _)
           -- The block's own `label` becomes an enclosing label for its body, so
           -- an `exit` inside the body can break out of this block. The body is
           -- generated at the smaller `size` (guaranteeing termination).
           let (body, _) ← genStmtChain octx tvars immutableVars procs (label :: labels) C ctx pctx
-            size len maxStmtSeqLen
+            size len maxStmtSeqLen maxPolyArity
           pure ⟨[Stmt.block label body default], ctx⟩),
         (1, fun () => do
           let cond ← genLExpr ctx.toFVarCtx octx pctx tvars [] (size + 1) .bool
+            (maxNumArgs := maxPolyArity)
           let ⟨⟨tlen, _⟩⟩ ← RandomChoice.choose 0 maxStmtSeqLen (Nat.zero_le _)
           let ⟨⟨elen, _⟩⟩ ← RandomChoice.choose 0 maxStmtSeqLen (Nat.zero_le _)
           let (thenb, _) ← genStmtChain octx tvars immutableVars procs labels C ctx pctx
-            size tlen maxStmtSeqLen
+            size tlen maxStmtSeqLen maxPolyArity
           let (elseb, _) ← genStmtChain octx tvars immutableVars procs labels C ctx pctx
-            size elen maxStmtSeqLen
+            size elen maxStmtSeqLen maxPolyArity
           pure ⟨[Stmt.ite (.det cond) thenb elseb default], ctx⟩),
         (1, fun () => do
           let ⟨⟨tlen, _⟩⟩ ← RandomChoice.choose 0 maxStmtSeqLen (Nat.zero_le _)
           let ⟨⟨elen, _⟩⟩ ← RandomChoice.choose 0 maxStmtSeqLen (Nat.zero_le _)
           let (thenb, _) ← genStmtChain octx tvars immutableVars procs labels C ctx pctx
-            size tlen maxStmtSeqLen
+            size tlen maxStmtSeqLen maxPolyArity
           let (elseb, _) ← genStmtChain octx tvars immutableVars procs labels C ctx pctx
-            size elen maxStmtSeqLen
+            size elen maxStmtSeqLen maxPolyArity
           pure ⟨[Stmt.ite .nondet thenb elseb default], ctx⟩),
         (1, fun () => do
-          let guard ← genCondOrNondet octx tvars ctx (size + 1) pctx
-          let measure ← genOptMeasure octx tvars ctx (size + 1) pctx
+          let guard ← genCondOrNondet octx tvars ctx (size + 1) pctx maxPolyArity
+          let measure ← genOptMeasure octx tvars ctx (size + 1) pctx maxPolyArity
           let invariants ← genInvariants octx tvars ctx maxStmtSeqLen (size + 1) pctx
+            maxPolyArity
           let ⟨⟨blen, _⟩⟩ ← RandomChoice.choose 0 maxStmtSeqLen (Nat.zero_le _)
           let (body, _) ← genStmtChain octx tvars immutableVars procs labels C ctx pctx
-            size blen maxStmtSeqLen
+            size blen maxStmtSeqLen maxPolyArity
           pure ⟨[Stmt.loop guard measure invariants body default], ctx⟩),
         (3, fun () =>
           if procs.isEmpty then genCmdStmt octx tvars immutableVars C ctx (size + 1) pctx
-          else genCallStmtMatch octx tvars immutableVars procs C ctx (size + 1) pctx) ]
+              maxPolyArity
+          else genCallStmtMatch octx tvars immutableVars procs C ctx (size + 1) pctx maxPolyArity) ]
       (by show 0 < 7+1+3+1+1+1+1+3; omega)
 termination_by (size, 0, 0)
 
@@ -717,14 +734,16 @@ def genStmtChain [Gen G] (octx : OpCtx) (tvars : List TyIdentifier)
     (procs : ProcSigCtx)
     (labels : List String)
     (C : LContext CoreLParams) (ctx : VarCtx) (pctx : PolyOpCtx := []) (size len : Nat)
-    (maxStmtSeqLen : Nat := defaultMaxStmtSeqLen) :
+    (maxStmtSeqLen : Nat := defaultMaxStmtSeqLen) (maxPolyArity : Nat := defaultMaxPolyArity) :
     G (List Statement × VarCtx) :=
   match len with
   | 0 => pure ([], ctx)
   | len + 1 => do
-    let r ← genStmt octx tvars immutableVars procs labels C ctx pctx size maxStmtSeqLen
+    let r ←
+      genStmt octx tvars immutableVars procs labels C ctx pctx size maxStmtSeqLen maxPolyArity
     let (rest, ctx'') ←
       genStmtChain octx tvars immutableVars procs labels C r.outCtx pctx size len maxStmtSeqLen
+        maxPolyArity
     pure (r.stmts ++ rest, ctx'')
 termination_by (size, 1, len)
 
@@ -738,9 +757,9 @@ end
     nesting/expression size, `len` bounds the top-level sequence length. -/
 def genProgramStmts [Gen G] (octx : OpCtx) (tvars : List TyIdentifier)
     (size len : Nat) (pctx : PolyOpCtx := [])
-    (maxStmtSeqLen : Nat := defaultMaxStmtSeqLen) :
+    (maxStmtSeqLen : Nat := defaultMaxStmtSeqLen) (maxPolyArity : Nat := defaultMaxPolyArity) :
     G (List Statement × VarCtx) :=
-  genStmtChain octx tvars [] [] [] (LContext.default) [] pctx size len maxStmtSeqLen
+  genStmtChain octx tvars [] [] [] (LContext.default) [] pctx size len maxStmtSeqLen maxPolyArity
 
 -- ── Quick tests ──────────────────────────────────────────────────────────
 

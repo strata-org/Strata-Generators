@@ -12,6 +12,8 @@ open Lambda RandomChoice Core Core.TypeSpec
 
 namespace ProgramGen
 
+variable {maxPolyArity : Nat}
+
 /-- Two lists related elementwise by `R` have equal images when `f` and `g` agree on related
     elements. -/
 theorem map_eq_map_of_forall₂ {α β γ : Type} {R : α → β → Prop} {f : α → γ} {g : β → γ}
@@ -68,7 +70,8 @@ theorem genDeclRecFuncBlock_support {s : GenState} {b : Bounds} {ds : List Decl}
       List.Forall₂ (fun st nm => st ∈ SPMF.support (genFuncSig (G := SPMF) nm b.funcDepth
         (fun _ => false) s.dtCons)) stubs names ∧
       s.registerFuncs stubs = some sStub ∧
-      List.Forall₂ (fun f st => f ∈ SPMF.support (genFuncParts (G := SPMF) (pure true) []
+      List.Forall₂ (fun f st => f ∈ SPMF.support (genFuncParts (G := SPMF)
+          (maxPolyArity := b.maxPolyArity) (pure true) []
         sStub.octx b.funcDepth (stubs.filterMap funcPolyOpEntry ++ s.bodyPctx b.allBodyPolyOps)
         s.dtCons st))
         drawn stubs ∧
@@ -92,7 +95,8 @@ theorem recFuncBlock_member_names {depth : Nat} {avoid : String → Bool}
     (hstubs : List.Forall₂ (fun st nm => st ∈ SPMF.support
       (genFuncSig (G := SPMF) nm depth avoid dts)) stubs names)
     (hdrawn : List.Forall₂ (fun f st => f ∈ SPMF.support
-      (genFuncParts (G := SPMF) genRecursive [] octx depth pctx dts st)) drawn stubs) :
+      (genFuncParts (G := SPMF) (maxPolyArity := maxPolyArity) genRecursive [] octx depth pctx dts
+          st)) drawn stubs) :
     (drawn.map dropInline).map (fun f => f.name.name) = names := by
   have hd : drawn.map (fun f => f.name.name) = stubs.map (fun f => f.name.name) := by
     refine map_eq_map_of_forall₂ hdrawn ?_

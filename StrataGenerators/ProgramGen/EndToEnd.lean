@@ -432,6 +432,18 @@ def polyOpSchemes (P : Program) : PolyOpCtx :=
 /-- The number of arguments in the type scheme of a polymorphic function: the arrows of its body. -/
 def schemeArity (body : LMonoTy) : Nat := (decomposeArrow body).1.length
 
+/-- The most arguments in a type scheme of a polymorphic function of the program. An arity cap at
+    least this large excludes none of these functions. -/
+def polyArityBound (P : Program) : Nat :=
+  ((polyOpSchemes P).map fun p => match p.2 with | .forAll _ body => schemeArity body).max?.getD 0
+
+/-- Every type scheme of a polymorphic function of the program has at most `polyArityBound P`
+    arguments. -/
+theorem schemeArity_le_polyArityBound {P : Program} {o : String} {xs : List TyIdentifier}
+    {body : LMonoTy} (hmem : (o, LTy.forAll xs body) ∈ polyOpSchemes P) :
+    schemeArity body ≤ polyArityBound P :=
+  List.le_max?_getD_of_mem (List.mem_map.mpr ⟨_, hmem, rfl⟩)
+
 /-- The signature of `p` has the generator's three blocks: the shared in-out block `M`, the
     input-only block `I` and the output-only block `O`. -/
 def SignatureBlocksOf (p : Procedure) (M I O : ListMap (Identifier Unit) LMonoTy) : Prop :=
@@ -455,12 +467,6 @@ def StmtMetadataDefault : Statement → Prop
 /-- No type constructor of `ty` is a datatype of the program. -/
 def NoDatatypeRefs (P : Program) (ty : LMonoTy) : Prop :=
   ∀ n ∈ getTypeRefs ty, n ∉ (P.decls.flatMap declDatatypeArities).map Prod.fst
-
-/-- Every function with type parameters that `e` uses, as the head of an application or bare, has a
-    type scheme with at most three arguments. -/
-def PolyOpArityOk (P : Program) (e : Expression.Expr) : Prop :=
-  exprAllSub (fun s => ∀ o, exprSpine s = (some o, 0) →
-    ∀ xs body, (o, LTy.forAll xs body) ∈ polyOpSchemes P → schemeArity body ≤ 3) e
 
 /-- Every function with type parameters that `e` uses is a derived function of a datatype or
     satisfies `blk`. -/
@@ -650,12 +656,6 @@ structure ExpressionScope (allBody : Bool) (P : Program) : Prop where
   generatedExprs :
     BodyExprsBy stmtValueExprs P (fun tvars e => ExprShaped tvars e) ∧
       TopExprs P (fun e => ExprShaped [] e)
-  /-- Every function with type parameters that an expression uses, as the head of an application
-      or bare, has a type scheme with at most three arguments. For example `g : ∀a. a → a → a → a →
-      bool`, used as `g x x x`, is well typed and never produced, since the generator draws a
-      polymorphic operator only from schemes with at most three arguments, however many of them
-      the use applies. -/
-  polyOpArity : BodyExprs P (fun _ e => PolyOpArityOk P e) ∧ TopExprs P (PolyOpArityOk P)
   /-- With `allBody` off, bodies use only derived polymorphic functions of datatypes and those of
       their own recursive block. -/
   bodyPolyOpsDerived : allBody = false → BodyPolyOpsDerived P
@@ -773,12 +773,12 @@ structure StateAgrees (fam : DerivedOpFamilies) (done : List (List Decl))
     ∃ p md, Decl.proc p md ∈ done.flatten ∧ sig = generatedProcSig p
 
 /-- The group `g` is one step of `genDeclStep` from `s`, reachable at every large enough uniform
-    bound with the families `fam` and the body flag `allBody`, and the state it reaches agrees
-    with the typing context `C'` after the steps `done ++ [g]`. -/
-def StepFrom (fam : DerivedOpFamilies) (allBody : Bool) (done : List (List Decl)) (g : List Decl)
-    (C' : LContext CoreLParams) (s : GenState) : Prop :=
+    bound with the families `fam`, the body flag `allBody` and the arity cap `cap`, and the state
+    it reaches agrees with the typing context `C'` after the steps `done ++ [g]`. -/
+def StepFrom (fam : DerivedOpFamilies) (allBody : Bool) (cap : Nat) (done : List (List Decl))
+    (g : List Decl) (C' : LContext CoreLParams) (s : GenState) : Prop :=
   ∃ s', (Eventually fun N =>
-      (g, s') ∈ SPMF.support (genDeclStep (G := SPMF) s (Bounds.uniform N fam allBody))) ∧
+      (g, s') ∈ SPMF.support (genDeclStep (G := SPMF) s (Bounds.uniform N fam allBody cap))) ∧
     StateAgrees fam (done ++ [g]) C' s'
 
 /-- Everything a step lemma may use about the group `g` that follows the steps `done`: the state
@@ -928,13 +928,12 @@ theorem exists_stepGroups (P : Program) (h : TypeScope P) :
 
 /-! ### The procedure step -/
 
-/-- The scope facts of one expression: it has the shape the generator draws, the type schemes of
-    the polymorphic functions it uses have at most three arguments, those functions are at simple
-    instances and, unless `allBody` holds, are derived functions of datatypes or satisfy `blk`,
-    and, unless `elim` holds, it calls no eliminator. -/
+/-- The scope facts of one expression: it has the shape the generator draws, its polymorphic
+    functions are at simple instances and, unless `allBody` holds, are derived functions of
+    datatypes or satisfy `blk`, and, unless `elim` holds, it calls no eliminator. -/
 def ExprInScopeWith (elim allBody : Bool) (P : Program) (blk : String → Prop)
     (tvars : List TyIdentifier) (e : Expression.Expr) : Prop :=
-  ExprShaped tvars e ∧ PolyOpArityOk P e ∧ (allBody = true ∨ PolyOpsDerivedOr P blk e) ∧
+  ExprShaped tvars e ∧ (allBody = true ∨ PolyOpsDerivedOr P blk e) ∧
     PolyInstSimpleOver P tvars e ∧ (elim = true ∨ CallsNoElim P e)
 
 /-- The scope facts of one expression outside a recursive block, where no function of a block
@@ -948,7 +947,7 @@ theorem ExprInScopeWith.mono {P : Program} {blk blk' : String → Prop}
     (h : ∀ o, blk o → blk' o) {tvars : List TyIdentifier} {e : Expression.Expr}
     (he : ExprInScopeWith elim allBody P blk tvars e) :
     ExprInScopeWith elim allBody P blk' tvars e := by
-  refine ⟨he.1, he.2.1, he.2.2.1.imp id fun hder => ?_, he.2.2.2⟩
+  refine ⟨he.1, he.2.1.imp id fun hder => ?_, he.2.2⟩
   refine exprAllSub_mono (fun _ hs' o ho hp => ?_) e hder
   rcases hs' o ho hp with hd | hb
   · exact Or.inl hd
@@ -1812,9 +1811,10 @@ structure GenCtxAgrees (C : LContext CoreLParams) (ts : TypeScopes) (fctx : FVar
 
 /-- Every free variable and operator of an expression that names only allowed operators, over
     generator contexts that agree with the typing context, is drawable at each depth above the
-    depth of the expression. A free variable is one of `fctx`. An operator is one of `octx`, or,
-    when it names a function with type parameters that is offered, a polymorphic leaf of `pctx` at
-    its own annotation. -/
+    depth of the expression, with an arity cap `k` that bounds the arguments of each scheme of
+    `pctx` named by an operator of the expression. A free variable is one of `fctx`. An operator is
+    one of `octx`, or, when it names a function with type parameters that is offered, a polymorphic
+    leaf of `pctx` at its own annotation. -/
 theorem allVarsInCtxP_of_scope {C : LContext CoreLParams} {ts : TypeScopes} {fctx : FVarCtx}
     {octx : OpCtx} {pctx : PolyOpCtx} {offered allowed : String → Prop}
     (hag : GenCtxAgrees C ts fctx octx pctx offered allowed) {tv : List TyIdentifier} {n : Nat}
@@ -1827,9 +1827,9 @@ theorem allVarsInCtxP_of_scope {C : LContext CoreLParams} {ts : TypeScopes} {fct
       (∃ f xs body, C.functions[o]? = some f ∧ f.type = .ok (.forAll xs body) ∧ xs ≠ []) →
         offered o) e)
     (hallow : exprAllSub (fun s => ∀ o, exprSpine s = (some o, 0) → allowed o) e)
-    (hpoly : exprAllSub (fun s => ∀ o, exprSpine s = (some o, 0) →
-      ∀ xs body, (o, LTy.forAll xs body) ∈ pctx → schemeArity body ≤ 3) e) :
-    ∀ d, termDepth bctx e + 1 ≤ d → allVarsInCtxP fctx octx pctx d bctx e := by
+    {k : Nat} (hpoly : exprAllSub (fun s => ∀ o, exprSpine s = (some o, 0) →
+      ∀ xs body, (o, LTy.forAll xs body) ∈ pctx → schemeArity body ≤ k) e) :
+    ∀ d, termDepth bctx e + 1 ≤ d → allVarsInCtxP k fctx octx pctx d bctx e := by
   revert hfv hops hoff hallow hpoly
   induction hats with
   | boolConst => intro _ _ _ _ _ d _; simp only [allVarsInCtxP]
@@ -1863,7 +1863,7 @@ theorem allVarsInCtxP_of_scope {C : LContext CoreLParams} {ts : TypeScopes} {fct
       refine ⟨hd, ?_⟩
       have hoffo : offered o.name := hoff o.name rfl ⟨f, xs, body, hf, hft, hxs⟩
       have hmem := hag.polyOps o.name f xs body hf hft hxs hoffo (hallow o.name rfl)
-      have harity : schemeArity body ≤ 3 := hpoly o.name rfl xs body hmem
+      have harity : schemeArity body ≤ k := hpoly o.name rfl xs body hmem
       rw [hS]
       exact polyLeafAt_of_scheme fctx octx pctx _ o.name xs body S hmem
         (hag.polyClosed o.name xs body hmem) harity
@@ -1930,9 +1930,10 @@ theorem allVarsInCtxP_of_scope {C : LContext CoreLParams} {ts : TypeScopes} {fct
 /-- **The shared expression core.** A well-typed expression of the generator's shape, at any type
     including a datatype or an abstract type, that names only allowed operators and uses variables
     and operators that the generator contexts offer, is reached by `genLExpr` at every large enough
-    depth. The expression is drawn from `genLExprBase`: a variable comes from `fctx`, an operator
-    from `octx` or, when it names an offered function with type parameters, from `pctx` at its own
-    annotation. -/
+    depth, with an arity cap `k` that bounds the arguments of each scheme of `pctx` named by an
+    operator of the expression. The expression is drawn from `genLExprBase`: a variable comes from
+    `fctx`, an operator from `octx` or, when it names an offered function with type parameters, from
+    `pctx` at its own annotation. -/
 theorem eventually_genLExpr_of_scope {C : LContext CoreLParams} {ts : TypeScopes}
     {fctx : FVarCtx} {octx : OpCtx} {pctx : PolyOpCtx} {offered allowed : String → Prop}
     (hag : GenCtxAgrees C ts fctx octx pctx offered allowed) {tv : List TyIdentifier}
@@ -1942,16 +1943,16 @@ theorem eventually_genLExpr_of_scope {C : LContext CoreLParams} {ts : TypeScopes
       (∃ f xs body, C.functions[o]? = some f ∧ f.type = .ok (.forAll xs body) ∧ xs ≠ []) →
         offered o) e)
     (hallow : exprAllSub (fun s => ∀ o, exprSpine s = (some o, 0) → allowed o) e)
-    (hpoly : exprAllSub (fun s => ∀ o, exprSpine s = (some o, 0) →
-      ∀ xs body, (o, LTy.forAll xs body) ∈ pctx → schemeArity body ≤ 3) e) :
-    Eventually fun N => e ∈ SPMF.support (genLExpr (G := SPMF) fctx octx pctx tv [] N τ) := by
+    {k : Nat} (hpoly : exprAllSub (fun s => ∀ o, exprSpine s = (some o, 0) →
+      ∀ xs body, (o, LTy.forAll xs body) ∈ pctx → schemeArity body ≤ k) e) :
+    Eventually fun N => e ∈ SPMF.support (genLExpr (G := SPMF) fctx octx pctx tv [] N τ k) := by
   obtain ⟨hnames, m, hm⟩ := hshape
   have hvars := allVarsInCtxP_of_scope hag hm hscopes.fvarsDeclared hscopes.opsInstantiate hoff
     hallow hpoly
   refine ⟨max m (termDepth [] e + 1), fun N hN => ?_⟩
   have hN1 : m ≤ N := le_trans (le_max_left _ _) hN
   have hN2 : termDepth [] e + 1 ≤ N := le_trans (le_max_right _ _) hN
-  exact genLExprBase_mem_genLExpr fctx octx pctx tv [] N τ 3 e
+  exact genLExprBase_mem_genLExpr fctx octx pctx tv [] N τ k e
     (genLExprBase_complete_poly fctx octx pctx tv [] N τ e htype hnames (hvars N hN2)
       (allTypesSimple_mono_le tv m N [] e hN1 hm) (by omega))
 
@@ -2185,7 +2186,8 @@ theorem StepSetup.genCtxAgrees_axiom {P : Program} {done : List (List Decl)} {g 
     `genLExpr` at every large enough depth, over the context of the state's operators. The
     variables of the expression are those of the flat context `sig`, which the typing scope `ts`
     agrees with. The operators are the monomorphic operators of the state and the polymorphic
-    operators that a body of the state draws from (`bodyPctx`). -/
+    operators that a body of the state draws from (`bodyPctx`), with the arity cap
+    `polyArityBound P`. -/
 theorem eventually_genLExpr_of_inScope {P : Program} {done : List (List Decl)} {g : List Decl}
     {C C' : LContext CoreLParams} {s : GenState} (hs : StepSetup elim allBody P done g C C' s)
     {ts : TypeScopes} {sig : @LMonoTySignature Unit} {tv : List TyIdentifier}
@@ -2194,13 +2196,14 @@ theorem eventually_genLExpr_of_inScope {P : Program} {done : List (List Decl)} {
     (htype : LExpr.HasTypeA [] e τ) (hscopes : ScopesAnnotAgree C ts e)
     (he : ExprInScope elim allBody P tv e) :
     Eventually fun N => e ∈ SPMF.support
-      (genLExpr (G := SPMF) (sigFctx sig) (opsOver tv s.octx) (s.bodyPctx allBody) tv [] N τ) :=
+      (genLExpr (G := SPMF) (sigFctx sig) (opsOver tv s.octx) (s.bodyPctx allBody) tv [] N τ
+        (polyArityBound P)) :=
   eventually_genLExpr_of_scope (hs.genCtxAgrees_proc tv hts) htype hscopes he.1
     (exprAllSub_offered_of_body hs.polyFuncsNamed.1 (fun _ hd => hd.elim id False.elim)
-      he.2.2.1)
-    (exprAllSub_elimAllowed he.2.2.2.2)
-    (exprAllSub_mono (fun _ hs' o ho xs body hm => hs' o ho xs body (hs.bodyPctx_subset _ hm))
-      e he.2.1)
+      he.2.1)
+    (exprAllSub_elimAllowed he.2.2.2)
+    (exprAllSub_of_forall
+      (fun _ _ _ _ _ hm => schemeArity_le_polyArityBound (hs.bodyPctx_subset _ hm)) e)
 
 /-- The declared type of a well-typed `init` is a monotype. -/
 theorem initTy_mono {C : LContext CoreLParams} {ts ts' : TypeScopes}
@@ -2495,15 +2498,14 @@ theorem stmtValueExprs_inScope {P : Program} {p : Procedure} {md : MetaData Expr
       (fun s => ∀ e ∈ stmtValueExprs s, ExprInScope elim allBody P p.header.typeArgs e)
       (procStmts p) := by
   have h1 := (hscope.expressions.generatedExprs.1.2 p md hmem).2
-  have h2 := (hscope.expressions.polyOpArity.1.2 p md hmem).2
   have h3 := stmtExprs_flag_or
     (hscope.expressions.bodyPolyOps.imp id fun hbody => (hbody.2 p md hmem).2)
   have h4 := (hscope.expressions.polyInstSimple.1.2 p md hmem).2
   have h5 := stmtExprs_flag_or (helim.imp id fun hno => (hno.1.2 p md hmem).2)
   refine Statements.AllSub.mono (fun t ht e he => ?_) _ (Statements.AllSub.and _
-    (Statements.AllSub.and _ (Statements.AllSub.and _ (Statements.AllSub.and _ h1 h2) h3) h4) h5)
+    (Statements.AllSub.and _ (Statements.AllSub.and _ h1 h3) h4) h5)
   have hmemE := mem_stmtExprs_of_value he
-  exact ⟨ht.1.1.1.1 e he, ht.1.1.1.2 e hmemE, ht.1.1.2 e hmemE, ht.1.2 e hmemE, ht.2 e hmemE⟩
+  exact ⟨ht.1.1.1 e he, ht.1.1.2 e hmemE, ht.1.2 e hmemE, ht.2 e hmemE⟩
 
 /-- An expression of a body statement that is well typed in the scope that
     agrees with the generator's flat context is reached by `genLExpr` at every large enough
@@ -2517,7 +2519,7 @@ theorem exprReach_of_stmt {P : Program} {done : List (List Decl)} {C C' Cs : LCo
     (he : ExprInScope elim allBody P p.header.typeArgs e) :
     StrataGenerators.Stmt.SpecComplete.ExprReach (octx := opsOver p.header.typeArgs s.octx)
       (tvars := p.header.typeArgs)
-      (pctx := s.bodyPctx allBody) ctx τ e :=
+      (pctx := s.bodyPctx allBody) (maxPolyArity := polyArityBound P) ctx τ e :=
   eventually_genLExpr_of_inScope hs hΓ hwt.1 (ScopesAnnotAgree.of_functions hfun hwt.2.2) he
 
 /-- The flat context after a statement has simple types when the one before has and the
@@ -2565,7 +2567,7 @@ theorem exprOkE_of_cmd {P : Program} {done : List (List Decl)} {C C' Cs : LConte
     (hinit : ∀ ty, stmtInitTy (.cmd (.cmd c)) = some ty → SimpleTy p.header.typeArgs ty) :
     StrataGenerators.Stmt.SpecComplete.CmdExprOkE (octx := opsOver p.header.typeArgs s.octx)
       (tvars := p.header.typeArgs)
-      (pctx := s.bodyPctx allBody) ctx c ∧
+      (pctx := s.bodyPctx allBody) (maxPolyArity := polyArityBound P) ctx c ∧
     Strata.Util.HMaps.Equiv ts'
       (procToTCtx (StrataGenerators.Stmt.SpecComplete.stepCtx ctx (.cmd (.cmd c)))).types := by
   cases hwt with
@@ -2622,7 +2624,7 @@ theorem exprOkE_of_stmt {P : Program} {done : List (List Decl)} {C C' : LContext
         st →
       StrataGenerators.Stmt.SpecComplete.ExprOkE (octx := opsOver p.header.typeArgs s.octx)
         (tvars := p.header.typeArgs)
-        (pctx := s.bodyPctx allBody) ctx st ∧
+        (pctx := s.bodyPctx allBody) (maxPolyArity := polyArityBound P) ctx st ∧
       Strata.Util.HMaps.Equiv ts'
         (procToTCtx (StrataGenerators.Stmt.SpecComplete.stepCtx ctx st)).types
   | .cmd (.cmd c), _, _, _, _, _, hwt, hfun, hΓ, hsimple, hexpr, hinit => by
@@ -2688,7 +2690,8 @@ theorem exprOkE_of_stmts {P : Program} {done : List (List Decl)} {C C' : LContex
       Statements.AllSub (fun t => ∀ ty, stmtInitTy t = some ty → SimpleTy p.header.typeArgs ty)
         ss →
       StrataGenerators.Stmt.SpecComplete.ExprOkEList (octx := opsOver p.header.typeArgs s.octx)
-        (tvars := p.header.typeArgs) (pctx := s.bodyPctx allBody) ctx ss
+        (tvars := p.header.typeArgs) (pctx := s.bodyPctx allBody)
+            (maxPolyArity := polyArityBound P) ctx ss
   | [], _, _, _, _, _, _, _, _, _, _, _ => trivial
   | st :: ss, _, _, _, _, _, hwt, hfun, hΓ, hsimple, hexpr, hinit => by
     cases hwt
@@ -2717,7 +2720,8 @@ theorem callOkM_of_stmt {P : Program} {done : List (List Decl)} {C C' : LContext
       (∀ e ∈ stmtValueExprs (.cmd (.call pname tyArgs args md')),
         ExprInScope elim allBody P p.header.typeArgs e) →
       StrataGenerators.Stmt.SpecComplete.CallLeafMFree (octx := opsOver p.header.typeArgs s.octx)
-        (tvars := p.header.typeArgs) (pctx := s.bodyPctx allBody) imm s.procs Cs.knownTypes ctx
+        (tvars := p.header.typeArgs) (pctx := s.bodyPctx allBody)
+            (maxPolyArity := polyArityBound P) imm s.procs Cs.knownTypes ctx
         pname tyArgs args) :
     ∀ (st : Statement) {Cs : LContext CoreLParams} {ts ts' : TypeScopes} {L : List String}
       {ctx : VarCtx} {kt : Lambda.KnownTypes} {n : Nat},
@@ -2733,8 +2737,8 @@ theorem callOkM_of_stmt {P : Program} {done : List (List Decl)} {C C' : LContext
       StrataGenerators.Stmt.SpecComplete.CallOkWith
         (fun kt ctx _ => StrataGenerators.Stmt.SpecComplete.CallLeafMFree (octx := opsOver
           p.header.typeArgs s.octx)
-          (tvars := p.header.typeArgs) (pctx := s.bodyPctx allBody) imm s.procs kt ctx)
-          kt ctx n st
+          (tvars := p.header.typeArgs) (pctx := s.bodyPctx allBody)
+              (maxPolyArity := polyArityBound P) imm s.procs kt ctx) kt ctx n st
   | .cmd (.cmd _), _, _, _, _, _, _, _, _, _, _, _, _, _, _, _ => trivial
   | .cmd (.call pname tyArgs args md'), _, _, _, _, _, _, _, hwt, hfun, hkt, hΓ, hsimple,
       hq, hexpr, _ => by
@@ -2776,7 +2780,8 @@ theorem callOkM_of_stmts {P : Program} {done : List (List Decl)} {C C' : LContex
       (∀ e ∈ stmtValueExprs (.cmd (.call pname tyArgs args md')),
         ExprInScope elim allBody P p.header.typeArgs e) →
       StrataGenerators.Stmt.SpecComplete.CallLeafMFree (octx := opsOver p.header.typeArgs s.octx)
-        (tvars := p.header.typeArgs) (pctx := s.bodyPctx allBody) imm s.procs Cs.knownTypes ctx
+        (tvars := p.header.typeArgs) (pctx := s.bodyPctx allBody)
+            (maxPolyArity := polyArityBound P) imm s.procs Cs.knownTypes ctx
         pname tyArgs args) :
     ∀ (ss : List Statement) {Cs : LContext CoreLParams} {ts ts' : TypeScopes} {L : List String}
       {ctx : VarCtx} {kt : Lambda.KnownTypes} {n : Nat},
@@ -2792,8 +2797,8 @@ theorem callOkM_of_stmts {P : Program} {done : List (List Decl)} {C C' : LContex
       StrataGenerators.Stmt.SpecComplete.CallOkWithList
         (fun kt ctx _ => StrataGenerators.Stmt.SpecComplete.CallLeafMFree (octx := opsOver
           p.header.typeArgs s.octx)
-          (tvars := p.header.typeArgs) (pctx := s.bodyPctx allBody) imm s.procs kt ctx)
-          kt ctx n ss
+          (tvars := p.header.typeArgs) (pctx := s.bodyPctx allBody)
+              (maxPolyArity := polyArityBound P) imm s.procs kt ctx) kt ctx n ss
   | [], _, _, _, _, _, _, _, _, _, _, _, _, _, _, _ => trivial
   | st :: ss, _, _, _, _, _, _, _, hwt, hfun, hkt, hΓ, hsimple, hq, hexpr, hinit => by
     cases hwt
@@ -3229,7 +3234,8 @@ theorem callLeafMFree_of_call {P : Program} {done : List (List Decl)}
       ExprInScope elim allBody P p.header.typeArgs e) :
     StrataGenerators.Stmt.SpecComplete.CallLeafMFree (octx := opsOver p.header.typeArgs s.octx)
       (tvars := p.header.typeArgs)
-      (pctx := s.bodyPctx allBody) imm s.procs Cs.knownTypes ctx pname tyArgs args := by
+      (pctx := s.bodyPctx allBody) (maxPolyArity := polyArityBound P) imm s.procs
+          Cs.knownTypes ctx pname tyArgs args := by
   obtain ⟨rest, hpos⟩ := hs.position
   obtain ⟨j, hj, p', md'', hjdecl, hname⟩ := hearlier
   have hmemdone : Decl.proc p' md'' ∈ done.flatten := by
@@ -3545,7 +3551,8 @@ theorem callOkMList_of_scope {P : Program} {done : List (List Decl)} {C C' : LCo
     (hty : StatementsWellTyped P C (procBodyScopes [] p) [] ss ts₁) :
     StrataGenerators.Stmt.SpecComplete.CallOkMList (octx := opsOver p.header.typeArgs s.octx)
       (tvars := p.header.typeArgs)
-      (pctx := s.bodyPctx allBody) (ListMap.keys I ++ ListMap.keys (oldVars M)) s.procs
+      (pctx := s.bodyPctx allBody) (maxPolyArity := polyArityBound P)
+          (ListMap.keys I ++ ListMap.keys (oldVars M)) s.procs
       C.knownTypes (M ++ I ++ (M ++ O) ++ oldVars M) ss := by
   obtain ⟨rest, hpos⟩ := hs.position
   have hmem : Decl.proc p md ∈ P.decls :=
@@ -3599,7 +3606,8 @@ theorem exprOkEList_of_scope {P : Program} {done : List (List Decl)} {C C' : LCo
     (hty : StatementsWellTyped P C (procBodyScopes [] p) [] ss ts₁) :
     StrataGenerators.Stmt.SpecComplete.ExprOkEList (octx := opsOver p.header.typeArgs s.octx)
       (tvars := p.header.typeArgs)
-      (pctx := s.bodyPctx allBody) (M ++ I ++ (M ++ O) ++ oldVars M) ss := by
+      (pctx := s.bodyPctx allBody) (maxPolyArity := polyArityBound P)
+          (M ++ I ++ (M ++ O) ++ oldVars M) ss := by
   have hmem : Decl.proc p md ∈ P.decls :=
     hs.mem_program (List.mem_append_right _ (List.mem_singleton_self _))
   obtain ⟨hIn, hOut, hIdisj, hOdisj⟩ := hblocks
@@ -3699,7 +3707,7 @@ theorem stateAgrees_procStep {done : List (List Decl)} {C : LContext CoreLParams
 theorem traceStep_procedure {P : Program} {done : List (List Decl)} {C C' : LContext CoreLParams}
     {s : GenState} {p : Procedure} {md : MetaData Expression}
     (hs : StepSetup elim allBody P done [.proc p md] C C' s) :
-    StepFrom (famOf elim) allBody done [.proc p md] C' s := by
+    StepFrom (famOf elim) allBody (polyArityBound P) done [.proc p md] C' s := by
   have hmem : Decl.proc p md ∈ P.decls :=
     hs.mem_program (List.mem_append_right _ (List.mem_singleton_self _))
   have hmd : md = .empty := hs.scope.program.declMetadataEmpty _ hmem
@@ -3762,7 +3770,6 @@ theorem traceStep_procedure {P : Program} {done : List (List Decl)} {C C' : LCon
     intro c hc
     have hce : c.expr ∈ procContractExprs p := List.mem_map.mpr ⟨c, hc, rfl⟩
     exact ⟨(hscope.expressions.generatedExprs.1.2 p _ hmem).1 _ hce,
-      (hscope.expressions.polyOpArity.1.2 p _ hmem).1 _ hce,
       hscope.expressions.bodyPolyOps.imp id fun hbody => (hbody.2 p _ hmem).1 _ hce,
       (hscope.expressions.polyInstSimple.1.2 p _ hmem).1 _ hce,
       hs.elimOk.imp id fun hno => (hno.1.2 p _ hmem).1 _ hce⟩
@@ -3781,7 +3788,7 @@ theorem traceStep_procedure {P : Program} {done : List (List Decl)} {C C' : LCon
   have hcall := callOkMList_of_scope hs hpw hbody hblocks hty
   have hcallS : StrataGenerators.Stmt.SpecComplete.CallOkMList
     (octx := opsOver p.header.typeArgs s.octx)
-      (tvars := p.header.typeArgs) (pctx := s.bodyPctx allBody)
+      (tvars := p.header.typeArgs) (pctx := s.bodyPctx allBody) (maxPolyArity := polyArityBound P)
       (ListMap.keys I ++ ListMap.keys (oldVars M)) s.procs
       s.C.knownTypes
       (M ++ I ++ (M ++ O) ++ oldVars M) ss := by
@@ -3790,7 +3797,7 @@ theorem traceStep_procedure {P : Program} {done : List (List Decl)} {C C' : LCon
   have hexpr := exprOkEList_of_scope hs hpw hbody hblocks hty
   obtain ⟨K, hK⟩ := StrataGenerators.Stmt.SpecComplete.spec_complete_chain_ev_match
     (octx := opsOver p.header.typeArgs s.octx) (tvars := p.header.typeArgs)
-      (pctx := s.bodyPctx allBody) P
+      (pctx := s.bodyPctx allBody) (maxPolyArity := polyArityBound P) P
     (ListMap.keys I ++ ListMap.keys (oldVars M)) s.procs ss
     { s.C with rigidTypeVars := s.C.rigidTypeVars ++ p.header.typeArgs } (procBodyScopes [] p) []
     _ (htyS.withRigid (s.C.rigidTypeVars ++ p.header.typeArgs))
@@ -3806,14 +3813,15 @@ theorem traceStep_procedure {P : Program} {done : List (List Decl)} {C C' : LCon
   have hpre : Eventually fun N => ∀ c ∈ p.spec.preconditions.values, c.expr ∈ SPMF.support
       (genLExpr (G := SPMF) (sigFctx (M ++ I)) (opsOver p.header.typeArgs s.octx)
         (s.bodyPctx allBody) p.header.typeArgs [] N
-        .bool) :=
+        .bool (polyArityBound P)) :=
     Eventually.forall_mem _ fun c hc =>
       eventually_genLExpr_of_inScope hs hinScope (hpw.preconditionsTyped c hc).1
         (hpw.preconditionsTyped c hc).2.2
         (hInScope c (List.mem_append_left _ hc))
   have hpost : Eventually fun N => ∀ c ∈ p.spec.postconditions.values, c.expr ∈ SPMF.support
       (genLExpr (G := SPMF) (sigFctx (M ++ I ++ (M ++ O) ++ oldVars M))
-        (opsOver p.header.typeArgs s.octx) (s.bodyPctx allBody) p.header.typeArgs [] N .bool) :=
+        (opsOver p.header.typeArgs s.octx) (s.bodyPctx allBody) p.header.typeArgs [] N .bool
+        (polyArityBound P)) :=
     Eventually.forall_mem _ fun c hc =>
       eventually_genLExpr_of_inScope hs hbodyScope (hpw.postconditionsTyped c hc).1
         (hpw.postconditionsTyped c hc).2.2
@@ -3823,11 +3831,13 @@ theorem traceStep_procedure {P : Program} {done : List (List Decl)} {C C' : LCon
           (opsOver p.header.typeArgs s.octx) p.header.typeArgs
           (ListMap.keys I ++ ListMap.keys (oldVars M)) s.procs []
           { s.C with rigidTypeVars := s.C.rigidTypeVars ++ p.header.typeArgs }
-          (M ++ I ++ (M ++ O) ++ oldVars M) (s.bodyPctx allBody) N ss.length N) :=
+          (M ++ I ++ (M ++ O) ++ oldVars M) (s.bodyPctx allBody) N ss.length N
+          (polyArityBound P)) :=
     (hK.and (le_eventually K)).mono fun N ⟨h, hNK⟩ =>
       (h N hNK).imp fun _ hctx' => hctx'.2.2
   have hproc_ev : Eventually fun N => p ∈ SPMF.support (genProcedure (G := SPMF) s.octx s.procs
-      s.C s.Γ N N (s.bodyPctx allBody) (maxStmtSeqLen := N)) := by
+      s.C s.Γ N N (s.bodyPctx allBody) (maxStmtSeqLen := N)
+      (maxPolyArity := polyArityBound P)) := by
     refine (hlen.and (htys.and (hpre.and (hpost.and hchain)))).mono ?_
     intro N ⟨hN, hTy, hPre, hPost, ctx', hCh⟩
     have hTyOf : ∀ ty, ty ∈ p.header.inputs.values ++ p.header.outputs.values →
@@ -3889,7 +3899,6 @@ theorem exprInScope_of_declFunc {P : Program} (hscope : InGeneratorScopeAt allBo
     (hd : d ∈ P.decls) {f : Function} (hf : f ∈ declFuncs d) {e : Expression.Expr}
     (he : e ∈ f.toLFunc.exprs) : ExprInScopeWith elim allBody P (recBlockPoly d) f.typeArgs e :=
   ⟨hscope.expressions.generatedExprs.1.1 d hd f hf e he,
-    hscope.expressions.polyOpArity.1.1 d hd f hf e he,
     hscope.expressions.bodyPolyOps.imp id fun hbody => hbody.1 d hd f hf e he,
     hscope.expressions.polyInstSimple.1.1 d hd f hf e he,
     helim.imp id fun hno => hno.1.1 d hd f hf e he⟩
@@ -4092,8 +4101,9 @@ theorem stateAgrees_funcsStep {done : List (List Decl)} {C C' : LContext CoreLPa
   · simpa only [List.flatMap_cons, List.flatMap_nil, List.append_nil] using hn
 
 /-- A well-typed expression of a function that is in the generator's scope is reached by `genLExpr`
-    at every large enough depth, over the formals of the function and the operators of the state
-    whose types mention only the function's type parameters. -/
+    at every large enough depth, with the arity cap `polyArityBound P`, over the formals of the
+    function and the operators of the state whose types mention only the function's type
+    parameters. -/
 theorem eventually_genLExpr_of_funcInScope {P : Program} {done : List (List Decl)}
     {g : List Decl} {C C' : LContext CoreLParams} {s : GenState}
     (hs : StepSetup elim allBody P done g C C' s) {f : Function} (hfw : FuncWellTyped C [] f)
@@ -4101,13 +4111,13 @@ theorem eventually_genLExpr_of_funcInScope {P : Program} {done : List (List Decl
     (he : ExprInScope elim allBody P f.typeArgs e) :
     Eventually fun N => e ∈ SPMF.support
       (genLExpr (G := SPMF) (funcFctx [] f.inputs f.typeArgs) (opsOver f.typeArgs s.octx)
-        (s.bodyPctx allBody) f.typeArgs [] N τ) :=
+        (s.bodyPctx allBody) f.typeArgs [] N τ (polyArityBound P)) :=
   eventually_genLExpr_of_scope (hs.genCtxAgrees_func hfw) hwt.1 hwt.2.2 he.1
     (exprAllSub_offered_of_body hs.polyFuncsNamed.1 (fun _ hd => hd.elim id False.elim)
-      he.2.2.1)
-    (exprAllSub_elimAllowed he.2.2.2.2)
-    (exprAllSub_mono (fun _ hs' o ho xs body hm => hs' o ho xs body (hs.bodyPctx_subset _ hm))
-      e he.2.1)
+      he.2.1)
+    (exprAllSub_elimAllowed he.2.2.2)
+    (exprAllSub_of_forall
+      (fun _ _ _ _ _ hm => schemeArity_le_polyArityBound (hs.bodyPctx_subset _ hm)) e)
 
 /-- A function formal that is a simple type, or a datatype of the program applied to simple types,
     and is well kinded in a context with the known types of the step, is one that names a datatype
@@ -4193,18 +4203,18 @@ theorem eventually_attrParamIdx (a : Strata.DL.Util.FuncAttr) :
     reached by the generator at every large enough depth, over the formals of the function, when
     each well-typed expression of the function that satisfies the scope condition `Sc` is. -/
 theorem eventually_function_clauses {Cx : LContext CoreLParams} {f : Function}
-    {octx : OpCtx} {pctx : PolyOpCtx} {Sc : Expression.Expr → Prop}
+    {octx : OpCtx} {pctx : PolyOpCtx} {k : Nat} {Sc : Expression.Expr → Prop}
     (hfw : FuncWellTyped Cx [] f)
     (hgen : ∀ {e : Expression.Expr} {τ : LMonoTy}, ExprWellTyped Cx (funcScopes [] f) e τ → Sc e →
       Eventually fun N => e ∈ SPMF.support (genLExpr (G := SPMF)
-        (funcFctx [] f.inputs f.typeArgs) octx pctx f.typeArgs [] N τ))
+        (funcFctx [] f.inputs f.typeArgs) octx pctx f.typeArgs [] N τ k))
     (hsc : ∀ e ∈ f.toLFunc.exprs, Sc e) :
     (Eventually fun N => ∀ b, f.body = some b → b ∈ SPMF.support (genLExpr (G := SPMF)
-        (funcFctx [] f.inputs f.typeArgs) octx pctx f.typeArgs [] N f.output)) ∧
+        (funcFctx [] f.inputs f.typeArgs) octx pctx f.typeArgs [] N f.output k)) ∧
       (Eventually fun N => ∀ p ∈ f.preconditions, p.expr ∈ SPMF.support (genLExpr (G := SPMF)
-        (funcFctx [] f.inputs f.typeArgs) octx pctx f.typeArgs [] N .bool)) ∧
+        (funcFctx [] f.inputs f.typeArgs) octx pctx f.typeArgs [] N .bool k)) ∧
       (Eventually fun N => ∀ a ∈ f.axioms, a ∈ SPMF.support (genLExpr (G := SPMF)
-        (funcFctx [] f.inputs f.typeArgs) octx pctx f.typeArgs [] N .bool)) ∧
+        (funcFctx [] f.inputs f.typeArgs) octx pctx f.typeArgs [] N .bool k)) ∧
       (Eventually fun N => ∀ a ∈ f.attr.toList, ∀ i ∈ attrParamIdx a, i ≤ N) := by
   refine ⟨?_, ?_, ?_, ?_⟩
   · cases hb : f.body with
@@ -4227,7 +4237,7 @@ theorem eventually_function_clauses {Cx : LContext CoreLParams} {f : Function}
 theorem traceStep_function {P : Program} {done : List (List Decl)} {C C' : LContext CoreLParams}
     {s : GenState} {f : Function} {md : MetaData Expression}
     (hs : StepSetup elim allBody P done [.func f md] C C' s) :
-    StepFrom (famOf elim) allBody done [.func f md] C' s := by
+    StepFrom (famOf elim) allBody (polyArityBound P) done [.func f md] C' s := by
   have hmem : Decl.func f md ∈ P.decls :=
     hs.mem_program (List.mem_append_right _ (List.mem_singleton_self _))
   have hmd : md = .empty := hs.scope.program.declMetadataEmpty _ hmem
@@ -4262,7 +4272,8 @@ theorem traceStep_function {P : Program} {done : List (List Decl)} {C C' : LCont
     (fun hwt he => eventually_genLExpr_of_funcInScope hs hfw hwt he)
     (fun e he => exprInScope_of_func hscope hs.elimOk hmem he)
   have hfunc : Eventually fun N => f ∈ SPMF.support (genFunction
-      (G := SPMF) [] s.octx N (s.bodyPctx allBody) (fun _ => false) s.dtCons) := by
+      (G := SPMF) [] s.octx N (s.bodyPctx allBody) (fun _ => false) s.dtCons
+      (polyArityBound P)) := by
     refine (hlen.and (htys.and (hout.and (hbody.and (hpre.and (haxm.and hattr)))))).mono ?_
     intro N ⟨hN, hTy, hOut, hBody, hPre, hAx, hAttr⟩
     have hpreLen : f.preconditions.length ≤ maxFuncClauses N := by
@@ -4477,10 +4488,10 @@ theorem StepSetup.genCtxAgrees_recFunc {P : Program} {done : List (List Decl)}
           (mem_opsOver_of_closed ((hspecO p).mpr (Or.inl hp)) hc) }
 
 /-- A well-typed expression of a member of a block of recursive functions that is in the
-    generator's scope is reached by `genLExpr` at every large enough depth, over the formals of the
-    member, the operators of the state that registers the signatures of the block whose types
-    mention only the member's type parameters, and the schemes of the polymorphic signatures
-    together with `s.bodyPctx allBody`. -/
+    generator's scope is reached by `genLExpr` at every large enough depth, with the arity cap
+    `polyArityBound P`, over the formals of the member, the operators of the state that registers
+    the signatures of the block whose types mention only the member's type parameters, and the
+    schemes of the polymorphic signatures together with `s.bodyPctx allBody`. -/
 theorem eventually_genLExpr_of_recFuncInScope {P : Program} {done : List (List Decl)}
     {C C' : LContext CoreLParams} {s : GenState} {fs : List Function}
     {md : MetaData Expression} (hs : StepSetup elim allBody P done [.recFuncBlock fs md] C C' s)
@@ -4492,21 +4503,24 @@ theorem eventually_genLExpr_of_recFuncInScope {P : Program} {done : List (List D
     (he : ExprInScopeWith elim allBody P (recBlockPoly (.recFuncBlock fs md)) f.typeArgs e) :
     Eventually fun N => e ∈ SPMF.support
       (genLExpr (G := SPMF) (funcFctx [] f.inputs f.typeArgs) (opsOver f.typeArgs sStub.octx)
-        ((fs.map funcStub).filterMap funcPolyOpEntry ++ s.bodyPctx allBody) f.typeArgs [] N τ) :=
-  eventually_genLExpr_of_scope (hs.genCtxAgrees_recFunc hstubExt hstub hf) hwt.1 hwt.2.2 he.1
-    (exprAllSub_offered_of_body (hs.polyFuncsNamed_stub hstubExt) (fun _ ho => ho) he.2.2.1)
-    (exprAllSub_elimAllowed he.2.2.2.2)
-    (exprAllSub_mono (fun _ hs' o ho xs body hm => by
-      refine hs' o ho xs body ?_
-      rcases List.mem_append.mp hm with hstubm | hder
-      · obtain ⟨f', hf', hfe⟩ := List.mem_filterMap.mp hstubm
-        obtain ⟨f'', hf'', rfl⟩ := List.mem_map.mp hf'
-        have hdP : Decl.recFuncBlock fs md ∈ P.decls :=
-          hs.mem_program (List.mem_append_right _ (List.mem_singleton_self _))
-        unfold polyOpSchemes
-        refine List.mem_append_right _ (List.mem_filterMap.mpr ⟨f'', ?_, hfe⟩)
-        exact List.mem_flatMap.mpr ⟨_, hdP, hf''⟩
-      · exact hs.bodyPctx_subset _ hder) e he.2.1)
+        ((fs.map funcStub).filterMap funcPolyOpEntry ++ s.bodyPctx allBody) f.typeArgs [] N τ
+        (polyArityBound P)) := by
+  have hsub : ∀ p ∈ (fs.map funcStub).filterMap funcPolyOpEntry ++ s.bodyPctx allBody,
+      p ∈ polyOpSchemes P := by
+    intro p hm
+    rcases List.mem_append.mp hm with hstubm | hder
+    · obtain ⟨f', hf', hfe⟩ := List.mem_filterMap.mp hstubm
+      obtain ⟨f'', hf'', rfl⟩ := List.mem_map.mp hf'
+      have hdP : Decl.recFuncBlock fs md ∈ P.decls :=
+        hs.mem_program (List.mem_append_right _ (List.mem_singleton_self _))
+      unfold polyOpSchemes
+      refine List.mem_append_right _ (List.mem_filterMap.mpr ⟨f'', ?_, hfe⟩)
+      exact List.mem_flatMap.mpr ⟨_, hdP, hf''⟩
+    · exact hs.bodyPctx_subset _ hder
+  exact eventually_genLExpr_of_scope (hs.genCtxAgrees_recFunc hstubExt hstub hf) hwt.1 hwt.2.2
+    he.1 (exprAllSub_offered_of_body (hs.polyFuncsNamed_stub hstubExt) (fun _ ho => ho) he.2.1)
+    (exprAllSub_elimAllowed he.2.2.2)
+    (exprAllSub_of_forall (fun _ _ _ _ _ hm => schemeArity_le_polyArityBound (hsub _ hm)) e)
 
 /-- The datatypes that a context stores after a typed list of declarations from the initial
     context are the datatypes of the data declarations of the list. -/
@@ -4537,7 +4551,8 @@ theorem eventually_measure_of_recFuncInScope {P : Program} {done : List (List De
     {f : Function} (hf : f ∈ fs) (hfw : FuncWellTyped Cstub [] f) :
     Eventually fun N => ∀ m, f.measure = some m → m ∈ SPMF.support
       (genLExpr (G := SPMF) (funcFctx [] f.inputs f.typeArgs) (opsOver f.typeArgs sStub.octx)
-        ((fs.map funcStub).filterMap funcPolyOpEntry ++ s.bodyPctx allBody) f.typeArgs [] N .int) ∨
+        ((fs.map funcStub).filterMap funcPolyOpEntry ++ s.bodyPctx allBody) f.typeArgs [] N .int
+        (polyArityBound P)) ∨
       ∃ p ∈ datatypeFormals s.dtCons f.inputs, m = .read genLoc p.1 (some p.2) := by
   have hmem : Decl.recFuncBlock fs md ∈ P.decls :=
     hs.mem_program (List.mem_append_right _ (List.mem_singleton_self _))
@@ -4592,7 +4607,7 @@ theorem eventually_measure_of_recFuncInScope {P : Program} {done : List (List De
 theorem traceStep_recFuncBlock {P : Program} {done : List (List Decl)}
     {C C' : LContext CoreLParams} {s : GenState} {fs : List Function} {md : MetaData Expression}
     (hs : StepSetup elim allBody P done [.recFuncBlock fs md] C C' s) :
-    StepFrom (famOf elim) allBody done [.recFuncBlock fs md] C' s := by
+    StepFrom (famOf elim) allBody (polyArityBound P) done [.recFuncBlock fs md] C' s := by
   have hmem : Decl.recFuncBlock fs md ∈ P.decls :=
     hs.mem_program (List.mem_append_right _ (List.mem_singleton_self _))
   have hmd : md = .empty := hs.scope.program.declMetadataEmpty _ hmem
@@ -4647,7 +4662,7 @@ theorem traceStep_recFuncBlock {P : Program} {done : List (List Decl)}
   have hparts : ∀ f ∈ fs, Eventually fun N => f ∈ SPMF.support
       (genFuncParts (G := SPMF) (pure true) [] sStub.octx N
         ((fs.map funcStub).filterMap funcPolyOpEntry ++ s.bodyPctx allBody) s.dtCons
-        (funcStub f)) := by
+        (funcStub f) (polyArityBound P)) := by
     intro f hf
     obtain ⟨-, -, hLemmaAlpha, hAttrAlpha⟩ := hnamesA.2.2.1 _ hmem f (hfd f hf)
     have hpreMd := hscope.functions.preconditionMetadata _ hmem f (hfd f hf)
@@ -5293,7 +5308,7 @@ theorem StepSetup.datatype_blockReach {P : Program} {done : List (List Decl)}
 theorem traceStep_datatype {P : Program} {done : List (List Decl)} {C C' : LContext CoreLParams}
     {s : GenState} {block : MutualDatatype Unit} {md : MetaData Expression}
     (hs : StepSetup elim allBody P done [.type (.data block) md] C C' s) :
-    StepFrom (famOf elim) allBody done [.type (.data block) md] C' s := by
+    StepFrom (famOf elim) allBody (polyArityBound P) done [.type (.data block) md] C' s := by
   have hmem : Decl.type (.data block) md ∈ P.decls :=
     hs.mem_program (List.mem_append_right _ (List.mem_singleton_self _))
   have hmd : md = .empty := hs.scope.program.declMetadataEmpty _ hmem
@@ -5498,7 +5513,7 @@ theorem traceStep_distinct_of_tyReach {P : Program} {done : List (List Decl)}
     (hτ : Eventually fun d => τ ∈ SPMF.support
       (genNonRecursiveArgTy (G := SPMF) s.baseTypes s.tyCons [] d))
     (hτAllowed : mtyAllTyConsNames isAllowedName τ = true) :
-    StepFrom (famOf elim) allBody done (cs.map (mkConstantDecl · τ) ++
+    StepFrom (famOf elim) allBody (polyArityBound P) done (cs.map (mkConstantDecl · τ) ++
       [mkDistinctDecl nm (distinctElems τ cs)]) C' s := by
   have hag := hs.agrees
   obtain ⟨hnmGen, hnmAllowed, hcsGen, hcsAllowed, hcsNodup⟩ := hs.distinct_namesReach
@@ -5562,7 +5577,7 @@ theorem traceStep_distinct {P : Program} {done : List (List Decl)} {C C' : LCont
     {s : GenState} {τ : LMonoTy} {cs : List String} {nm : String}
     (hs : StepSetup elim allBody P done (cs.map (mkConstantDecl · τ) ++
       [mkDistinctDecl nm (distinctElems τ cs)]) C C' s) :
-    StepFrom (famOf elim) allBody done (cs.map (mkConstantDecl · τ) ++
+    StepFrom (famOf elim) allBody (polyArityBound P) done (cs.map (mkConstantDecl · τ) ++
       [mkDistinctDecl nm (distinctElems τ cs)]) C' s := by
   by_cases hne : cs = []
   · subst hne
@@ -5576,23 +5591,22 @@ theorem traceStep_distinct {P : Program} {done : List (List Decl)} {C C' : LCont
 
 /-- The expression of an axiom of the program is reached by `genLExpr` at every large enough
     depth, over the ground operators of the state and every scheme of its polymorphic
-    operators. -/
+    operators, with the arity cap `polyArityBound P`. -/
 theorem eventually_genLExpr_of_axiomInScope {P : Program} {done : List (List Decl)}
     {g : List Decl} {C C' : LContext CoreLParams} {s : GenState}
     (hs : StepSetup elim allBody P done g C C' s) {a : Axiom} {md : MetaData Expression}
     (hmem : Decl.ax a md ∈ P.decls) (hwt : ExprWellTyped C [] a.e .bool) :
     Eventually fun N => a.e ∈ SPMF.support
-      (genLExpr (G := SPMF) [] (opsOver [] s.octx) s.pctx [] [] N .bool) := by
+      (genLExpr (G := SPMF) [] (opsOver [] s.octx) s.pctx [] [] N .bool (polyArityBound P)) := by
   have hshape : ExprShaped [] a.e :=
     (hs.scope.expressions.generatedExprs.2 _ hmem).1 a md rfl
-  have harity : PolyOpArityOk P a.e := (hs.scope.expressions.polyOpArity.2 _ hmem).1 a md rfl
-  have hpoly := exprAllSub_mono (fun _ hs' o ho xs body hm => hs' o ho xs body
-    (hs.pctx_subset _ hm)) a.e harity
   have hallow : exprAllSub (fun s => ∀ o, exprSpine s = (some o, 0) →
       elim = true ∨ o ∉ elimFuncNames P.decls) a.e :=
     exprAllSub_elimAllowed (hs.elimOk.imp id fun hno => (hno.2 _ hmem).1 a md rfl)
-  refine eventually_genLExpr_of_scope hs.genCtxAgrees_axiom hwt.1 hwt.2.2 hshape ?_ hallow hpoly
-  exact exprAllSub_mono (fun _ _ _ _ _ => trivial) a.e harity
+  exact eventually_genLExpr_of_scope hs.genCtxAgrees_axiom hwt.1 hwt.2.2 hshape
+    (exprAllSub_of_forall (fun _ _ _ _ => trivial) a.e) hallow
+    (exprAllSub_of_forall
+      (fun _ _ _ _ _ hm => schemeArity_le_polyArityBound (hs.pctx_subset _ hm)) a.e)
 
 /-- Reserving the name of an axiom keeps the state in agreement with the context after the axiom
     declaration. -/
@@ -5621,7 +5635,7 @@ theorem stateAgrees_axiomStep {done : List (List Decl)} {C : LContext CoreLParam
 theorem traceStep_axiom {P : Program} {done : List (List Decl)} {C C' : LContext CoreLParams}
     {s : GenState} {a : Axiom} {md : MetaData Expression}
     (hs : StepSetup elim allBody P done [.ax a md] C C' s) :
-    StepFrom (famOf elim) allBody done [.ax a md] C' s := by
+    StepFrom (famOf elim) allBody (polyArityBound P) done [.ax a md] C' s := by
   have hmem : Decl.ax a md ∈ P.decls :=
     hs.mem_program (List.mem_append_right _ (List.mem_singleton_self _))
   have hmd : md = .empty := hs.scope.program.declMetadataEmpty _ hmem
@@ -5787,7 +5801,7 @@ theorem stateAgrees_aliasStep {done : List (List Decl)} {C : LContext CoreLParam
 theorem traceStep_alias {P : Program} {done : List (List Decl)} {C C' : LContext CoreLParams}
     {s : GenState} {ts : TypeSynonym} {md : MetaData Expression}
     (hs : StepSetup elim allBody P done [.type (.syn ts) md] C C' s) :
-    StepFrom (famOf elim) allBody done [.type (.syn ts) md] C' s := by
+    StepFrom (famOf elim) allBody (polyArityBound P) done [.type (.syn ts) md] C' s := by
   have hmem : Decl.type (.syn ts) md ∈ P.decls :=
     hs.mem_program (List.mem_append_right _ (List.mem_singleton_self _))
   have hmd : md = .empty := hs.scope.program.declMetadataEmpty _ hmem
@@ -5799,7 +5813,8 @@ theorem traceStep_alias {P : Program} {done : List (List Decl)} {C C' : LContext
   obtain ⟨hnameAlpha, hnm⟩ := hs.fresh_name hmem hnameMem
   obtain ⟨hparams, hallowed⟩ := hs.alias_paramsReach
   refine ⟨_, ?_, stateAgrees_aliasStep hag⟩
-  have h := extendAlias_eventually (fam := famOf elim) (allBody := allBody) (s := s) (nm := ts.name)
+  have h := extendAlias_eventually (fam := famOf elim) (allBody := allBody)
+    (cap := polyArityBound P) (s := s) (nm := ts.name)
     (tyParams := ts.typeArgs) (body := ts.type) hnm hnameAlpha.2 hparams
     hs.alias_bodyReach (by rw [← hfo]; exact hallowed)
   have hdecl : mkAliasDecl ts.name ts.type = Decl.type (.syn ts) .empty := by
@@ -5957,7 +5972,7 @@ theorem stateAgrees_abstractStep {done : List (List Decl)} {C C' Cs : LContext C
 theorem traceStep_abstract {P : Program} {done : List (List Decl)} {C C' : LContext CoreLParams}
     {s : GenState} {tc : TypeConstructor} {md : MetaData Expression}
     (hs : StepSetup elim allBody P done [.type (.con tc) md] C C' s) :
-    StepFrom (famOf elim) allBody done [.type (.con tc) md] C' s := by
+    StepFrom (famOf elim) allBody (polyArityBound P) done [.type (.con tc) md] C' s := by
   have hmem : Decl.type (.con tc) md ∈ P.decls :=
     hs.mem_program (List.mem_append_right _ (List.mem_singleton_self _))
   have hmd : md = .empty := hs.scope.program.declMetadataEmpty _ hmem
@@ -5980,7 +5995,7 @@ theorem traceStep_abstract {P : Program} {done : List (List Decl)} {C C' : LCont
 theorem traceStep_of_stepGroup {P : Program} {done : List (List Decl)}
     {C C' : LContext CoreLParams} {s : GenState} {g : List Decl}
     (hg : StepGroup g) (hs : StepSetup elim allBody P done g C C' s) :
-    StepFrom (famOf elim) allBody done g C' s := by
+    StepFrom (famOf elim) allBody (polyArityBound P) done g C' s := by
   rcases hg with ⟨d, rfl, hnotDistinct⟩ | ⟨τ, cs, nm, rfl⟩
   · have hdmem : d ∈ P.decls :=
       hs.mem_program (List.mem_append_right _ (List.mem_singleton_self _))
@@ -6001,7 +6016,7 @@ theorem traceStep_of_stepGroup {P : Program} {done : List (List Decl)}
     calls no eliminator unless `elim` holds, the steps `gs` that follow the steps `done`, from a
     state that agrees with the typing context after `done`, are the declarations of a trace of
     generator steps, each reachable at every large enough uniform bound with the families
-    `famOf elim` and the body flag `allBody`. -/
+    `famOf elim`, the body flag `allBody` and the arity cap `polyArityBound P`. -/
 theorem exists_traceReach_aux {P : Program} (hkinds : ∀ k, (programNamesOfKind P k).Nodup)
     (hnames : ProgramNamesWF programContext P) (hscope : InGeneratorScopeAt allBody P)
     (helim : elim = true ∨ NoElimCalls P) :
@@ -6011,7 +6026,8 @@ theorem exists_traceReach_aux {P : Program} (hkinds : ∀ k, (programNamesOfKind
       DeclsWellTyped P programContext [] done.flatten C →
       DeclsWellTyped P C [] gs.flatten C'' →
       ∃ steps : List (List Decl × GenState),
-        TraceReach (famOf elim) allBody s steps ∧ (steps.map Prod.fst).flatten = gs.flatten
+        TraceReach (famOf elim) allBody (polyArityBound P) s steps ∧ (steps.map Prod.fst).flatten =
+            gs.flatten
   | [], _, _, _, s, _, _, _, _, _ => ⟨[], trivial, rfl⟩
   | g :: gs, done, C, C'', s, hgroups, hdecls, hagrees, hpre, htyped => by
     simp only [List.flatten_cons] at htyped hdecls ⊢
@@ -6039,14 +6055,15 @@ theorem exists_traceReach_aux {P : Program} (hkinds : ∀ k, (programNamesOfKind
 /-- A well-typed program with well-formed names, inside the generator's scope at
     `allBodyPolyOps = allBody` and calling no eliminator unless `elim` holds, is the concatenation
     of the declarations of a trace of generator steps from the initial state. Each step is
-    reachable at every large enough uniform bound with the families `famOf elim` and the body flag
-    `allBody`. -/
+    reachable at every large enough uniform bound with the families `famOf elim`, the body flag
+    `allBody` and the arity cap `polyArityBound P`. -/
 theorem exists_traceReach_of_inGeneratorScope (P : Program)
     (hwt : ProgramWellTyped programContext [] P)
     (hnames : ProgramNamesWF programContext P)
     (hscope : InGeneratorScopeAt allBody P) (helim : elim = true ∨ NoElimCalls P) :
     ∃ steps : List (List Decl × GenState),
-      TraceReach (famOf elim) allBody initState steps ∧ (steps.map Prod.fst).flatten = P.decls := by
+      TraceReach (famOf elim) allBody (polyArityBound P) initState steps ∧
+        (steps.map Prod.fst).flatten = P.decls := by
   obtain ⟨hkinds, C'', hdt⟩ := hwt
   obtain ⟨gs, hgs, hgroups⟩ := exists_stepGroups P hscope.types
   have hdecls : P.decls = ([] : List (List Decl)).flatten ++ gs.flatten := by
@@ -6072,7 +6089,8 @@ private theorem genProgram_complete_flags (P : Program)
       P ∈ SPMF.support (genProgram (G := SPMF) numDecls b) := by
   obtain ⟨steps, htrace, hdecls⟩ :=
     exists_traceReach_of_inGeneratorScope P hwt hnames hscope helim
-  obtain ⟨b, hfam, hbody, hb⟩ := genProgram_complete_eventually (famOf elim) allBody steps htrace
+  obtain ⟨b, hfam, hbody, -, hb⟩ :=
+    genProgram_complete_eventually (famOf elim) allBody (polyArityBound P) steps htrace
   rw [hdecls] at hb
   have hP : P = { decls := P.decls } := by
     have hunset := hscope.program.prefixesUnset

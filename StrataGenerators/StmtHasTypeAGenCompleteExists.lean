@@ -16,7 +16,7 @@ side conditions that mention neither:
   of `genStmt … n k` for *some* `n` and `k`.
 * `spec_complete_chain_ev`: a well-typed statement chain that meets them is in the support of
   `genStmtChain` at its own length, at every large enough `n` and `k`. A caller that fixes the size
-  and the cap for other reasons, such as a procedure, uses this form.
+  and the body-length cap for other reasons, such as a procedure, uses this form.
 
 Both hold for every list `imm` of immutable variables, under `WritesOk imm`, and for every polymorphic
 operator context `pctx`.
@@ -83,23 +83,25 @@ theorem genLMonoTy_eventually {tvars : List TyIdentifier} {τ : LMonoTy}
 end StrataGenerators
 
 namespace StrataGenerators.Stmt.SpecComplete
-variable {octx : OpCtx} {tvars : List TyIdentifier} {pctx : PolyOpCtx}
+variable {octx : OpCtx} {tvars : List TyIdentifier} {pctx : PolyOpCtx} {maxPolyArity : Nat}
 
 -- ── Expressions reachable at every large enough depth ───────────────────────
 
 /-- `e` is in `genLExpr`'s support at the type `τ`, in the scope `ctx`, at every large enough
     depth. -/
 def ExprReach (ctx : VarCtx) (τ : LMonoTy) (e : Expression.Expr) : Prop :=
-  Eventually fun d => e ∈ SPMF.support (genLExpr (G := SPMF) ctx.toFVarCtx octx pctx tvars [] d τ)
+  Eventually fun d => e ∈ SPMF.support (genLExpr (G := SPMF) (maxNumArgs := maxPolyArity)
+      ctx.toFVarCtx octx pctx tvars [] d τ)
 
 /-- `ExprReach` from the syntactic side conditions of `genLExpr_complete`, none of which mentions
     a depth. -/
 theorem exprReach_of_syntactic (ctx : VarCtx) (τ : LMonoTy) (e : Expression.Expr)
     (hwt : HasTypeA' [] e τ) (hnames : emptyNames e) (hvars : allVarsInCtx ctx.toFVarCtx octx e)
     (hats : ∃ m, AllTypesSimple tvars m [] e) :
-    ExprReach (octx := octx) (tvars := tvars) (pctx := pctx) ctx τ e := by
+    ExprReach (octx := octx) (tvars := tvars) (pctx := pctx) (maxPolyArity := maxPolyArity) ctx τ
+        e := by
   obtain ⟨m, hm⟩ := hats
-  exact ⟨max m (termDepth [] e), fun d hd => genLExpr_complete _ _ _ _ _ d τ 3 e
+  exact ⟨max m (termDepth [] e), fun d hd => genLExpr_complete _ _ _ _ _ d τ maxPolyArity e
     (.inl ⟨hwt, hnames, hvars, allTypesSimple_mono_le tvars m d [] e (by omega) hm, by omega⟩)⟩
 
 -- ── The size-free alphabet condition ────────────────────────────────────────
@@ -130,11 +132,11 @@ def AlphabetOkEList (tvars : List TyIdentifier) : List Statement → Prop
   | s :: ss => AlphabetOkE tvars s ∧ AlphabetOkEList tvars ss
 end
 
-/-- `AlphabetOk` holds at every large enough cap `k` and size `n`. -/
+/-- `AlphabetOk` holds at every large enough body-length cap `k` and size `n`. -/
 private def AlphabetOkEv (tvars : List TyIdentifier) (s : Statement) : Prop :=
   ∃ K, Eventually fun n => ∀ k, K ≤ k → AlphabetOk tvars k n s
 
-/-- `AlphabetOkList` holds at every large enough cap `k` and size `n`. -/
+/-- `AlphabetOkList` holds at every large enough body-length cap `k` and size `n`. -/
 private def AlphabetOkListEv (tvars : List TyIdentifier) (ss : List Statement) : Prop :=
   ∃ K, Eventually fun n => ∀ k, K ≤ k → AlphabetOkList tvars k n ss
 
@@ -145,7 +147,8 @@ private theorem AlphabetOkListEv.cons {s : Statement} {ss : List Statement}
   exact ⟨max K₁ K₂, (h₁.and h₂).mono fun _ ⟨a, b⟩ k hk =>
     ⟨a k (by omega), b k (by omega)⟩⟩
 
-/-- A nested body: the body's condition one size smaller, and its length below the cap. -/
+/-- A nested body: the body's condition one size smaller, and its length at most the body-length
+    cap. -/
 private theorem AlphabetOkListEv.nested {ss : List Statement} (h : AlphabetOkListEv tvars ss) :
     ∃ K, Eventually fun n => ∀ k, K ≤ k →
       ss.length ≤ k ∧ AlphabetOkList tvars k (n - 1) ss := by
@@ -199,30 +202,40 @@ end
 
 /-- `CmdExprOk` with `ExprReach` in place of reachability at one depth. -/
 def CmdExprOkE (ctx : VarCtx) : Cmd Expression → Prop
-  | .init _ (.forAll [] mty) (.det e) _ => ExprReach (octx := octx) (tvars := tvars) (pctx := pctx) ctx mty e
+  | .init _ (.forAll [] mty) (.det e) _ => ExprReach (octx := octx) (tvars := tvars)
+      (pctx := pctx) (maxPolyArity := maxPolyArity) ctx mty e
   | .init _ _ _ _ => True
   | .set x (.det e) _ =>
       ∀ mty, Map.find? ctx x = some mty →
-        ExprReach (octx := octx) (tvars := tvars) (pctx := pctx) ctx mty e
+        ExprReach (octx := octx) (tvars := tvars) (pctx := pctx) (maxPolyArity := maxPolyArity)
+            ctx mty e
   | .set _ _ _ => True
-  | .assert _ e _ => ExprReach (octx := octx) (tvars := tvars) (pctx := pctx) ctx .bool e
-  | .assume _ e _ => ExprReach (octx := octx) (tvars := tvars) (pctx := pctx) ctx .bool e
-  | .cover _ e _ => ExprReach (octx := octx) (tvars := tvars) (pctx := pctx) ctx .bool e
+  | .assert _ e _ => ExprReach (octx := octx) (tvars := tvars) (pctx := pctx)
+      (maxPolyArity := maxPolyArity) ctx .bool e
+  | .assume _ e _ => ExprReach (octx := octx) (tvars := tvars) (pctx := pctx)
+      (maxPolyArity := maxPolyArity) ctx .bool e
+  | .cover _ e _ => ExprReach (octx := octx) (tvars := tvars) (pctx := pctx)
+      (maxPolyArity := maxPolyArity) ctx .bool e
 
 mutual
 /-- `ExprOk` with `ExprReach` in place of reachability at one depth. It needs no size, so a
     nested body is checked in its own scope only. -/
 def ExprOkE (ctx : VarCtx) : Statement → Prop
-  | .cmd (CmdExt.cmd c) => CmdExprOkE (octx := octx) (tvars := tvars) (pctx := pctx) ctx c
+  | .cmd (CmdExt.cmd c) => CmdExprOkE (octx := octx) (tvars := tvars) (pctx := pctx)
+      (maxPolyArity := maxPolyArity) ctx c
   | .cmd (CmdExt.call _ _ _ _) => True
   | .block _ body _ => ExprOkEList ctx body
   | .ite cond t e _ =>
-      (∀ g, cond = .det g → ExprReach (octx := octx) (tvars := tvars) (pctx := pctx) ctx .bool g) ∧
+      (∀ g, cond = .det g → ExprReach (octx := octx) (tvars := tvars) (pctx := pctx)
+          (maxPolyArity := maxPolyArity) ctx .bool g) ∧
       ExprOkEList ctx t ∧ ExprOkEList ctx e
   | .loop guard measure invs body _ =>
-      (∀ g, guard = .det g → ExprReach (octx := octx) (tvars := tvars) (pctx := pctx) ctx .bool g) ∧
-      (∀ m, measure = some m → ExprReach (octx := octx) (tvars := tvars) (pctx := pctx) ctx .int m) ∧
-      (∀ p ∈ invs, ExprReach (octx := octx) (tvars := tvars) (pctx := pctx) ctx .bool p.2) ∧
+      (∀ g, guard = .det g → ExprReach (octx := octx) (tvars := tvars) (pctx := pctx)
+          (maxPolyArity := maxPolyArity) ctx .bool g) ∧
+      (∀ m, measure = some m → ExprReach (octx := octx) (tvars := tvars) (pctx := pctx)
+          (maxPolyArity := maxPolyArity) ctx .int m) ∧
+      (∀ p ∈ invs, ExprReach (octx := octx) (tvars := tvars) (pctx := pctx)
+          (maxPolyArity := maxPolyArity) ctx .bool p.2) ∧
       ExprOkEList ctx body
   | .exit _ _ => True
 
@@ -232,9 +245,13 @@ def ExprOkEList (ctx : VarCtx) : List Statement → Prop
   | s :: ss => ExprOkE ctx s ∧ ExprOkEList (stepCtx ctx s) ss
 end
 
+/-- A command whose expressions are each reachable at every large enough depth satisfies
+    `CmdExprOk` at every large enough size. -/
 theorem cmdExprOkE_eventually (ctx : VarCtx) :
-    ∀ (c : Cmd Expression), CmdExprOkE (octx := octx) (tvars := tvars) (pctx := pctx) ctx c →
-      Eventually fun n => CmdExprOk (octx := octx) (tvars := tvars) (pctx := pctx) ctx n c
+    ∀ (c : Cmd Expression), CmdExprOkE (octx := octx) (tvars := tvars) (pctx := pctx)
+        (maxPolyArity := maxPolyArity) ctx c →
+      Eventually fun n => CmdExprOk (octx := octx) (tvars := tvars) (pctx := pctx)
+          (maxPolyArity := maxPolyArity) ctx n c
   | .init _ (.forAll [] _) (.det _) _, h => h
   | .init _ (.forAll [] _) .nondet _, _ => .of_forall fun _ => trivial
   | .init _ (.forAll (_ :: _) _) _ _, _ => .of_forall fun _ => trivial
@@ -251,25 +268,33 @@ theorem cmdExprOkE_eventually (ctx : VarCtx) :
 /-- A guard that is reachable whenever it is deterministic. -/
 private theorem guard_eventually {ctx : VarCtx} {τ : LMonoTy} :
     ∀ (g : ExprOrNondet Expression),
-      (∀ e, g = .det e → ExprReach (octx := octx) (tvars := tvars) (pctx := pctx) ctx τ e) →
+      (∀ e, g = .det e → ExprReach (octx := octx) (tvars := tvars) (pctx := pctx)
+          (maxPolyArity := maxPolyArity) ctx τ e) →
       Eventually fun n => ∀ e, g = .det e →
-        e ∈ SPMF.support (genLExpr (G := SPMF) ctx.toFVarCtx octx pctx tvars [] n τ)
+        e ∈ SPMF.support (genLExpr (G := SPMF) (maxNumArgs := maxPolyArity) ctx.toFVarCtx octx
+            pctx tvars [] n τ)
   | .det e, h => (h e rfl).mono fun _ hn _ he => by cases he; exact hn
   | .nondet, _ => .of_forall fun _ _ he => nomatch he
 
 /-- A measure that is reachable whenever it is present. -/
 private theorem measure_eventually {ctx : VarCtx} :
     ∀ (m : Option Expression.Expr),
-      (∀ e, m = some e → ExprReach (octx := octx) (tvars := tvars) (pctx := pctx) ctx .int e) →
+      (∀ e, m = some e → ExprReach (octx := octx) (tvars := tvars) (pctx := pctx)
+          (maxPolyArity := maxPolyArity) ctx .int e) →
       Eventually fun n => ∀ e, m = some e →
-        e ∈ SPMF.support (genLExpr (G := SPMF) ctx.toFVarCtx octx pctx tvars [] n .int)
+        e ∈ SPMF.support (genLExpr (G := SPMF) (maxNumArgs := maxPolyArity) ctx.toFVarCtx octx
+            pctx tvars [] n .int)
   | some e, h => (h e rfl).mono fun _ hn _ he => by cases he; exact hn
   | none, _ => .of_forall fun _ _ he => nomatch he
 
 mutual
+/-- A statement whose expressions are each reachable at every large enough depth satisfies
+    `ExprOk` at every large enough size: each expression is reached at the size of its own nesting
+    level. -/
 theorem exprOkE_eventually : ∀ (ctx : VarCtx) (s : Statement),
-    ExprOkE (octx := octx) (tvars := tvars) (pctx := pctx) ctx s →
-      Eventually fun n => ExprOk (octx := octx) (tvars := tvars) (pctx := pctx) ctx n s
+    ExprOkE (octx := octx) (tvars := tvars) (pctx := pctx) (maxPolyArity := maxPolyArity) ctx s →
+      Eventually fun n => ExprOk (octx := octx) (tvars := tvars) (pctx := pctx)
+          (maxPolyArity := maxPolyArity) ctx n s
   | ctx, .cmd (CmdExt.cmd c), h => cmdExprOkE_eventually ctx c h
   | _, .cmd (CmdExt.call _ _ _ _), _ => .of_forall fun _ => trivial
   | ctx, .block _ body _, h => (exprOkEList_eventually ctx body h).pred
@@ -282,9 +307,13 @@ theorem exprOkE_eventually : ∀ (ctx : VarCtx) (s : Statement),
       fun _ h => h
   | _, .exit _ _, _ => .of_forall fun _ => trivial
 
+/-- A statement chain whose expressions are each reachable at every large enough depth satisfies
+    `ExprOkList` at every large enough size. -/
 theorem exprOkEList_eventually : ∀ (ctx : VarCtx) (ss : List Statement),
-    ExprOkEList (octx := octx) (tvars := tvars) (pctx := pctx) ctx ss →
-      Eventually fun n => ExprOkList (octx := octx) (tvars := tvars) (pctx := pctx) ctx n ss
+    ExprOkEList (octx := octx) (tvars := tvars) (pctx := pctx) (maxPolyArity := maxPolyArity) ctx
+        ss →
+      Eventually fun n => ExprOkList (octx := octx) (tvars := tvars) (pctx := pctx)
+          (maxPolyArity := maxPolyArity) ctx n ss
   | _, [], _ => .of_forall fun _ => trivial
   | ctx, s :: ss, ⟨hs, hss⟩ =>
     (exprOkE_eventually ctx s hs).and (exprOkEList_eventually (stepCtx ctx s) ss hss)
@@ -511,7 +540,8 @@ abbrev TyInstFree (kt : Lambda.KnownTypes) (ctx : VarCtx) (typeArgs : List TyIde
 
 /-- Each by-value input is reached by `genLExpr` at its type, at every large enough depth. -/
 abbrev InputsReach (ctx : VarCtx) (exprs : List Expression.Expr) (tys : List LMonoTy) : Prop :=
-  List.Forall₂ (fun e τ => ExprReach (octx := octx) (tvars := tvars) (pctx := pctx) ctx τ e)
+  List.Forall₂ (fun e τ => ExprReach (octx := octx) (tvars := tvars) (pctx := pctx)
+      (maxPolyArity := maxPolyArity) ctx τ e)
     exprs tys
 
 /-- `CallLeaf` with `ExprReach` in place of reachability at one depth for the by-value inputs, and
@@ -525,7 +555,8 @@ def CallLeafE (imm : List (Identifier Unit)) (procs : ProcSigCtx) (kt : Lambda.K
       (outTargets imm ctx (StrataGenerators.Stmt.substSig (s.typeArgs.zip σvals) s.O))
       exprs mask
       (TyInstFree (octx := octx) (tvars := tvars) kt ctx s.typeArgs σvals ∧
-        InputsReach (octx := octx) (tvars := tvars) (pctx := pctx) ctx exprs
+        InputsReach (octx := octx) (tvars := tvars) (pctx := pctx) (maxPolyArity := maxPolyArity)
+            ctx exprs
           (StrataGenerators.Stmt.substSig (s.typeArgs.zip σvals) s.I).values)
 
 /-- A call condition without a size, at each call of a statement, threading the scope with
@@ -542,12 +573,14 @@ def CallOkFreeList (LF : CallLeafFreePred) (kt : Lambda.KnownTypes) (ctx : VarCt
 /-- `CallOk` without a size: `CallLeafE` at each call, threading the scope with `stepCtx`. -/
 def CallOkE (imm : List (Identifier Unit)) (procs : ProcSigCtx) (kt : Lambda.KnownTypes)
     (ctx : VarCtx) (s : Statement) : Prop :=
-  CallOkFree (CallLeafE (octx := octx) (tvars := tvars) (pctx := pctx) imm procs) kt ctx s
+  CallOkFree (CallLeafE (octx := octx) (tvars := tvars) (pctx := pctx)
+      (maxPolyArity := maxPolyArity) imm procs) kt ctx s
 
 /-- `CallOkE` lifted to a statement chain, threading the scope with `stepCtx`. -/
 def CallOkEList (imm : List (Identifier Unit)) (procs : ProcSigCtx) (kt : Lambda.KnownTypes)
     (ctx : VarCtx) (ss : List Statement) : Prop :=
-  CallOkFreeList (CallLeafE (octx := octx) (tvars := tvars) (pctx := pctx) imm procs) kt ctx ss
+  CallOkFreeList (CallLeafE (octx := octx) (tvars := tvars) (pctx := pctx)
+      (maxPolyArity := maxPolyArity) imm procs) kt ctx ss
 
 mutual
 /-- A call condition that holds with no size holds at every large enough size, when each call
@@ -592,10 +625,12 @@ theorem tyInst_inputs_eventually (kt : Lambda.KnownTypes) (ctx : VarCtx)
     (typeArgs : List TyIdentifier) (σvals : List LMonoTy) (exprs : List Expression.Expr)
     (tys : List LMonoTy)
     (hσ : TyInstFree (octx := octx) (tvars := tvars) kt ctx typeArgs σvals)
-    (hF : InputsReach (octx := octx) (tvars := tvars) (pctx := pctx) ctx exprs tys) :
+    (hF : InputsReach (octx := octx) (tvars := tvars) (pctx := pctx)
+        (maxPolyArity := maxPolyArity) ctx exprs tys) :
     Eventually fun n =>
       TyInstAt (octx := octx) (tvars := tvars) kt ctx n typeArgs σvals ∧
-        InputsAt (octx := octx) (tvars := tvars) (pctx := pctx) ctx n exprs tys := by
+        InputsAt (octx := octx) (tvars := tvars) (pctx := pctx) (maxPolyArity := maxPolyArity) ctx
+            n exprs tys := by
   obtain ⟨size, hsize⟩ := hσ
   exact ((Eventually.forall₂ hF).and (le_eventually size)).mono fun _ ⟨hin, hn⟩ =>
     ⟨(mem_support_mapM_iff _ _ σvals).mpr
@@ -608,10 +643,12 @@ theorem tyInst_inputs_eventually (kt : Lambda.KnownTypes) (ctx : VarCtx)
 theorem callLeafE_eventually (imm : List (Identifier Unit)) (procs : ProcSigCtx)
     (kt : Lambda.KnownTypes) (ctx : VarCtx) (pname : String) (tyArgs : Option (List LTy))
     (args : List (CallArg Expression))
-    (h : CallLeafE (octx := octx) (tvars := tvars) (pctx := pctx) imm procs kt ctx pname tyArgs
+    (h : CallLeafE (octx := octx) (tvars := tvars) (pctx := pctx) (maxPolyArity := maxPolyArity)
+        imm procs kt ctx pname tyArgs
       args) :
     Eventually fun n =>
-      CallLeaf (octx := octx) (tvars := tvars) (pctx := pctx) imm procs kt ctx n pname tyArgs
+      CallLeaf (octx := octx) (tvars := tvars) (pctx := pctx) (maxPolyArity := maxPolyArity) imm
+          procs kt ctx n pname tyArgs
         args := by
   obtain ⟨sg, σvals, exprs, mask, hsmem, hpname, hargs, htyArgs, hMusable, hσ, hF⟩ := h
   exact (tyInst_inputs_eventually kt ctx sg.typeArgs σvals exprs _ hσ hF).mono fun _ hn =>
@@ -621,9 +658,11 @@ theorem callLeafE_eventually (imm : List (Identifier Unit)) (procs : ProcSigCtx)
     enough size. -/
 theorem callOkE_eventually (imm : List (Identifier Unit)) (procs : ProcSigCtx)
     (kt : Lambda.KnownTypes) (ctx : VarCtx) (s : Statement)
-    (h : CallOkE (octx := octx) (tvars := tvars) (pctx := pctx) imm procs kt ctx s) :
+    (h : CallOkE (octx := octx) (tvars := tvars) (pctx := pctx) (maxPolyArity := maxPolyArity) imm
+        procs kt ctx s) :
     Eventually fun n =>
-      CallOk (octx := octx) (tvars := tvars) (pctx := pctx) imm procs kt ctx n s :=
+      CallOk (octx := octx) (tvars := tvars) (pctx := pctx) (maxPolyArity := maxPolyArity) imm
+          procs kt ctx n s :=
   callOkWith_eventually _ _
     (fun kt ctx pname tyArgs args h => callLeafE_eventually imm procs kt ctx pname tyArgs args h)
     kt ctx 0 s h
@@ -631,17 +670,19 @@ theorem callOkE_eventually (imm : List (Identifier Unit)) (procs : ProcSigCtx)
 /-- The chain form of `callOkE_eventually`. -/
 theorem callOkEList_eventually (imm : List (Identifier Unit)) (procs : ProcSigCtx)
     (kt : Lambda.KnownTypes) (ctx : VarCtx) (ss : List Statement)
-    (h : CallOkEList (octx := octx) (tvars := tvars) (pctx := pctx) imm procs kt ctx ss) :
+    (h : CallOkEList (octx := octx) (tvars := tvars) (pctx := pctx) (maxPolyArity := maxPolyArity)
+        imm procs kt ctx ss) :
     Eventually fun n =>
-      CallOkList (octx := octx) (tvars := tvars) (pctx := pctx) imm procs kt ctx n ss :=
+      CallOkList (octx := octx) (tvars := tvars) (pctx := pctx) (maxPolyArity := maxPolyArity) imm
+          procs kt ctx n ss :=
   callOkWithList_eventually _ _
     (fun kt ctx pname tyArgs args h => callLeafE_eventually imm procs kt ctx pname tyArgs args h)
     kt ctx 0 ss h
 
--- ── Statement chains at a fixed size and cap ────────────────────────────────
+-- ── Statement chains at a fixed size and body-length cap ────────────────────
 
-/-- `spec_complete_at_with` for a statement chain, at a fixed size `n` and cap `k`: each statement
-    of a well-typed chain meets the side conditions, so the chain is in
+/-- `spec_complete_at_with` for a statement chain, at a fixed size `n` and body-length cap `k`:
+    each statement of a well-typed chain meets the side conditions, so the chain is in
     `genStmtChain`'s support at its own length. The call condition is `Leaf`, and `hleaf` says that
     each call that meets it is in `genStmt`'s support. -/
 theorem spec_complete_chain_at_with (P : Program) (imm : List (Identifier Unit))
@@ -653,16 +694,19 @@ theorem spec_complete_chain_at_with (P : Program) (imm : List (Identifier Unit))
       Strata.Util.HMaps.Equiv ts (procToTCtx ctx).types →
       Leaf C.knownTypes ctx n pname tyArgs callArgs →
       (⟨[Statement.call pname tyArgs callArgs default], ctx⟩ : GenStmtResult) ∈
-        SPMF.support (genStmt (G := SPMF) octx tvars imm procs L C ctx pctx n k)) :
+        SPMF.support (genStmt (G := SPMF) (maxPolyArity := maxPolyArity) octx tvars imm procs L C
+            ctx pctx n k)) :
     ∀ (ss : List Statement) (C : LContext CoreLParams) (ts : TypeScopes) (L : List String)
       (ts' : TypeScopes), StatementsWellTyped P C ts L ss ts' →
     ∀ (ctx : VarCtx) (n : Nat), Strata.Util.HMaps.Equiv ts (procToTCtx ctx).types →
       InGenShapeList ss → WritesOkList imm ss → AlphabetOkList tvars k n ss →
       CallOkWithList Leaf C.knownTypes ctx n ss →
-      ExprOkList (octx := octx) (tvars := tvars) (pctx := pctx) ctx n ss →
+      ExprOkList (octx := octx) (tvars := tvars) (pctx := pctx) (maxPolyArity := maxPolyArity) ctx
+          n ss →
       ∃ ctx', Strata.Util.HMaps.Equiv ts' (procToTCtx ctx').types ∧ ctx' = stepCtxList ctx ss ∧
         ((ss, ctx') : List Statement × VarCtx) ∈
-          SPMF.support (genStmtChain (G := SPMF) octx tvars imm procs L C ctx pctx n ss.length k)
+          SPMF.support (genStmtChain (G := SPMF) (maxPolyArity := maxPolyArity) octx tvars imm
+              procs L C ctx pctx n ss.length k)
   | [], C, _, _, _, hss, ctx, n, hΓ, _, _, _, _, _ => by
     cases hss with
     | nil _ _ _ hequiv => exact ⟨ctx, hequiv.trans hΓ, rfl, genStmtChain_nil_mem procs C ctx n⟩
@@ -687,11 +731,14 @@ theorem spec_complete_chain_at (P : Program) (imm : List (Identifier Unit)) (pro
       (ts' : TypeScopes), StatementsWellTyped P C ts L ss ts' →
     ∀ (ctx : VarCtx) (n : Nat), Strata.Util.HMaps.Equiv ts (procToTCtx ctx).types →
       InGenShapeList ss → WritesOkList imm ss → AlphabetOkList tvars k n ss →
-      CallOkList (octx := octx) (tvars := tvars) (pctx := pctx) imm procs C.knownTypes ctx n ss →
-      ExprOkList (octx := octx) (tvars := tvars) (pctx := pctx) ctx n ss →
+      CallOkList (octx := octx) (tvars := tvars) (pctx := pctx) (maxPolyArity := maxPolyArity) imm
+          procs C.knownTypes ctx n ss →
+      ExprOkList (octx := octx) (tvars := tvars) (pctx := pctx) (maxPolyArity := maxPolyArity) ctx
+          n ss →
       ∃ ctx', Strata.Util.HMaps.Equiv ts' (procToTCtx ctx').types ∧ ctx' = stepCtxList ctx ss ∧
         ((ss, ctx') : List Statement × VarCtx) ∈
-          SPMF.support (genStmtChain (G := SPMF) octx tvars imm procs L C ctx pctx n ss.length k) :=
+          SPMF.support (genStmtChain (G := SPMF) (maxPolyArity := maxPolyArity) octx tvars imm
+              procs L C ctx pctx n ss.length k) :=
   fun ss C ts L ts' hss ctx n hΓ hnf hwr hok hcall hexpr =>
     spec_complete_chain_at_with P imm procs _ k
       (fun C ts L ts' ctx n pname tyArgs callArgs hwt hΓ hl =>
@@ -699,12 +746,13 @@ theorem spec_complete_chain_at (P : Program) (imm : List (Identifier Unit)) (pro
           hwt hΓ hl)
       ss C ts L ts' hss ctx n hΓ hnf hwr hok hcall hexpr
 
--- ── Completeness at every large enough size and cap ─────────────────────────
+-- ── Completeness at every large enough size and body-length cap ─────────────
 
-/-- **Completeness of `genStmtChain`, at every large enough size and cap, for a call condition
-    `LF` without a size.** Each call that meets `LF` meets the sized condition `LN` at every large
-    enough size (`hev`), and each call that meets `LN` at a size is in `genStmt`'s support at that
-    size and at each cap (`hleaf`). The statement of `spec_complete_chain_ev`, for any such pair. -/
+/-- **Completeness of `genStmtChain`, at every large enough size and body-length cap, for a call
+    condition `LF` without a size.** Each call that meets `LF` meets the sized condition `LN` at
+    every large enough size (`hev`), and each call that meets `LN` at a size is in `genStmt`'s
+    support at that size and at each body-length cap (`hleaf`). The statement of
+    `spec_complete_chain_ev`, for any such pair. -/
 theorem spec_complete_chain_ev_with (P : Program) (imm : List (Identifier Unit))
     (procs : ProcSigCtx)
     (LF : CallLeafFreePred)
@@ -718,40 +766,47 @@ theorem spec_complete_chain_ev_with (P : Program) (imm : List (Identifier Unit))
       Strata.Util.HMaps.Equiv ts (procToTCtx ctx).types →
       LN C.knownTypes ctx n pname tyArgs callArgs →
       (⟨[Statement.call pname tyArgs callArgs default], ctx⟩ : GenStmtResult) ∈
-        SPMF.support (genStmt (G := SPMF) octx tvars imm procs L C ctx pctx n k))
+        SPMF.support (genStmt (G := SPMF) (maxPolyArity := maxPolyArity) octx tvars imm procs L C
+            ctx pctx n k))
     (ss : List Statement) (C : LContext CoreLParams) (ts : TypeScopes) (L : List String)
     (ts' : TypeScopes) (hss : StatementsWellTyped P C ts L ss ts')
     (ctx : VarCtx) (hΓ : Strata.Util.HMaps.Equiv ts (procToTCtx ctx).types)
     (hshape : InGenShapeList ss) (hwr : WritesOkList imm ss) (hok : AlphabetOkEList tvars ss)
     (hcall : CallOkWithList (fun kt ctx _ => LF kt ctx) C.knownTypes ctx 0 ss)
-    (hexpr : ExprOkEList (octx := octx) (tvars := tvars) (pctx := pctx) ctx ss) :
+    (hexpr : ExprOkEList (octx := octx) (tvars := tvars) (pctx := pctx)
+        (maxPolyArity := maxPolyArity) ctx ss) :
     ∃ K, Eventually fun n => ∀ k, K ≤ k →
       ∃ ctx', Strata.Util.HMaps.Equiv ts' (procToTCtx ctx').types ∧ ctx' = stepCtxList ctx ss ∧
         ((ss, ctx') : List Statement × VarCtx) ∈
           SPMF.support
-            (genStmtChain (G := SPMF) octx tvars imm procs L C ctx pctx n ss.length k) := by
+            (genStmtChain (G := SPMF) (maxPolyArity := maxPolyArity) octx tvars imm procs L C ctx
+                pctx n ss.length k) := by
   obtain ⟨K, ha⟩ := alphabetOkEList_eventually ss hok
   exact ⟨K, (ha.and ((callOkWithList_eventually LF LN hev C.knownTypes ctx 0 ss hcall).and
     (exprOkEList_eventually ctx ss hexpr))).mono fun n ⟨hA, hC, hE⟩ k hk =>
       spec_complete_chain_at_with P imm procs LN k (hleaf k) ss C ts L ts' hss ctx n hΓ
         hshape hwr (hA k hk) hC hE⟩
 
-/-- **Completeness of `genStmtChain`, at every large enough size and cap.** A well-typed chain that
-    meets the size-free side conditions is in `genStmtChain`'s support at its own length, at every
-    cap `k ≥ K` and every size `n` from some threshold on. This is the form a caller that fixes the
-    size and the cap for other reasons, such as a procedure, uses. -/
+/-- **Completeness of `genStmtChain`, at every large enough size and body-length cap.** A
+    well-typed chain that meets the size-free side conditions is in `genStmtChain`'s support at its
+    own length, at every body-length cap `k ≥ K` and every size `n` from some threshold on. This is
+    the form a caller that fixes the size and the body-length cap for other reasons, such as a
+    procedure, uses. -/
 theorem spec_complete_chain_ev (P : Program) (imm : List (Identifier Unit)) (procs : ProcSigCtx)
     (ss : List Statement) (C : LContext CoreLParams) (ts : TypeScopes) (L : List String)
     (ts' : TypeScopes) (hss : StatementsWellTyped P C ts L ss ts')
     (ctx : VarCtx) (hΓ : Strata.Util.HMaps.Equiv ts (procToTCtx ctx).types)
     (hshape : InGenShapeList ss) (hwr : WritesOkList imm ss) (hok : AlphabetOkEList tvars ss)
-    (hcall : CallOkEList (octx := octx) (tvars := tvars) (pctx := pctx) imm procs C.knownTypes ctx
+    (hcall : CallOkEList (octx := octx) (tvars := tvars) (pctx := pctx)
+        (maxPolyArity := maxPolyArity) imm procs C.knownTypes ctx
       ss)
-    (hexpr : ExprOkEList (octx := octx) (tvars := tvars) (pctx := pctx) ctx ss) :
+    (hexpr : ExprOkEList (octx := octx) (tvars := tvars) (pctx := pctx)
+        (maxPolyArity := maxPolyArity) ctx ss) :
     ∃ K, Eventually fun n => ∀ k, K ≤ k →
       ∃ ctx', Strata.Util.HMaps.Equiv ts' (procToTCtx ctx').types ∧ ctx' = stepCtxList ctx ss ∧
         ((ss, ctx') : List Statement × VarCtx) ∈
-          SPMF.support (genStmtChain (G := SPMF) octx tvars imm procs L C ctx pctx n ss.length k) :=
+          SPMF.support (genStmtChain (G := SPMF) (maxPolyArity := maxPolyArity) octx tvars imm
+              procs L C ctx pctx n ss.length k) :=
   spec_complete_chain_ev_with P imm procs _ _
     (fun kt ctx pname tyArgs args h => callLeafE_eventually imm procs kt ctx pname tyArgs args h)
     (fun k C ts L ts' ctx n pname tyArgs callArgs hwt hΓ hl =>
@@ -763,20 +818,23 @@ theorem spec_complete_chain_ev (P : Program) (imm : List (Identifier Unit)) (pro
     statement in generator shape (`InGenShape`) that writes no immutable variable (`WritesOk`) and
     whose names, `init` types, call recipes and expressions meet the size-free conditions
     `AlphabetOkE`, `CallOkE` and `ExprOkE` is in the support of `genStmt … n k` for some size `n` and
-    some cap `k`, with an output scope equivalent to the typing's. None of the side conditions
-    mentions a size or a cap. -/
+    some body-length cap `k`, with an output scope equivalent to the typing's. None of the side
+    conditions mentions a size or a body-length cap. -/
 theorem spec_complete (P : Program) (imm : List (Identifier Unit)) (procs : ProcSigCtx)
     (C : LContext CoreLParams) (ts : TypeScopes) (labels : List String)
     (s : Statement) (ts' : TypeScopes)
     (h : StatementWellTyped P C ts labels s ts') (ctx : VarCtx)
     (hΓ : Strata.Util.HMaps.Equiv ts (procToTCtx ctx).types)
     (hshape : InGenShape s) (hwr : WritesOk imm s) (hok : AlphabetOkE tvars s)
-    (hcall : CallOkE (octx := octx) (tvars := tvars) (pctx := pctx) imm procs C.knownTypes ctx s)
-    (hexpr : ExprOkE (octx := octx) (tvars := tvars) (pctx := pctx) ctx s) :
+    (hcall : CallOkE (octx := octx) (tvars := tvars) (pctx := pctx) (maxPolyArity := maxPolyArity)
+        imm procs C.knownTypes ctx s)
+    (hexpr : ExprOkE (octx := octx) (tvars := tvars) (pctx := pctx) (maxPolyArity := maxPolyArity)
+        ctx s) :
     ∃ k n ctx', Strata.Util.HMaps.Equiv ts' (procToTCtx ctx').types ∧
       ctx' = stepCtx ctx s ∧
       (⟨[s], ctx'⟩ : GenStmtResult) ∈
-        SPMF.support (genStmt (G := SPMF) octx tvars imm procs labels C ctx pctx n k) := by
+        SPMF.support (genStmt (G := SPMF) (maxPolyArity := maxPolyArity) octx tvars imm procs
+            labels C ctx pctx n k) := by
   obtain ⟨K, ha⟩ := alphabetOkE_eventually s hok
   obtain ⟨N, hN⟩ := (ha.and ((callOkE_eventually imm procs C.knownTypes ctx s hcall).and
     (exprOkE_eventually ctx s hexpr)))
@@ -1167,9 +1225,11 @@ theorem genCallStmtMatch_mem_of_tail (imm : List (Identifier Unit)) (procs : Pro
     (hTval : T.values = (StrataGenerators.Stmt.substSig (sg.typeArgs.zip σvals) sg.O).values)
     (hTscope : ∀ q ∈ T.toList, Map.find? (VarCtx.writable imm ctx) q.1 = some q.2)
     (hTnd : T.keys.Nodup) (r : GenStmtResult)
-    (hr : r ∈ SPMF.support (genCallTail (G := SPMF) octx tvars imm C ctx d pctx sg
+    (hr : r ∈ SPMF.support (genCallTail (G := SPMF) (maxPolyArity := maxPolyArity) octx tvars imm
+        C ctx d pctx sg
       (sg.typeArgs.zip σvals) T)) :
-    r ∈ SPMF.support (genCallStmtMatch (G := SPMF) octx tvars imm procs C ctx d pctx) := by
+    r ∈ SPMF.support (genCallStmtMatch (G := SPMF) (maxPolyArity := maxPolyArity) octx tvars imm
+        procs C ctx d pctx) := by
   have hmapM := (mem_support_mapM_iff _ _ σvals).mp hσ
   have hlenσ : σvals.length = sg.typeArgs.length := hmapM.length_eq
   have hfreshlen : (matchFreshArgs octx tvars ctx sg).length = sg.typeArgs.length :=
@@ -1287,7 +1347,8 @@ def CallLeafM (imm : List (Identifier Unit)) (procs : ProcSigCtx)
     (T : @LMonoTySignature Unit),
     CallShapeM imm procs ctx pname tyArgs args sg σvals exprs mask T ∧
     TyInstAt (octx := octx) (tvars := tvars) kt ctx n sg.typeArgs σvals ∧
-    InputsAt (octx := octx) (tvars := tvars) (pctx := pctx) ctx n exprs
+    InputsAt (octx := octx) (tvars := tvars) (pctx := pctx) (maxPolyArity := maxPolyArity) ctx n
+        exprs
       (StrataGenerators.Stmt.substSig (sg.typeArgs.zip σvals) sg.I).values
 
 /-- `CallLeafM` without a size: the sampler draws the instantiation at some size, and each input is
@@ -1299,7 +1360,8 @@ def CallLeafMFree (imm : List (Identifier Unit)) (procs : ProcSigCtx)
     (T : @LMonoTySignature Unit),
     CallShapeM imm procs ctx pname tyArgs args sg σvals exprs mask T ∧
     TyInstFree (octx := octx) (tvars := tvars) kt ctx sg.typeArgs σvals ∧
-    InputsReach (octx := octx) (tvars := tvars) (pctx := pctx) ctx exprs
+    InputsReach (octx := octx) (tvars := tvars) (pctx := pctx) (maxPolyArity := maxPolyArity) ctx
+        exprs
       (StrataGenerators.Stmt.substSig (sg.typeArgs.zip σvals) sg.I).values
 
 /-- The size-free call condition that a well-typed call meets when `genCallStmtMatch` generates
@@ -1309,22 +1371,26 @@ def CallLeafMFree (imm : List (Identifier Unit)) (procs : ProcSigCtx)
     declared type. -/
 def CallOkM (imm : List (Identifier Unit)) (procs : ProcSigCtx)
     (kt : Lambda.KnownTypes) (ctx : VarCtx) (s : Statement) : Prop :=
-  CallOkFree (CallLeafMFree (octx := octx) (tvars := tvars) (pctx := pctx) imm procs) kt ctx s
+  CallOkFree (CallLeafMFree (octx := octx) (tvars := tvars) (pctx := pctx)
+      (maxPolyArity := maxPolyArity) imm procs) kt ctx s
 
 /-- `CallOkM` lifted to a statement chain, threading the scope with `stepCtx`. -/
 def CallOkMList (imm : List (Identifier Unit)) (procs : ProcSigCtx)
     (kt : Lambda.KnownTypes) (ctx : VarCtx) (ss : List Statement) : Prop :=
-  CallOkFreeList (CallLeafMFree (octx := octx) (tvars := tvars) (pctx := pctx) imm procs)
+  CallOkFreeList (CallLeafMFree (octx := octx) (tvars := tvars) (pctx := pctx)
+      (maxPolyArity := maxPolyArity) imm procs)
     kt ctx ss
 
 /-- A call that meets `CallLeafMFree` meets `CallLeafM` at every large enough size. -/
 theorem callLeafM_eventually (imm : List (Identifier Unit))
     (procs : ProcSigCtx) (kt : Lambda.KnownTypes) (ctx : VarCtx) (pname : String)
     (tyArgs : Option (List LTy)) (args : List (CallArg Expression))
-    (h : CallLeafMFree (octx := octx) (tvars := tvars) (pctx := pctx) imm procs kt ctx pname
+    (h : CallLeafMFree (octx := octx) (tvars := tvars) (pctx := pctx)
+        (maxPolyArity := maxPolyArity) imm procs kt ctx pname
       tyArgs args) :
     Eventually fun n =>
-      CallLeafM (octx := octx) (tvars := tvars) (pctx := pctx) imm procs kt ctx n pname tyArgs
+      CallLeafM (octx := octx) (tvars := tvars) (pctx := pctx) (maxPolyArity := maxPolyArity) imm
+          procs kt ctx n pname tyArgs
         args := by
   obtain ⟨sg, σvals, exprs, mask, T, hshape, hσ, hF⟩ := h
   exact (tyInst_inputs_eventually kt ctx sg.typeArgs σvals exprs _ hσ hF).mono fun _ hn =>
@@ -1335,8 +1401,10 @@ theorem genCallStmtMatch_mem {maxStmtSeqLen : Nat} (imm : List (Identifier Unit)
     (procs : ProcSigCtx) (C : LContext CoreLParams) (ctx : VarCtx) (n : Nat) (L : List String)
     (r : GenStmtResult)
     (hr : r ∈ SPMF.support
-      (genCallStmtMatch (G := SPMF) octx tvars imm procs C ctx n pctx)) :
-    r ∈ SPMF.support (genStmt (G := SPMF) octx tvars imm procs L C ctx pctx n maxStmtSeqLen) := by
+      (genCallStmtMatch (G := SPMF) (maxPolyArity := maxPolyArity) octx tvars imm procs C ctx n
+          pctx)) :
+    r ∈ SPMF.support (genStmt (G := SPMF) (maxPolyArity := maxPolyArity) octx tvars imm procs L C
+        ctx pctx n maxStmtSeqLen) := by
   cases procs with
   | nil => simp only [genCallStmtMatch, SPMF.mem_support_bot_iff] at hr
   | cons hd tl =>
@@ -1359,15 +1427,18 @@ theorem callLeafM_complete {maxStmtSeqLen : Nat} (P : Program) (imm : List (Iden
     (tyArgs : Option (List LTy)) (callArgs : List (CallArg Expression))
     (hwt : CmdExtWellTyped C P ts (CmdExt.call pname tyArgs callArgs default) ts')
     (hΓ : Strata.Util.HMaps.Equiv ts (procToTCtx ctx).types)
-    (hleaf : CallLeafM (octx := octx) (tvars := tvars) (pctx := pctx) imm procs C.knownTypes
+    (hleaf : CallLeafM (octx := octx) (tvars := tvars) (pctx := pctx)
+        (maxPolyArity := maxPolyArity) imm procs C.knownTypes
       ctx n pname tyArgs callArgs) :
     (⟨[Statement.call pname tyArgs callArgs default], ctx⟩ : GenStmtResult) ∈
-      SPMF.support (genStmt (G := SPMF) octx tvars imm procs L C ctx pctx n maxStmtSeqLen) := by
+      SPMF.support (genStmt (G := SPMF) (maxPolyArity := maxPolyArity) octx tvars imm procs L C
+          ctx pctx n maxStmtSeqLen) := by
   obtain ⟨sg, σvals, exprs, mask, T, ⟨hsmem, hpname, hargs, htyArgs, hMusable, hTval, hTscope,
     hnd, hclosed⟩, hσ, hForall⟩ := hleaf
   obtain ⟨hNodup, hEmpty, hgen⟩ := call_recipe_guards (σ := sg.typeArgs.zip σvals) hwt hΓ
     hargs
   have hmem := genCallTail_mem (octx := octx) (tvars := tvars) (pctx := pctx)
+      (maxPolyArity := maxPolyArity)
     (immutableVars := imm) (C := C) (ctx := ctx) (d := n) (s := sg)
     (σ := sg.typeArgs.zip σvals) (T := T) hMusable hNodup exprs mask hForall hgen
   have hTnd : T.keys.Nodup := by
@@ -1379,27 +1450,32 @@ theorem callLeafM_complete {maxStmtSeqLen : Nat} (P : Program) (imm : List (Iden
   exact mem_of_bare_call hpname hargs htyArgs hEmpty
     (genCallStmtMatch_mem (maxStmtSeqLen := maxStmtSeqLen) imm procs C ctx n L _ hmatch)
 
-/-- **Completeness of `genStmtChain`, at every large enough size and cap, for calls with free
-    out targets.** The statement of `spec_complete_chain_ev` with the call condition `CallOkM`,
-    which names no particular out target, in place of `CallOkE`. -/
+/-- **Completeness of `genStmtChain`, at every large enough size and body-length cap, for calls
+    with free out targets.** The statement of `spec_complete_chain_ev` with the call condition
+    `CallOkM`, which names no particular out target, in place of `CallOkE`. -/
 theorem spec_complete_chain_ev_match (P : Program) (imm : List (Identifier Unit))
     (procs : ProcSigCtx)
     (ss : List Statement) (C : LContext CoreLParams) (ts : TypeScopes) (L : List String)
     (ts' : TypeScopes) (hss : StatementsWellTyped P C ts L ss ts')
     (ctx : VarCtx) (hΓ : Strata.Util.HMaps.Equiv ts (procToTCtx ctx).types)
     (hshape : InGenShapeList ss) (hwr : WritesOkList imm ss) (hok : AlphabetOkEList tvars ss)
-    (hcall : CallOkMList (octx := octx) (tvars := tvars) (pctx := pctx) imm procs
+    (hcall : CallOkMList (octx := octx) (tvars := tvars) (pctx := pctx)
+        (maxPolyArity := maxPolyArity) imm procs
       C.knownTypes ctx ss)
-    (hexpr : ExprOkEList (octx := octx) (tvars := tvars) (pctx := pctx) ctx ss) :
+    (hexpr : ExprOkEList (octx := octx) (tvars := tvars) (pctx := pctx)
+        (maxPolyArity := maxPolyArity) ctx ss) :
     ∃ K, Eventually fun n => ∀ k, K ≤ k →
       ∃ ctx', Strata.Util.HMaps.Equiv ts' (procToTCtx ctx').types ∧ ctx' = stepCtxList ctx ss ∧
         ((ss, ctx') : List Statement × VarCtx) ∈
-          SPMF.support (genStmtChain (G := SPMF) octx tvars imm procs L C ctx pctx n ss.length k) :=
+          SPMF.support (genStmtChain (G := SPMF) (maxPolyArity := maxPolyArity) octx tvars imm
+              procs L C ctx pctx n ss.length k) :=
   spec_complete_chain_ev_with P imm procs
     (fun kt ctx pname tyArgs args =>
-      CallLeafMFree (octx := octx) (tvars := tvars) (pctx := pctx) imm
+      CallLeafMFree (octx := octx) (tvars := tvars) (pctx := pctx) (maxPolyArity := maxPolyArity)
+          imm
         procs kt ctx pname tyArgs args)
-    (CallLeafM (octx := octx) (tvars := tvars) (pctx := pctx) imm procs)
+    (CallLeafM (octx := octx) (tvars := tvars) (pctx := pctx) (maxPolyArity := maxPolyArity) imm
+        procs)
     (fun kt ctx pname tyArgs args h => callLeafM_eventually imm procs kt ctx pname tyArgs args h)
     (fun k C ts L ts' ctx n pname tyArgs callArgs hwt hΓ hl =>
       callLeafM_complete (maxStmtSeqLen := k) P imm procs C ts L ts' ctx n pname tyArgs callArgs

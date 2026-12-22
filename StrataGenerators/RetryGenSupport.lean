@@ -199,14 +199,16 @@ theorem genLExpr_setSupport_retryCont
     `genLExpr` uses in production retries, and it reaches exactly what the plain
     generator reaches, at each depth.
 
-    This theorem covers the lowest depth, which is `genLExprBase`. The theorem below
-    covers the recursive case. `retryCont` applies to those two generators only. -/
-theorem genLExpr_runSupport_retryGenArg_base (n : Nat)
+    This theorem covers the lowest depth, which is `genLExprBase`.
+    `genLExpr_runSupport_retryGenArg_rec` covers the recursive case. `retryCont` applies to those
+    two generators only. -/
+theorem genLExpr_runSupport_retryGenArg_base (n maxNumArgs : Nat)
     (fctx : FVarCtx) (octx : OpCtx) (tvars : List TyIdentifier)
     (bctx : BVarCtx) (τ : LMonoTy) (size : ULift Nat) :
     runSupport (retryGenArg n
-        (genLExprBase (G := Plausible.Gen) fctx octx pctx tvars bctx 0) τ) size
-      = runSupport (genLExprBase (G := Plausible.Gen) fctx octx pctx tvars bctx 0 τ) size :=
+        (genLExprBase (G := Plausible.Gen) maxNumArgs fctx octx pctx tvars bctx 0) τ) size
+      = runSupport (genLExprBase (G := Plausible.Gen) maxNumArgs fctx octx pctx tvars bctx 0 τ)
+          size :=
   runSupport_retryGenArg n _ τ size
 
 /-- The same claim for the recursive case. At depth `n + 1` the generator for an argument

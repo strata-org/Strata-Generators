@@ -4,9 +4,10 @@ import StrataGenerators.StmtHasTypeAGen
 /-!
 # Which nested statements each size produces
 
-**Statements** (`genStmt`). `genStmt_nesting_threshold`: at size `0` the top level never holds a
-`block`, `ite` or `loop`, in every context; at size `n + 1` it holds each of them with positive
-probability, each a closed form in the body-length cap `k = maxStmtSeqLen` alone:
+**Statements** (`genStmt`, at the default arity cap of polymorphic operators).
+`genStmt_nesting_threshold`: at size `0` the top level never holds a `block`, `ite` or `loop`, in
+every context; at size `n + 1` it holds each of them with positive probability, each a closed form
+in the body-length cap `k = maxStmtSeqLen` alone:
 `iteAtSize k = 1/(18 (k+1)²)`, `blockAtSize k = 1/(36 (k+1))`,
 `loopAtSize k = 1/(360 (k+1)²)`. Each witness is the empty form of the statement (empty
 branches, empty body, nondeterministic guard), so it needs no sub-draw to succeed. Each body length

@@ -35,7 +35,7 @@ typing of the generated body discharge the procedure rule's body obligation.
 
 namespace StrataGenerators.Procedure
 
-variable {maxStmtSeqLen : Nat}
+variable {maxStmtSeqLen : Nat} {maxPolyArity : Nat}
 
 /-- `Map.keys` and `ListMap.keys` are word-for-word identical definitions on the
     same underlying `List (α × β)`, but they are *distinct constants*, so a bridge
@@ -454,10 +454,12 @@ theorem mapM_genChecks_values (fctx : FVarCtx) (octx : OpCtx) (tvars : List TyId
     (labels : List CoreLabel) (m : ListMap CoreLabel Procedure.Check) (pctx : PolyOpCtx := [])
     (hm : m ∈ SPMF.support
       (labels.mapM (m := SPMF) (fun l => do
-        let e ← genLExpr (G := SPMF) fctx octx pctx tvars [] depth .bool
+        let e ← genLExpr (G := SPMF) (maxNumArgs := maxPolyArity) fctx octx pctx tvars []
+            depth .bool
         pure (l, ({ expr := e } : Procedure.Check))))) :
     ∀ c ∈ m.values,
-      c.expr ∈ SPMF.support (genLExpr (G := SPMF) fctx octx pctx tvars [] depth .bool) := by
+      c.expr ∈ SPMF.support (genLExpr (G := SPMF) (maxNumArgs := maxPolyArity) fctx octx pctx
+          tvars [] depth .bool) := by
   induction labels generalizing m with
   | nil =>
     obtain rfl := SPMF.mem_support_pure_iff.mp hm
@@ -467,16 +469,19 @@ theorem mapM_genChecks_values (fctx : FVarCtx) (octx : OpCtx) (tvars : List TyId
     refine IsSoundFor.iff_obs.mpr ?_
     rw [List.mapM_cons]
     walk [IsSoundFor.obs ih,
-      (isSoundFor_self_support (genLExpr (G := SPMF) fctx octx pctx tvars [] depth .bool)).obs]
+      (isSoundFor_self_support (genLExpr (G := SPMF) (maxNumArgs := maxPolyArity) fctx octx pctx
+          tvars [] depth .bool)).obs]
     aesop (add norm simp ListMap.values)
 
 /-- Membership in `genChecks octx tvars depth`: every clause's `expr` is a `bool` expression
     reachable by `genLExpr`. -/
 theorem genChecks_support (fctx : FVarCtx) (octx : OpCtx) (tvars : List TyIdentifier) (depth : Nat)
     (m : ListMap CoreLabel Procedure.Check) (pctx : PolyOpCtx := [])
-    (hm : m ∈ SPMF.support (genChecks (G := SPMF) fctx octx tvars depth pctx)) :
+    (hm : m ∈ SPMF.support (genChecks (G := SPMF) (maxPolyArity := maxPolyArity) fctx octx tvars
+        depth pctx)) :
     ∀ c ∈ m.values,
-      c.expr ∈ SPMF.support (genLExpr (G := SPMF) fctx octx pctx tvars [] depth .bool) := by
+      c.expr ∈ SPMF.support (genLExpr (G := SPMF) (maxNumArgs := maxPolyArity) fctx octx pctx
+          tvars [] depth .bool) := by
   unfold genChecks at hm
   obtain ⟨labels, _, hm⟩ := mem_support_bind_iff.mp hm
   exact mapM_genChecks_values fctx octx tvars depth labels m pctx hm
@@ -488,10 +493,12 @@ theorem mapM_genChecks_complete (fctx : FVarCtx) (octx : OpCtx) (tvars : List Ty
     (m : ListMap CoreLabel Procedure.Check)
     (hattr : ∀ c ∈ m.values, c.attr = .Default)
     (hmd : ∀ c ∈ m.values, c.md = #[])
-    (hvals : ∀ c ∈ m.values, c.expr ∈ SPMF.support (genLExpr (G := SPMF) fctx octx pctx tvars [] depth .bool)) :
+    (hvals : ∀ c ∈ m.values, c.expr ∈ SPMF.support (genLExpr (G := SPMF)
+        (maxNumArgs := maxPolyArity) fctx octx pctx tvars [] depth .bool)) :
     m ∈ SPMF.support
       (m.keys.mapM (m := SPMF) (fun l => do
-        let e ← genLExpr (G := SPMF) fctx octx pctx tvars [] depth .bool
+        let e ← genLExpr (G := SPMF) (maxNumArgs := maxPolyArity) fctx octx pctx tvars []
+            depth .bool
         pure (l, ({ expr := e } : Procedure.Check)))) := by
   induction m with
   | nil => exact SPMF.mem_support_pure_iff.mpr rfl
@@ -512,8 +519,10 @@ theorem genChecks_complete (fctx : FVarCtx) (octx : OpCtx) (tvars : List TyIdent
     (hlabels : m.keys ∈ SPMF.support (genNameList (G := SPMF) depth))
     (hattr : ∀ c ∈ m.values, c.attr = .Default)
     (hmd : ∀ c ∈ m.values, c.md = #[])
-    (hvals : ∀ c ∈ m.values, c.expr ∈ SPMF.support (genLExpr (G := SPMF) fctx octx pctx tvars [] depth .bool)) :
-    m ∈ SPMF.support (genChecks (G := SPMF) fctx octx tvars depth pctx) := by
+    (hvals : ∀ c ∈ m.values, c.expr ∈ SPMF.support (genLExpr (G := SPMF)
+        (maxNumArgs := maxPolyArity) fctx octx pctx tvars [] depth .bool)) :
+    m ∈ SPMF.support (genChecks (G := SPMF) (maxPolyArity := maxPolyArity) fctx octx tvars depth
+        pctx) := by
   unfold genChecks
   exact mem_support_bind_iff.mpr
     ⟨m.keys, hlabels, mapM_genChecks_complete fctx octx tvars depth m hattr hmd hvals⟩
@@ -660,7 +669,8 @@ theorem procScopes_equiv_of_blocks {P : Program} {C : LContext CoreLParams} {pro
 theorem genProcedure_outputs_nodup {octx : OpCtx} {procs : ProcSigCtx} {C : LContext CoreLParams}
     {Γ : TContext Unit} {size len : Nat} {pctx : PolyOpCtx} {proc : Procedure}
     (hproc : proc ∈ SPMF.support
-      (genProcedure (G := SPMF) octx procs C Γ size len pctx (maxStmtSeqLen := maxStmtSeqLen))) :
+      (genProcedure (G := SPMF) (maxPolyArity := maxPolyArity) octx procs C Γ size len pctx
+          (maxStmtSeqLen := maxStmtSeqLen))) :
     (ListMap.keys proc.header.outputs).Nodup := by
   simp only [genProcedure, genProcedureWith, mem_support_bind_iff, mem_support_pure_iff] at hproc
   obtain ⟨_, _, typeArgs, _, rawM, hrawM, rawIn, _, rawOut, hrawOut, _, _, _, _, _, _, _, _, _, _,
@@ -699,7 +709,8 @@ theorem genProcedure_sound (P : Program) (octx : OpCtx) (procs : ProcSigCtx)
     (hops : StrataGenerators.AnnotFacts.ExprCtxOk C [] [] octx pctx)
     (proc : Procedure)
     (hproc : proc ∈ SPMF.support
-      (genProcedure (G := SPMF) octx procs C Γ size len pctx (maxStmtSeqLen := maxStmtSeqLen))) :
+      (genProcedure (G := SPMF) (maxPolyArity := maxPolyArity) octx procs C Γ size len pctx
+          (maxStmtSeqLen := maxStmtSeqLen))) :
     ProcWellTyped P C [] proc := by
   have hOutputsNodup := genProcedure_outputs_nodup hproc
   simp only [genProcedure, genProcedureWith, mem_support_bind_iff, mem_support_pure_iff] at hproc
@@ -845,7 +856,7 @@ theorem genProcedure_sound (P : Program) (octx : OpCtx) (procs : ProcSigCtx)
           (M ++ disjointInputs rawOutputOnly (M ++ disjointInputs rawInputOnly M)) ++
             oldVars M)).types []
       body (procToTCtx ctx').types :=
-    genStmtChain_sound P (procStmtEnv octx typeArgs pctx)
+    genStmtChain_sound P (procStmtEnv maxPolyArity octx typeArgs pctx)
       (ListMap.keys (disjointInputs rawInputOnly M) ++ ListMap.keys (oldVars M)) procs
       hProcs []
       { C with rigidTypeVars := C.rigidTypeVars ++ typeArgs }
@@ -869,7 +880,8 @@ theorem genProcedure_sound (P : Program) (octx : OpCtx) (procs : ProcSigCtx)
   have hcheck : ∀ (ctx : VarCtx) (ts : TypeScopes) (m : ListMap CoreLabel Procedure.Check),
       Map.Functional ctx → (∀ ty ∈ ctx.values, C.WellKindedTy ty) →
       (∀ x v, (procToTCtx ctx).types.find? x = some v → ts.find? x = some v) →
-      m ∈ SPMF.support (genChecks (G := SPMF) (sigFctx ctx) octx typeArgs size pctx) →
+      m ∈ SPMF.support (genChecks (G := SPMF) (maxPolyArity := maxPolyArity) (sigFctx ctx) octx
+          typeArgs size pctx) →
       ∀ c ∈ m.values, ExprWellTyped C ts c.expr .bool := by
     intro ctx ts m hfun hwk hts hm c hc
     have he := genChecks_support (sigFctx ctx) octx typeArgs size m pctx hm c hc
@@ -925,7 +937,8 @@ theorem genProcedure_sound (P : Program) (octx : OpCtx) (procs : ProcSigCtx)
   · -- annotTyVarsBound: the contracts and the body draw only over the type parameters.
     have hannotChk : ∀ (cctx : ListMap (Identifier Unit) LMonoTy),
         (∀ ty ∈ cctx.values, ty ∈ SPMF.support (genLMonoTy (G := SPMF) typeArgs size)) →
-        ∀ m, m ∈ SPMF.support (genChecks (G := SPMF) (sigFctx cctx) octx typeArgs size pctx) →
+        ∀ m, m ∈ SPMF.support (genChecks (G := SPMF) (maxPolyArity := maxPolyArity) (sigFctx cctx)
+            octx typeArgs size pctx) →
         ∀ c ∈ m.values, ∀ v ∈ annotTyVars c.expr, v ∈ typeArgs := by
       intro cctx hcty m hm c hc
       have he := genChecks_support (sigFctx cctx) octx typeArgs size m pctx hm c hc
@@ -1018,7 +1031,8 @@ theorem genProcedure_sound_ambient (P : Program) (octx : OpCtx) (procs : ProcSig
     (hops : StrataGenerators.AnnotFacts.ExprCtxOk C [] [] octx pctx)
     (proc : Procedure)
     (hproc : proc ∈ SPMF.support
-      (genProcedure (G := SPMF) octx procs C Γ size len pctx (maxStmtSeqLen := maxStmtSeqLen))) :
+      (genProcedure (G := SPMF) (maxPolyArity := maxPolyArity) octx procs C Γ size len pctx
+          (maxStmtSeqLen := maxStmtSeqLen))) :
     ProcWellTyped P C [] proc :=
   genProcedure_sound P octx procs hProcs size len C Γ hWK hSigsTyVars pctx
     hpolysClosed hops proc hproc
@@ -1106,7 +1120,7 @@ theorem genProcedure_complete (octx : OpCtx) (procs : ProcSigCtx)
     (hPreAttr : ∀ c ∈ proc.spec.preconditions.values, c.attr = .Default)
     (hPreMd : ∀ c ∈ proc.spec.preconditions.values, c.md = #[])
     (hPreExpr : ∀ c ∈ proc.spec.preconditions.values,
-      c.expr ∈ SPMF.support (genLExpr (G := SPMF)
+      c.expr ∈ SPMF.support (genLExpr (G := SPMF) (maxNumArgs := maxPolyArity)
         (sigFctx (M ++ I)) (opsOver proc.header.typeArgs octx) pctx proc.header.typeArgs [] size
         .bool))
     -- postconditions:
@@ -1114,18 +1128,20 @@ theorem genProcedure_complete (octx : OpCtx) (procs : ProcSigCtx)
     (hPostAttr : ∀ c ∈ proc.spec.postconditions.values, c.attr = .Default)
     (hPostMd : ∀ c ∈ proc.spec.postconditions.values, c.md = #[])
     (hPostExpr : ∀ c ∈ proc.spec.postconditions.values,
-      c.expr ∈ SPMF.support (genLExpr (G := SPMF)
+      c.expr ∈ SPMF.support (genLExpr (G := SPMF) (maxNumArgs := maxPolyArity)
         (sigFctx (M ++ I ++ (M ++ O) ++ oldVars M)) (opsOver proc.header.typeArgs octx) pctx
         proc.header.typeArgs [] size .bool))
     (bodyLen : Nat) (hBodyLen : bodyLen ≤ len)
     (hBodyReach : (bodyss, ctx') ∈ SPMF.support
-      (genStmtChain (G := SPMF) (opsOver proc.header.typeArgs octx) proc.header.typeArgs
+      (genStmtChain (G := SPMF) (maxPolyArity := maxPolyArity) (opsOver proc.header.typeArgs octx)
+          proc.header.typeArgs
         (ListMap.keys I ++ ListMap.keys (oldVars M)) procs []
         { C with rigidTypeVars := C.rigidTypeVars ++ proc.header.typeArgs }
         (M ++ I ++ (M ++ O) ++ oldVars M) pctx size bodyLen maxStmtSeqLen))
     (hLemmasLen : proc.header.lemmas.length ≤ size)
     (hLemmasReach : ∀ s ∈ proc.header.lemmas, s ∈ SPMF.support (genIdentName (G := SPMF))) :
-    proc ∈ SPMF.support (genProcedure (G := SPMF) octx procs C Γ size len pctx (maxStmtSeqLen := maxStmtSeqLen)) := by
+    proc ∈ SPMF.support (genProcedure (G := SPMF) (maxPolyArity := maxPolyArity) octx procs C Γ
+        size len pctx (maxStmtSeqLen := maxStmtSeqLen)) := by
   simp only [genProcedure, genProcedureWith, mem_support_bind_iff, mem_support_pure_iff]
   -- The generator's `disjointInputs` filters reproduce `I` and `O` unchanged.
   have hI_eq : disjointInputs I M = I := disjointInputs_eq_self I M hIdisjM

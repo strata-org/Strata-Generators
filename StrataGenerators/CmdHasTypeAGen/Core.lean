@@ -180,10 +180,11 @@ def knownOrTrue (kt : Lambda.KnownTypes) (e : LExpr') : LExpr' :=
     otherwise. -/
 def genInitDet [Gen G] (octx : OpCtx) (tvars : List TyIdentifier)
     (ctx : VarCtx) (tyDepth depth : Nat) (pctx : PolyOpCtx := []) (avoid : List String := [])
-    (kt : Lambda.KnownTypes := Core.KnownTypes) : G GenCmdResult := do
+    (kt : Lambda.KnownTypes := Core.KnownTypes) (maxPolyArity : Nat := defaultMaxPolyArity) :
+    G GenCmdResult := do
   let name ← genFreshName ctx avoid
   let mty ← genLMonoTy tvars tyDepth
-  let e ← genLExpr ctx.toFVarCtx octx pctx tvars [] depth mty
+  let e ← genLExpr ctx.toFVarCtx octx pctx tvars [] depth mty (maxNumArgs := maxPolyArity)
   let xty : Lambda.LTy := .forAll [] mty
   pure ⟨if annotsKnownIn kt e then .init ⟨name, ()⟩ xty (.det e) default
       else .init ⟨name, ()⟩ xty .nondet default,
@@ -206,9 +207,10 @@ def genInitNondet [Gen G] (tvars : List TyIdentifier)
 def genSetDet [Gen G] (octx : OpCtx) (tvars : List TyIdentifier)
     (immutableVars : List (Identifier Unit)) (ctx : VarCtx) (depth : Nat)
     (h : (ctx.writable immutableVars).length > 0) (pctx : PolyOpCtx := [])
-    (kt : Lambda.KnownTypes := Core.KnownTypes) : G GenCmdResult := do
+    (kt : Lambda.KnownTypes := Core.KnownTypes) (maxPolyArity : Nat := defaultMaxPolyArity) :
+    G GenCmdResult := do
   let (name, mty) ← elements (ctx.writable immutableVars) (by apply List.ne_nil_of_length_pos; assumption)
-  let e ← genLExpr ctx.toFVarCtx octx pctx tvars [] depth mty
+  let e ← genLExpr ctx.toFVarCtx octx pctx tvars [] depth mty (maxNumArgs := maxPolyArity)
   pure ⟨if annotsKnownIn kt e then .set name (.det e) default else .set name .nondet default,
     ctx⟩
 
@@ -230,27 +232,30 @@ def genSetNondet [Gen G] (immutableVars : List (Identifier Unit)) (ctx : VarCtx)
     and it asserts `true` otherwise (`knownOrTrue`). -/
 def genAssertCmd [Gen G] (octx : OpCtx) (tvars : List TyIdentifier)
     (ctx : VarCtx) (depth : Nat) (pctx : PolyOpCtx := [])
-    (kt : Lambda.KnownTypes := Core.KnownTypes) : G GenCmdResult := do
+    (kt : Lambda.KnownTypes := Core.KnownTypes) (maxPolyArity : Nat := defaultMaxPolyArity) :
+    G GenCmdResult := do
   let l ← genIdentName
-  let e ← genLExpr ctx.toFVarCtx octx pctx tvars [] depth .bool
+  let e ← genLExpr ctx.toFVarCtx octx pctx tvars [] depth .bool (maxNumArgs := maxPolyArity)
   pure ⟨.assert l (knownOrTrue kt e) default, ctx⟩
 
 /-- Makes `assume l e` with a Boolean expression. The label `l` comes from `genIdentName`, and the
     typing rule ignores it, as for an `assert`. The expression is filtered as for an `assert`. -/
 def genAssumeCmd [Gen G] (octx : OpCtx) (tvars : List TyIdentifier)
     (ctx : VarCtx) (depth : Nat) (pctx : PolyOpCtx := [])
-    (kt : Lambda.KnownTypes := Core.KnownTypes) : G GenCmdResult := do
+    (kt : Lambda.KnownTypes := Core.KnownTypes) (maxPolyArity : Nat := defaultMaxPolyArity) :
+    G GenCmdResult := do
   let l ← genIdentName
-  let e ← genLExpr ctx.toFVarCtx octx pctx tvars [] depth .bool
+  let e ← genLExpr ctx.toFVarCtx octx pctx tvars [] depth .bool (maxNumArgs := maxPolyArity)
   pure ⟨.assume l (knownOrTrue kt e) default, ctx⟩
 
 /-- Makes `cover l e` with a Boolean expression. The label `l` comes from `genIdentName`, and the
     typing rule ignores it, as for an `assert`. The expression is filtered as for an `assert`. -/
 def genCoverCmd [Gen G] (octx : OpCtx) (tvars : List TyIdentifier)
     (ctx : VarCtx) (depth : Nat) (pctx : PolyOpCtx := [])
-    (kt : Lambda.KnownTypes := Core.KnownTypes) : G GenCmdResult := do
+    (kt : Lambda.KnownTypes := Core.KnownTypes) (maxPolyArity : Nat := defaultMaxPolyArity) :
+    G GenCmdResult := do
   let l ← genIdentName
-  let e ← genLExpr ctx.toFVarCtx octx pctx tvars [] depth .bool
+  let e ← genLExpr ctx.toFVarCtx octx pctx tvars [] depth .bool (maxNumArgs := maxPolyArity)
   pure ⟨.cover l (knownOrTrue kt e) default, ctx⟩
 
 -- ── The main generator for a command ───────────────────────────────────
@@ -283,25 +288,26 @@ def genCoverCmd [Gen G] (octx : OpCtx) (tvars : List TyIdentifier)
 def genCmd [Gen G] (octx : OpCtx) (tvars : List TyIdentifier)
     (immutableVars : List (Identifier Unit)) (ctx : VarCtx) (depth : Nat)
     (pctx : PolyOpCtx := []) (avoid : List String := [])
-    (kt : Lambda.KnownTypes := Core.KnownTypes) : G GenCmdResult :=
+    (kt : Lambda.KnownTypes := Core.KnownTypes) (maxPolyArity : Nat := defaultMaxPolyArity) :
+    G GenCmdResult :=
   let tyDepth := depth
   if h : (ctx.writable immutableVars).length > 0 then
     frequency
-      [ (2, fun () => genInitDet octx tvars ctx tyDepth depth pctx avoid kt),
+      [ (2, fun () => genInitDet octx tvars ctx tyDepth depth pctx avoid kt maxPolyArity),
         (1, fun () => genInitNondet tvars ctx tyDepth avoid),
-        (3, fun () => genSetDet octx tvars immutableVars ctx depth h pctx kt),
+        (3, fun () => genSetDet octx tvars immutableVars ctx depth h pctx kt maxPolyArity),
         (2, fun () => genSetNondet immutableVars ctx h),
-        (2, fun () => genAssertCmd octx tvars ctx depth pctx kt),
-        (2, fun () => genAssumeCmd octx tvars ctx depth pctx kt),
-        (2, fun () => genCoverCmd octx tvars ctx depth pctx kt) ]
+        (2, fun () => genAssertCmd octx tvars ctx depth pctx kt maxPolyArity),
+        (2, fun () => genAssumeCmd octx tvars ctx depth pctx kt maxPolyArity),
+        (2, fun () => genCoverCmd octx tvars ctx depth pctx kt maxPolyArity) ]
       (by show 0 < 2+1+3+2+2+2+2; omega)
   else
     frequency
-      [ (3, fun () => genInitDet octx tvars ctx tyDepth depth pctx avoid kt),
+      [ (3, fun () => genInitDet octx tvars ctx tyDepth depth pctx avoid kt maxPolyArity),
         (1, fun () => genInitNondet tvars ctx tyDepth avoid),
-        (2, fun () => genAssertCmd octx tvars ctx depth pctx kt),
-        (2, fun () => genAssumeCmd octx tvars ctx depth pctx kt),
-        (2, fun () => genCoverCmd octx tvars ctx depth pctx kt) ]
+        (2, fun () => genAssertCmd octx tvars ctx depth pctx kt maxPolyArity),
+        (2, fun () => genAssumeCmd octx tvars ctx depth pctx kt maxPolyArity),
+        (2, fun () => genCoverCmd octx tvars ctx depth pctx kt maxPolyArity) ]
       (by show 0 < 3+1+2+2+2; omega)
 
 -- ── The generator for a sequence of commands ────────────────────────────
@@ -322,6 +328,6 @@ def genCmdsWith [Gen G] (step : VarCtx → G GenCmdResult) (ctx : VarCtx) (n : N
     `kt` as in `genCmd`. -/
 def genCmds [Gen G] (octx : OpCtx) (tvars : List TyIdentifier)
     (immutableVars : List (Identifier Unit)) (ctx : VarCtx) (depth : Nat) (n : Nat)
-    (avoid : List String := []) (kt : Lambda.KnownTypes := Core.KnownTypes) :
-    G (List (Cmd Expression) × VarCtx) :=
-  genCmdsWith (genCmd octx tvars immutableVars · depth [] avoid kt) ctx n
+    (avoid : List String := []) (kt : Lambda.KnownTypes := Core.KnownTypes)
+    (maxPolyArity : Nat := defaultMaxPolyArity) : G (List (Cmd Expression) × VarCtx) :=
+  genCmdsWith (genCmd octx tvars immutableVars · depth [] avoid kt maxPolyArity) ctx n

@@ -17,7 +17,7 @@ holds for `genStmt` without a side condition of this kind.
 | Predicate     | Clause that survives      | Gap theorem      | In Core source? |
 | ------------- | ------------------------- | ---------------- | --------------- |
 | `InGenShape`  | `md = default`            | `metadata_gap`   | yes             |
-| `AlphabetOk`  | name in `genIdentName`    | `label_gap`      | no              |
+| `AlphabetOk`  | name in `genIdentName`    | `label_gap`      | yes             |
 
 The docstring of each gap theorem gives the Strata Core source text of its
 counterexample. `Core.formatProgram` produced that text from the statement in the
@@ -27,12 +27,12 @@ theorem.
 
 Two further shapes could be a counterexample in the source of Core, and the generators reach both of them:
 
-* Each label of an `assert`, of an `assume` and of a `cover`, and each variable name of an `init`, comes from
-  `genIdentName`, whose support holds exactly the legal identifiers of Core that are not a keyword. A generator
-  that draws a name from `String.arbitrary` or from `NonEmptyString.arbitrary` reaches an alphanumeric name
-  only, so a name with an underscore is then out of reach. One such name is `assert_0`, which the parser itself
-  builds for an `assert` with no label. `label_gap` therefore survives for one reason only: a `Statement` holds
-  a bare `String`. `emptyLabel_not_reachable` gives a witness.
+* Each label of an `assert`, of an `assume` and of a `cover`, and each variable name of an
+  `init`, comes from `genIdentName`, whose support holds exactly the legal bare identifiers of
+  Core that are not a keyword. A generator that draws a name from `String.arbitrary` or from
+  `NonEmptyString.arbitrary` reaches an alphanumeric name only, so a name with an underscore is
+  then out of reach. One such name is `assert_0`, which the parser itself builds for an `assert`
+  with no label.
 * `mkArgs` takes a mask for an interleaving, so a call such as `call p(out y, 1);` is in the image of the
   recipe. `mkArgs_out_then_in` shows that. A recipe that fixes the order as the in-out block, then each
   by-value input, then each out target, cannot reach such a call.
@@ -53,19 +53,19 @@ discharges one:
   `genLMonoTy`'s support also bounds the depth of the type and the free type
   variables (`genLMonoTy_support`), so `WellKindedTy` is too weak.
 
-## The clauses with no source-level counterexample
+## The clause with no source-level counterexample
 
 `InGenShape` also demands that an `init` annotation is monomorphic
 (`.forAll [] mty`). The Core front end builds only `.forAll []` local
 annotations (`translateInitStatement` and `translateVarStatement` in
 `Strata/Languages/Core/DDMTransform/Translate.lean`). So this clause is
 necessary at the level of the abstract syntax tree, but no parsed program can
-break it. Each clause of `AlphabetOk` about a name is in the same position.
+break it.
 -/
 namespace StrataGenerators.Stmt.SpecComplete.Gaps
 
 variable {octx : OpCtx} {tvars : List TyIdentifier}
-variable {maxStmtSeqLen : Nat}
+variable {maxStmtSeqLen : Nat} {maxPolyArity : Nat}
 
 -- ── Shape of a call group ────────────────────────────────────────────────
 
@@ -88,7 +88,8 @@ theorem genCallTail_cmd_inv {C : LContext CoreLParams} {ctx : VarCtx} {n : Nat} 
     {σ : List (TyIdentifier × LMonoTy)} {T : @LMonoTySignature Unit}
     {ctx' : VarCtx} {ce : Command} {r : GenStmtResult} {pctx : PolyOpCtx}
     (hr : r ∈ SPMF.support
-      (genCallTail (G := SPMF) octx tvars immutableVars C ctx n pctx s σ T))
+      (genCallTail (G := SPMF) (maxPolyArity := maxPolyArity) octx tvars immutableVars C ctx n
+          pctx s σ T))
     (heq : r = ⟨[Stmt.cmd ce], ctx'⟩) :
     ∃ (exprs : List Expression.Expr) (mask : List Bool),
       ce = CmdExt.call s.pname
@@ -106,7 +107,8 @@ theorem genCallStmtMatch_cmd_inv (immutableVars : List (Identifier Unit)) (procs
     (C : LContext CoreLParams) (ctx ctx' : VarCtx) (n : Nat) (ce : Command)
     (r : GenStmtResult)
     (hr : r ∈ SPMF.support
-      (genCallStmtMatch (G := SPMF) octx tvars immutableVars procs C ctx n []))
+      (genCallStmtMatch (G := SPMF) (maxPolyArity := maxPolyArity) octx tvars immutableVars procs
+          C ctx n []))
     (heq : r = ⟨[Stmt.cmd ce], ctx'⟩) :
     ∃ (s : ProcSig) (targets : @LMonoTySignature Unit) (σvals : List LMonoTy)
         (exprs : List Expression.Expr) (mask : List Bool),
@@ -128,10 +130,12 @@ theorem mem_genStmt_cmd_inv (immutableVars : List (Identifier Unit)) (procs : Pr
     (labels : List String) (C : LContext CoreLParams) (ctx ctx' : VarCtx) (n : Nat)
     (ce : Command)
     (h : (⟨[Stmt.cmd ce], ctx'⟩ : GenStmtResult) ∈
-      SPMF.support (genStmt (G := SPMF) octx tvars immutableVars procs labels C ctx [] n maxStmtSeqLen)) :
+      SPMF.support (genStmt (G := SPMF) (maxPolyArity := maxPolyArity) octx tvars immutableVars
+          procs labels C ctx [] n maxStmtSeqLen)) :
     (∃ c, ce = CmdExt.cmd c ∧ (⟨c, ctx'⟩ : GenCmdResult) ∈
         SPMF.support
-          (genCmd (G := SPMF) octx tvars immutableVars ctx n [] [] C.knownTypes)) ∨
+          (genCmd (G := SPMF) (maxPolyArity := maxPolyArity) octx tvars immutableVars ctx n [] []
+              C.knownTypes)) ∨
     (∃ (s : ProcSig) (σvals : List LMonoTy) (exprs : List Expression.Expr) (mask : List Bool),
         s ∈ procs ∧
         ce = CmdExt.call s.pname
@@ -150,16 +154,16 @@ theorem mem_genStmt_cmd_inv (immutableVars : List (Identifier Unit)) (procs : Pr
   rw [IsSoundFor.iff_obs]
   cases n <;> rw [genStmt] <;>
     unfold genCmdStmt genExitStmt genCallStmt <;>
-    walk [(isSoundFor_self_support (genCmd _ _ _ _ _ _ _ _)).obs,
+    walk [(isSoundFor_self_support (genCmd _ _ _ _ _ _ _ _ _)).obs,
       (isSoundFor_self_support (List.mapM (m := SPMF) _ _)).obs,
       (isSoundFor_self_support (listOf (elements [true, false] _))).obs,
-      (isSoundFor_self_support (genCallStmtMatch _ _ _ _ _ _ _ _)).obs,
+      (isSoundFor_self_support (genCallStmtMatch _ _ _ _ _ _ _ _ _)).obs,
       (isSoundFor_self_support (genFreshLabel _)).obs,
-      (isSoundFor_self_support (genStmtChain _ _ _ _ _ _ _ _ _ _ _)).obs,
-      (isSoundFor_self_support (genLExpr _ _ _ _ _ _ _)).obs,
-      (isSoundFor_self_support (genCondOrNondet _ _ _ _ _)).obs,
-      (isSoundFor_self_support (genOptMeasure _ _ _ _ _)).obs,
-      (isSoundFor_self_support (genInvariants _ _ _ _ _ _)).obs]
+      (isSoundFor_self_support (genStmtChain _ _ _ _ _ _ _ _ _ _ _ _)).obs,
+      (isSoundFor_self_support (genLExpr _ _ _ _ _ _ _ _)).obs,
+      (isSoundFor_self_support (genCondOrNondet _ _ _ _ _ _)).obs,
+      (isSoundFor_self_support (genOptMeasure _ _ _ _ _ _)).obs,
+      (isSoundFor_self_support (genInvariants _ _ _ _ _ _ _)).obs]
   all_goals (rename_i heq; try simp only [GenStmtResult.mk.injEq, List.cons.injEq, Stmt.cmd.injEq,
     reduceCtorEq, false_and, and_true] at heq)
   all_goals first
@@ -176,7 +180,8 @@ theorem mem_genCmd_assert_inv (immutableVars : List (Identifier Unit)) (ctx ctx'
     (n : Nat) (l : String) (e : Expression.Expr) (md : Imperative.MetaData Expression)
     {avoid : List String} {kt : Lambda.KnownTypes}
     (h : (⟨.assert l e md, ctx'⟩ : GenCmdResult) ∈
-      SPMF.support (genCmd (G := SPMF) octx tvars immutableVars ctx n [] avoid kt)) :
+      SPMF.support (genCmd (G := SPMF) (maxPolyArity := maxPolyArity) octx tvars immutableVars ctx
+          n [] avoid kt)) :
     md = default ∧ l ∈ SPMF.support (genIdentName (G := SPMF)) := by
   refine (?_ : IsSoundFor _ (fun (r : GenCmdResult) => r = ⟨.assert l e md, ctx'⟩ → _)) _ h rfl
   walk_genCmd
@@ -223,7 +228,8 @@ theorem metadata_gap (immutableVars : List (Identifier Unit)) (procs : ProcSigCt
     (l : String) (e : Expression.Expr) (md : Imperative.MetaData Expression)
     (hmd : md ≠ default) :
     (⟨[Statement.assert l e md], ctx'⟩ : GenStmtResult) ∉
-      SPMF.support (genStmt (G := SPMF) octx tvars immutableVars procs labels C ctx [] n maxStmtSeqLen) := by
+      SPMF.support (genStmt (G := SPMF) (maxPolyArity := maxPolyArity) octx tvars immutableVars
+          procs labels C ctx [] n maxStmtSeqLen) := by
   intro h
   rcases mem_genStmt_cmd_inv immutableVars procs labels C ctx ctx' n _ h with
     ⟨c, hce, hc⟩ | ⟨s, σvals, exprs, mask, _, hce⟩ | ⟨s, targets, σvals, exprs, mask, _, hce⟩
@@ -243,12 +249,9 @@ example : (#[mdKey] : Imperative.MetaData Expression) ≠ default := by decide
     `Statement` holds a bare `String`, so a statement with any other label is
     well-typed and out of reach.
 
-    **This gap has no source-level counterexample.** Every label a Core program can
-    hold is a legal identifier, so the Core parser cannot produce a statement that
-    breaks the clause. The earlier source of labels was `String.arbitrary`, whose
-    support holds the alphanumeric strings only. Under it a plain parsed program was
-    a counterexample, because the parser mints `assert_0` for an unlabelled `assert`
-    and an underscore is not alphanumeric.
+    **This gap has a source-level counterexample.** The Core parser accepts a label
+    between pipes, so `assert [|x y|]: true;` parses to a statement whose label `x y`
+    holds a space.
 
     `""` is a witness that lives in the abstract syntax tree alone. See
     `emptyLabel_not_reachable`. `Core.formatProgram` renders it as the degenerate
@@ -261,7 +264,8 @@ theorem label_gap (immutableVars : List (Identifier Unit)) (procs : ProcSigCtx)
     (l : String) (e : Expression.Expr)
     (hl : l ∉ SPMF.support (genIdentName (G := SPMF))) :
     (⟨[Statement.assert l e default], ctx'⟩ : GenStmtResult) ∉
-      SPMF.support (genStmt (G := SPMF) octx tvars immutableVars procs labels C ctx [] n maxStmtSeqLen) := by
+      SPMF.support (genStmt (G := SPMF) (maxPolyArity := maxPolyArity) octx tvars immutableVars
+          procs labels C ctx [] n maxStmtSeqLen) := by
   intro h
   rcases mem_genStmt_cmd_inv immutableVars procs labels C ctx ctx' n _ h with
     ⟨c, hce, hc⟩ | ⟨s, σvals, exprs, mask, _, hce⟩ | ⟨s, targets, σvals, exprs, mask, _, hce⟩
@@ -284,9 +288,7 @@ theorem emptyLabel_not_reachable :
     `out` argument before a by-value input is in the image of the recipe. The mask `[false]` puts the one out
     target first.
 
-    Before the mask, `mkArgs` fixed the order as in-out, then by-value input, then
-    out target. The call `call p(out y, 1);` below was well-typed and out of reach.
-    Now it is the recipe at `mask = [false]`:
+    The call `call p(out y, 1);` is the recipe at `mask = [false]`:
 
     ```
     program Core;
@@ -311,9 +313,10 @@ theorem mkArgs_out_then_in (y : Identifier Unit)
 
 /-! ### A hypothesis over each environment is unsatisfiable, at each depth
 
-A hypothesis of the form `∀ d (ctx : VarCtx), GenLExprComplete ctx.toFVarCtx octx tvars d` is unsatisfiable.
-`GenLExprComplete fctx octx tvars d` asks that *each* expression that `HasTypeA` accepts at a type is in the
-support of `genLExpr` at the depth `d` and at that type.
+A hypothesis of the form `∀ d (ctx : VarCtx), GenLExprComplete k ctx.toFVarCtx octx tvars d` is
+unsatisfiable, at every cap `k` on the arguments of a polymorphic operator.
+`GenLExprComplete k fctx octx tvars d` asks that *each* expression that `HasTypeA` accepts at a
+type is in the support of `genLExpr` at the depth `d` and at that type.
 That is false, and the reason has nothing to do with the depth: with an empty `fctx`
 nothing in the support has a free variable, while `HasTypeA.read` accepts an
 *annotated* free variable against the empty context, since it reads the type off the
@@ -321,14 +324,13 @@ annotation. The two sides already disagree at a leaf.
 
 The depth is a second obstruction, and it is independent of the first. `genLExpr` recurses structurally on the
 depth, so its support at a fixed depth has a bounded depth, and `HasTypeA` accepts a term of each depth. Each
-obstruction alone is enough, and that is why an existential in place of the `∀ d`
-`∃ d` does not help. -/
+obstruction alone is enough, so `∃ d` in place of `∀ d` does not help either. -/
 
 /-- **`GenLExprComplete` is false at every depth.** An annotated free variable is
     well-typed against the empty context, and with `fctx = []` nothing in
     `genLExpr`'s support has a free variable (`genLExpr_no_fvars`). -/
 theorem not_GenLExprComplete (d : Nat) :
-    ¬ GenLExprComplete [] octx tvars d := by
+    ¬ GenLExprComplete maxPolyArity [] octx tvars d := by
   intro h
   have hmem := h .int (LExpr.read genLoc ⟨"zzz", ()⟩ (some .int))
     (HasTypeA.read (by simp))
@@ -340,7 +342,7 @@ theorem not_GenLExprComplete (d : Nat) :
     means the reachability of one expression at a time, in a scope that holds the free variables of that
     expression. `ExprOk` has that form. -/
 theorem not_exists_depth_GenLExprComplete :
-    ¬ ∃ d, GenLExprComplete [] octx tvars d := by
+    ¬ ∃ d, GenLExprComplete maxPolyArity [] octx tvars d := by
   rintro ⟨d, hd⟩; exact not_GenLExprComplete d hd
 
 /-- The empty scope really is the empty `fctx`, so the refutation applies to
@@ -350,7 +352,7 @@ theorem toFVarCtx_nil : VarCtx.toFVarCtx [] = [] := rfl
 /-- **A hypothesis `hExprC` over each environment is unsatisfiable**, so a completeness theorem that
     took it would be vacuous. Instantiate at `ctx = []`. -/
 theorem hExprC_unsatisfiable :
-    ¬ (∀ d (ctx : VarCtx), GenLExprComplete ctx.toFVarCtx octx tvars d) := by
+    ¬ (∀ d (ctx : VarCtx), GenLExprComplete maxPolyArity ctx.toFVarCtx octx tvars d) := by
   intro h; exact not_GenLExprComplete 0 (h 0 [])
 
 -- ── A call that receives its result into another variable ──────────────────
@@ -376,9 +378,11 @@ def otherTargetCall : Statement :=
     own parameter `r`, which `genCallStmt` cannot produce. -/
 theorem otherTargetCall_mem_genCallStmtMatch (C : LContext CoreLParams) (pctx : PolyOpCtx) :
     ∃ d, (⟨[otherTargetCall], callerCtx⟩ : GenStmtResult) ∈
-      SPMF.support (genCallStmtMatch (G := SPMF) octx tvars [] [sigP] C callerCtx d pctx) := by
+      SPMF.support (genCallStmtMatch (G := SPMF) (maxPolyArity := maxPolyArity) octx tvars []
+          [sigP] C callerCtx d pctx) := by
   have hone : ∃ d, (LExpr.const genLoc (.intConst 1) : LExpr') ∈ SPMF.support
-      (genLExpr (G := SPMF) callerCtx.toFVarCtx octx pctx tvars [] d .int) :=
+      (genLExpr (G := SPMF) (maxNumArgs := maxPolyArity) callerCtx.toFVarCtx octx pctx tvars []
+          d .int) :=
     genLExpr_complete_exists _ _ _ _ _ _ _ _ (by exact .const rfl)
       trivial trivial
       ⟨0, .intConst⟩
@@ -430,7 +434,8 @@ theorem otherTargetCall_mem_genCallStmtMatch (C : LContext CoreLParams) (pctx : 
         (annotsKnownIn C.knownTypes) = true := by
       simp [annotsKnownIn]
     exact genCallTail_mem (octx := octx) (tvars := tvars) (immutableVars := [])
-      (pctx := pctx) (C := C) (ctx := callerCtx) (d := d) (s := sigP) (σ := [])
+      (pctx := pctx) (maxPolyArity := maxPolyArity) (C := C) (ctx := callerCtx) (d := d)
+          (s := sigP) (σ := [])
       (T := [(⟨"z", ()⟩, LMonoTy.int)]) hMusable hNodup
       [LExpr.const genLoc (.intConst 1)] [true] (.cons hd .nil) hannots
 

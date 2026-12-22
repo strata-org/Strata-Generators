@@ -30,6 +30,8 @@ freshness properties of `genFreshName`. It then concludes that each generated co
 satisfies `CmdWellTyped`.
 -/
 
+variable {maxPolyArity : Nat}
+
 -- ── The correspondence between a `VarCtx` and a `TContext` ───────────
 
 /-- A `VarCtx` corresponds to a `TContext` when the two agree on each lookup. If `ctx.find?`
@@ -312,7 +314,7 @@ theorem genLExpr_exprWellTyped_of_known {C : LContext CoreLParams} {ts : TypeSco
     {Γ : TContext Unit} (hCorr : VarCtxCorresponds ctx Γ) (hFun : Map.Functional ctx)
     {tvars : List TyIdentifier} {depth : Nat} {τ : LMonoTy} {e : LExpr'}
     (he : e ∈ SPMF.support
-      (genLExpr (G := SPMF) ctx.toFVarCtx octx pctx tvars [] depth τ))
+      (genLExpr (G := SPMF) (maxNumArgs := maxPolyArity) ctx.toFVarCtx octx pctx tvars [] depth τ))
     (hknown : annotsKnownIn C.knownTypes e = true) : ExprWellTyped C Γ.types e τ :=
   ⟨genLExpr_sound ctx.toFVarCtx octx pctx tvars [] depth τ _ e he,
     annotsKnownIn_iff.mp hknown,
@@ -365,15 +367,21 @@ theorem genCmd_support_iff
     (immutableVars : List (Identifier Unit)) (ctx : VarCtx) (depth : Nat)
     (r : GenCmdResult) (pctx : PolyOpCtx := []) (avoid : List String := [])
     (kt : Lambda.KnownTypes := Core.KnownTypes) :
-    r ∈ SPMF.support (genCmd (G := SPMF) octx tvars immutableVars ctx depth pctx avoid kt) ↔
-    (r ∈ SPMF.support (genInitDet (G := SPMF) octx tvars ctx depth depth pctx avoid kt) ∨
+    r ∈ SPMF.support (genCmd (G := SPMF) (maxPolyArity := maxPolyArity) octx tvars immutableVars
+      ctx depth pctx avoid kt) ↔
+    (r ∈ SPMF.support (genInitDet (G := SPMF) (maxPolyArity := maxPolyArity) octx tvars ctx depth
+      depth pctx avoid kt) ∨
      r ∈ SPMF.support (genInitNondet (G := SPMF) tvars ctx depth avoid) ∨
      (∃ h : (ctx.writable immutableVars).length > 0, r ∈ SPMF.support
-       (genSetDet (G := SPMF) octx tvars immutableVars ctx depth h pctx kt)) ∨
+       (genSetDet (G := SPMF) (maxPolyArity := maxPolyArity) octx tvars immutableVars ctx depth h
+         pctx kt)) ∨
      (∃ h : (ctx.writable immutableVars).length > 0, r ∈ SPMF.support (genSetNondet (G := SPMF) immutableVars ctx h)) ∨
-     r ∈ SPMF.support (genAssertCmd (G := SPMF) octx tvars ctx depth pctx kt) ∨
-     r ∈ SPMF.support (genAssumeCmd (G := SPMF) octx tvars ctx depth pctx kt) ∨
-     r ∈ SPMF.support (genCoverCmd (G := SPMF) octx tvars ctx depth pctx kt)) := by
+     r ∈ SPMF.support (genAssertCmd (G := SPMF) (maxPolyArity := maxPolyArity) octx tvars ctx
+       depth pctx kt) ∨
+     r ∈ SPMF.support (genAssumeCmd (G := SPMF) (maxPolyArity := maxPolyArity) octx tvars ctx
+       depth pctx kt) ∨
+     r ∈ SPMF.support (genCoverCmd (G := SPMF) (maxPolyArity := maxPolyArity) octx tvars ctx depth
+       pctx kt)) := by
   simp only [genCmd, mem_support_dite_iff]
   constructor
   · intro hr
@@ -600,11 +608,12 @@ theorem wellKindedTy_of_genLMonoTy {C : LContext CoreLParams} (hC : SimpleTyArit
     expression from `genLExpr`. This claim follows from the structure of the generator, because
     `pickFVar` draws each free variable from `fctx`. `freshNamesDisjointFromExprs_toFVarCtx`
     proves it for `fctx := ctx.toFVarCtx`. -/
-def FreshNamesDisjointFromExprs (fctx : FVarCtx) (octx : OpCtx)
+def FreshNamesDisjointFromExprs (maxPolyArity : Nat) (fctx : FVarCtx) (octx : OpCtx)
     (tvars : List TyIdentifier) (ctx : VarCtx) (depth : Nat)
     (pctx : PolyOpCtx := []) : Prop :=
   ∀ name, VarCtx.isFresh ctx ⟨name, ()⟩ = true →
-    ∀ τ e, e ∈ SPMF.support (genLExpr (G := SPMF) fctx octx pctx tvars [] depth τ) →
+    ∀ τ e, e ∈ SPMF.support (genLExpr (G := SPMF) (maxNumArgs := maxPolyArity) fctx octx pctx
+      tvars [] depth τ) →
       (⟨name, ()⟩ : Identifier Unit) ∉ HasFvars.getFvars (P := Expression) e
 
 /-- Unfolds `genCmd` and its smaller generators and walks a soundness goal over them. One goal is
@@ -614,7 +623,8 @@ macro "walk_genCmd" : tactic => `(tactic| (
   unfold genCmd genInitDet genInitNondet genSetDet genSetNondet genAssertCmd genAssumeCmd genCoverCmd
   dsimp only
   walk [(isSoundFor_self_support (genFreshName _ _)).obs, (isSoundFor_self_support (genLMonoTy _ _)).obs,
-    (isSoundFor_self_support (genLExpr _ _ _ _ _ _ _)).obs, (isSoundFor_self_support genIdentName).obs]))
+    (isSoundFor_self_support (genLExpr _ _ _ _ _ _ _ _)).obs,
+    (isSoundFor_self_support genIdentName).obs]))
 
 /-- **Soundness of `genCmd` at the scopes of a context.** Every command that `genCmd` draws from a
     scope `ctx` is well-typed from the variable scopes of a context `Γ` that agrees with `ctx` to
@@ -628,10 +638,11 @@ theorem genCmd_sound_scopes
     (hops : ExprCtxOk C [] [] octx pctx)
     (hCorr : VarCtxCorresponds ctx Γ)
     (hFun : Map.Functional ctx)
-    (hDisjoint : FreshNamesDisjointFromExprs ctx.toFVarCtx octx tvars ctx depth pctx)
+    (hDisjoint : FreshNamesDisjointFromExprs maxPolyArity ctx.toFVarCtx octx tvars ctx depth pctx)
     (r : GenCmdResult)
     (hr : r ∈ SPMF.support
-      (genCmd (G := SPMF) octx tvars immutableVars ctx depth pctx avoid C.knownTypes)) :
+      (genCmd (G := SPMF) (maxPolyArity := maxPolyArity) octx tvars immutableVars ctx depth pctx
+        avoid C.knownTypes)) :
     CmdWellTyped C Γ.types r.cmd (cmdOutScopes Γ.types r.cmd) := by
   revert r; show IsSoundFor _ _; walk_genCmd
   all_goals try split
@@ -668,10 +679,11 @@ theorem genCmd_sound
     (hops : ExprCtxOk C [] [] octx pctx)
     (hCorr : VarCtxCorresponds ctx Γ)
     (hFun : Map.Functional ctx)
-    (hDisjoint : FreshNamesDisjointFromExprs ctx.toFVarCtx octx tvars ctx depth pctx)
+    (hDisjoint : FreshNamesDisjointFromExprs maxPolyArity ctx.toFVarCtx octx tvars ctx depth pctx)
     (r : GenCmdResult)
     (hr : r ∈ SPMF.support
-      (genCmd (G := SPMF) octx tvars immutableVars ctx depth pctx avoid C.knownTypes)) :
+      (genCmd (G := SPMF) (maxPolyArity := maxPolyArity) octx tvars immutableVars ctx depth pctx
+        avoid C.knownTypes)) :
     ∃ ts', CmdWellTyped C Γ.types r.cmd ts' :=
   ⟨_, genCmd_sound_scopes octx tvars immutableVars ctx depth C Γ hops hCorr hFun hDisjoint r hr⟩
 
@@ -679,10 +691,12 @@ theorem genCmd_sound
 
 /-- The predicate that says that `genLExpr` is complete at every type: the support of the
     generator holds each expression that `HasTypeA` accepts in the empty context. -/
-def GenLExprComplete (fctx : FVarCtx) (octx : OpCtx) (tvars : List TyIdentifier)
+def GenLExprComplete (maxPolyArity : Nat) (fctx : FVarCtx) (octx : OpCtx)
+    (tvars : List TyIdentifier)
     (depth : Nat) : Prop :=
   ∀ τ e, LExpr.HasTypeA (T := LExprParams') [] e τ →
-    e ∈ SPMF.support (genLExpr (G := SPMF) fctx octx [] tvars [] depth τ)
+    e ∈ SPMF.support
+      (genLExpr (G := SPMF) (maxNumArgs := maxPolyArity) fctx octx [] tvars [] depth τ)
 
 /-- `knownOrTrue` keeps an expression whose binder and operator annotations are known. -/
 theorem knownOrTrue_of_known {kt : Lambda.KnownTypes} {e : LExpr'}
@@ -708,7 +722,7 @@ inductive CmdsWellTyped (C : LContext CoreLParams) :
     - the fact that a fresh name equals no free variable of a generated expression, at each
       context that a draw can reach;
     - the agreement of the context of a longer scope with an insertion. -/
-structure GenCmdSoundEnv (octx : OpCtx) (tvars : List TyIdentifier)
+structure GenCmdSoundEnv (maxPolyArity : Nat) (octx : OpCtx) (tvars : List TyIdentifier)
     (depth : Nat) (C : LContext CoreLParams) (pctx : PolyOpCtx := []) where
   /-- Gives the semantic `TContext` for a flat `VarCtx`. -/
   toTCtx : VarCtx → TContext Unit
@@ -719,7 +733,8 @@ structure GenCmdSoundEnv (octx : OpCtx) (tvars : List TyIdentifier)
       an `init` avoids `ctx`. This field therefore holds at each `ctx` with no condition, as
       `freshNamesDisjointFromExprs_toFVarCtx` states. -/
   freshDisjoint :
-    ∀ (ctx : VarCtx), FreshNamesDisjointFromExprs ctx.toFVarCtx octx tvars ctx depth pctx
+    ∀ (ctx : VarCtx),
+      FreshNamesDisjointFromExprs maxPolyArity ctx.toFVarCtx octx tvars ctx depth pctx
   /-- The `TContext` for `ctx.insert x mty` agrees with an insertion into the `TContext` for `ctx`.
       This field is what makes the output context of an `init` command equal to the context that
       `toTCtx` gives for the longer `VarCtx`.
@@ -738,7 +753,8 @@ theorem genCmd_outCtx_cases
     (immutableVars : List (Identifier Unit)) (ctx : VarCtx) (depth : Nat)
     {pctx : PolyOpCtx} {avoid : List String} {kt : Lambda.KnownTypes} (r : GenCmdResult)
     (hr : r ∈ SPMF.support
-      (genCmd (G := SPMF) octx tvars immutableVars ctx depth pctx avoid kt)) :
+      (genCmd (G := SPMF) (maxPolyArity := maxPolyArity) octx tvars immutableVars ctx depth pctx
+        avoid kt)) :
     (r.outCtx = ctx ∧ ∀ ts, cmdOutScopes ts r.cmd = ts) ∨
     ∃ x mty, r.outCtx = ctx.insert x mty ∧
       ∀ ts, cmdOutScopes ts r.cmd = ts.insert x (.forAll [] mty) := by
@@ -757,12 +773,13 @@ theorem genCmd_sound_env
     (octx : OpCtx) (tvars : List TyIdentifier)
     (immutableVars : List (Identifier Unit)) (ctx : VarCtx) (depth : Nat)
     (C : LContext CoreLParams) (pctx : PolyOpCtx) {avoid : List String}
-    (env : GenCmdSoundEnv octx tvars depth C pctx)
+    (env : GenCmdSoundEnv maxPolyArity octx tvars depth C pctx)
     (hops : ExprCtxOk C [] [] octx pctx)
     (hFun : Map.Functional ctx)
     (r : GenCmdResult)
     (hr : r ∈ SPMF.support
-      (genCmd (G := SPMF) octx tvars immutableVars ctx depth pctx avoid C.knownTypes)) :
+      (genCmd (G := SPMF) (maxPolyArity := maxPolyArity) octx tvars immutableVars ctx depth pctx
+        avoid C.knownTypes)) :
     CmdWellTyped C (env.toTCtx ctx).types r.cmd (env.toTCtx r.outCtx).types := by
   refine StrataGenerators.cmdWellTyped_out_equiv
     (genCmd_sound_scopes octx tvars immutableVars ctx depth C (env.toTCtx ctx) hops
@@ -784,7 +801,8 @@ theorem genCmd_outCtx_functional
     (hFun : Map.Functional ctx)
     {kt : Lambda.KnownTypes} (r : GenCmdResult)
     (hr : r ∈ SPMF.support
-      (genCmd (G := SPMF) octx tvars immutableVars ctx depth pctx avoid kt)) :
+      (genCmd (G := SPMF) (maxPolyArity := maxPolyArity) octx tvars immutableVars ctx depth pctx
+        avoid kt)) :
     Map.Functional r.outCtx := by
   revert r; show IsSoundFor _ _; walk_genCmd
   all_goals first
@@ -806,7 +824,8 @@ theorem genCmd_outCtx_wellKinded
     {kt : Lambda.KnownTypes} (r : GenCmdResult)
     {avoid : List String}
     (hr : r ∈ SPMF.support
-      (genCmd (G := SPMF) octx tvars immutableVars ctx depth pctx avoid kt)) :
+      (genCmd (G := SPMF) (maxPolyArity := maxPolyArity) octx tvars immutableVars ctx depth pctx
+        avoid kt)) :
     ∀ ty ∈ r.outCtx.values, C.WellKindedTy ty := by
   revert r; show IsSoundFor _ _; walk_genCmd
   all_goals first
@@ -821,18 +840,19 @@ theorem genCmds_sound
     (octx : OpCtx) (tvars : List TyIdentifier)
     (immutableVars : List (Identifier Unit)) (ctx : VarCtx) (depth : Nat) (n : Nat)
     (C : LContext CoreLParams)
-    (env : GenCmdSoundEnv octx tvars depth C) {avoid : List String}
+    (env : GenCmdSoundEnv maxPolyArity octx tvars depth C) {avoid : List String}
     (hops : ExprCtxOk C [] [] octx [])
     (hFun : Map.Functional ctx)
     (result : List (Cmd Expression) × VarCtx)
     (hr : result ∈ SPMF.support
-      (genCmds (G := SPMF) octx tvars immutableVars ctx depth n avoid C.knownTypes)) :
+      (genCmds (G := SPMF) (maxPolyArity := maxPolyArity) octx tvars immutableVars ctx depth n
+        avoid C.knownTypes)) :
     CmdsWellTyped C (env.toTCtx ctx).types result.1 (env.toTCtx result.2).types := by
   induction n generalizing ctx result with
   | zero => simp only [genCmds, genCmdsWith, mem_support_pure_iff] at hr; subst hr; exact .nil _
   | succ n ih =>
     revert result; show IsSoundFor _ _; rw [IsSoundFor.iff_obs, genCmds, genCmdsWith]
-    walk [(isSoundFor_self_support (genCmd _ _ _ _ _ _ _ _)).obs,
+    walk [(isSoundFor_self_support (genCmd _ _ _ _ _ _ _ _ _)).obs,
       (isSoundFor_self_support (genCmdsWith _ _ n)).obs]
     exact .cons _ _ _ _ _ (genCmd_sound_env octx tvars immutableVars ctx depth C [] env hops hFun _ ‹_›)
       (ih _ (genCmd_outCtx_functional octx [] tvars immutableVars ctx depth hFun _ ‹_›) _ ‹_›)

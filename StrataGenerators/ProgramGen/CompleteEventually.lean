@@ -12,8 +12,9 @@ declaration step of a trace is reachable at every large enough bound, the whole 
 by `genProgram … b` for *some* `b`.
 
 Every premise of a declaration-extension lemma asks a bound to be *large enough*, so it suffices to
-look at the `Bounds` values whose numeric fields all equal one number `N`
-(`Bounds.uniform N fam allBody`).
+look at `Bounds.uniform N fam allBody cap`, whose numeric fields other than the arity cap `cap` all
+equal one number `N`. The families, the body flag and the cap stay fixed along a trace; one cap is
+enough because a program has finitely many polymorphic schemes.
 "At every large enough bound" is then `Eventually` over `N`, and the steps of a trace combine
 through `Eventually.and`.
 
@@ -29,9 +30,10 @@ open StrataGenerators StrataGenerators.Procedure StrataGenerators.Stmt.SpecCompl
 
 namespace ProgramGen
 
-/-- The `Bounds` value whose numeric fields are all `N`, with the derived-operator families `fam`
-    and the body flag `allBody`. -/
-def Bounds.uniform (N : Nat) (fam : DerivedOpFamilies) (allBody : Bool) : Bounds where
+/-- The `Bounds` value whose numeric fields are all `N`, except the arity cap `cap` of polymorphic
+    operators, with the derived-operator families `fam` and the body flag `allBody`. -/
+def Bounds.uniform (N : Nat) (fam : DerivedOpFamilies) (allBody : Bool) (cap : Nat) :
+    Bounds where
   maxTyConArity := N
   maxAliasTyParams := N
   tySize := N
@@ -50,6 +52,7 @@ def Bounds.uniform (N : Nat) (fam : DerivedOpFamilies) (allBody : Bool) : Bounds
   maxStmtSeqLen := N
   derivedFamilies := fam
   allBodyPolyOps := allBody
+  maxPolyArity := cap
 
 -- ── Declaration-extension lemmas, at every large enough uniform bound ───────
 
@@ -74,7 +77,7 @@ theorem genNonRecursiveArgTy_eventually_of_datatypePool {baseTypes : BaseTys}
   exact ⟨size, fun _ hn => DatatypeGen.genArgTy_mono _ hsize hn⟩
 
 section steps
-variable {fam : DerivedOpFamilies} {allBody : Bool} {s : GenState}
+variable {fam : DerivedOpFamilies} {allBody : Bool} {cap : Nat} {s : GenState}
 
 /-- An abstract type under a fresh, allowed name that the context accepts is a step of
     `genDeclStep` at every large enough uniform bound. -/
@@ -83,7 +86,7 @@ theorem extendAbstract_eventually {nm : String} {ar : Nat} {C' : LContext CoreLP
     (hnmAllowed : isAllowedName nm = true)
     (hC : s.C.addKnownTypeWithError { name := nm, metadata := ar } default = .ok C') :
     Eventually fun N => (([mkAbstractTypeDecl nm ar]), s.addAbstract nm ar C') ∈
-      SPMF.support (genDeclStep (G := SPMF) s (Bounds.uniform N fam allBody)) :=
+      SPMF.support (genDeclStep (G := SPMF) s (Bounds.uniform N fam allBody cap)) :=
   (le_eventually ar).mono fun _ h =>
     genDeclStep_complete_of_mem (.inl (genDeclAbstract_complete hnm hnmAllowed h hC))
 
@@ -105,21 +108,21 @@ theorem extendAlias_eventually {nm : String} {tyParams : List TyIdentifier} {bod
                    { typeArgs := (LMonoTy.freeVars body).uniq, name := nm, type := body }
                      :: s.Γ.aliases }
           reserved := nm :: s.reserved }) ∈ SPMF.support
-          (genDeclStep (G := SPMF) s (Bounds.uniform N fam allBody)) :=
+          (genDeclStep (G := SPMF) s (Bounds.uniform N fam allBody cap)) :=
   ((le_eventually tyParams.length).and hbody).mono fun _ ⟨h₁, h₂⟩ =>
     genDeclStep_complete_of_mem (.inr (.inl
       (genDeclAlias_complete hnm hnmAllowed h₁ hparams h₂ hallowed)))
 
-/-- An axiom under a fresh, allowed name, whose boolean expression `genLExpr` eventually reaches
-    over the state's operators `s.octx` and `s.pctx`, is a step of `genDeclStep` at every large
-    enough uniform bound. -/
+/-- An axiom under a fresh, allowed name, whose boolean expression `genLExpr` at the arity cap
+    `cap` eventually reaches over the ground operators of `s.octx` and the schemes of `s.pctx`, is
+    a step of `genDeclStep` at every large enough uniform bound. -/
 theorem extendAxiom_eventually {nm : String} {e : PExpr}
     (hnm : nm ∈ SPMF.support (DatatypeGen.genFreshName (G := SPMF) s.reserved))
     (hnmAllowed : isAllowedName nm = true)
     (he : Eventually fun d => e ∈ SPMF.support
-      (genLExpr (G := SPMF) [] (opsOver [] s.octx) s.pctx [] [] d .bool)) :
+      (genLExpr (G := SPMF) [] (opsOver [] s.octx) s.pctx [] [] d .bool (maxNumArgs := cap))) :
     Eventually fun N => (([mkAxiomDecl nm e]), { s with reserved := nm :: s.reserved }) ∈
-      SPMF.support (genDeclStep (G := SPMF) s (Bounds.uniform N fam allBody)) :=
+      SPMF.support (genDeclStep (G := SPMF) s (Bounds.uniform N fam allBody cap)) :=
   he.mono fun _ h =>
     genDeclStep_complete_of_mem (.inr (.inr (.inl (genDeclAxiom_complete hnm hnmAllowed h))))
 
@@ -141,7 +144,7 @@ theorem extendDistinct_eventually {nm : String} {τ : LMonoTy} {constNames : Lis
     Eventually fun N => ((constNames.map (mkConstantDecl · τ) ++
           [mkDistinctDecl nm (distinctElems τ constNames)]),
         { s₁ with reserved := constNames ++ nm :: s.reserved }) ∈
-      SPMF.support (genDeclStep (G := SPMF) s (Bounds.uniform N fam allBody)) :=
+      SPMF.support (genDeclStep (G := SPMF) s (Bounds.uniform N fam allBody cap)) :=
   (hτ.and (le_eventually constNames.length)).mono fun _ ⟨h₁, h₂⟩ =>
     genDeclStep_complete_of_mem (.inr (.inr (.inr (.inl
       (genDeclDistinct_complete hnm hnmAllowed h₁ hτAllowed (le_max_of_le_right h₂) hconsts
@@ -164,46 +167,48 @@ theorem extendDatatype_eventually {block : MutualDatatype Unit} {C' : LContext C
                  octx := OpCtx.ofList (adtDerivedOps block fam ++ s.octx.ops)
                  pctx := adtDerivedPolyOps block fam ++ s.pctx
                  derivedPctx := adtDerivedPolyOps block fam ++ s.derivedPctx }) ∈
-      SPMF.support (genDeclStep (G := SPMF) s (Bounds.uniform N fam allBody)) :=
+      SPMF.support (genDeclStep (G := SPMF) s (Bounds.uniform N fam allBody cap)) :=
   hblock.mono fun _ h => genDeclStep_complete_of_mem (.inr (.inr (.inr (.inr (.inl
     (genDeclDatatype_complete h hnamesAllowed hC))))))
 
-/-- A procedure that `genProcedure` eventually reaches over the state's operators and
-    `s.bodyPctx allBody`, under a fresh, allowed name, is a step of `genDeclStep` at every large
-    enough uniform bound. -/
+/-- A procedure under a fresh, allowed name that `genProcedure` at the arity cap `cap` eventually
+    reaches over the state's operators and `s.bodyPctx allBody` is a step of `genDeclStep` at every
+    large enough uniform bound. -/
 theorem extendProcedure_eventually {proc : Procedure} {nm : String}
     (hproc : Eventually fun N => proc ∈ SPMF.support
       (StrataGenerators.Procedure.genProcedure (G := SPMF) s.octx s.procs s.C s.Γ N N
-        (s.bodyPctx allBody) (maxStmtSeqLen := N)))
+        (s.bodyPctx allBody) (maxStmtSeqLen := N) (maxPolyArity := cap)))
     (hname : proc.header.name = ⟨nm, ()⟩)
     (hnm : nm ∈ SPMF.support (DatatypeGen.genFreshName (G := SPMF) s.reserved))
     (hnmAllowed : isAllowedName nm = true) :
     Eventually fun N => ([.proc proc .empty], procStepState s proc nm) ∈
-      SPMF.support (genDeclStep (G := SPMF) s (Bounds.uniform N fam allBody)) :=
+      SPMF.support (genDeclStep (G := SPMF) s (Bounds.uniform N fam allBody cap)) :=
   hproc.mono fun _ h => genDeclStep_complete_of_mem (.inr (.inr (.inr (.inr (.inr (.inr (.inl
     (genDeclProcedure_complete h hname hnm hnmAllowed))))))))
 
-/-- A non-recursive function without a measure that `genFunction` eventually reaches over the
-    state's monomorphic operators and `s.bodyPctx allBody`, under a fresh, allowed name, and that
-    the context accepts, is a step of `genDeclStep` at every large enough uniform bound. -/
+/-- A non-recursive function without a measure that `genFunction` at the arity cap `cap`
+    eventually reaches over the state's monomorphic operators and `s.bodyPctx allBody`, under a
+    fresh, allowed name, and that the context accepts, is a step of `genDeclStep` at every large
+    enough uniform bound. -/
 theorem extendFunction_eventually {nm : String} {func : Function} {s' : GenState}
     (hfunc : Eventually fun d => func ∈ SPMF.support (genFunction (G := SPMF) [] s.octx d
-      (s.bodyPctx allBody) (fun _ => false) s.dtCons))
+      (s.bodyPctx allBody) (fun _ => false) s.dtCons (maxPolyArity := cap)))
     (hname : func.name = ⟨nm, ()⟩) (hnonrec : func.isRecursive = false)
     (hmeasure : func.measure = none)
     (hnm : nm ∈ SPMF.support (DatatypeGen.genFreshName (G := SPMF) s.reserved))
     (hnmAllowed : isAllowedName nm = true)
     (hreg : s.registerFuncs [func] = some s') :
     Eventually fun N => ([.func func .empty], { s' with reserved := nm :: s.reserved }) ∈
-      SPMF.support (genDeclStep (G := SPMF) s (Bounds.uniform N fam allBody)) :=
+      SPMF.support (genDeclStep (G := SPMF) s (Bounds.uniform N fam allBody cap)) :=
   hfunc.mono fun _ h => genDeclStep_complete_of_mem (.inr (.inr (.inr (.inr (.inr (.inl
     (genDeclFunction_complete h hname hnonrec hmeasure hnm hnmAllowed hreg)))))))
 
 /-- A nonempty block of recursive functions without `inline` attributes, under fresh names, whose
-    signatures `genFuncSig` eventually reaches and whose parts `genFuncParts` eventually reaches
-    over the monomorphic operators of the state that registers the signatures, the schemes of the
-    polymorphic signatures and `s.bodyPctx allBody`, is a step of `genDeclStep` at every large
-    enough uniform bound when the context accepts the signatures and the functions. -/
+    signatures `genFuncSig` eventually reaches and whose parts `genFuncParts` at the arity cap `cap`
+    eventually reaches over the monomorphic operators of the state that registers the signatures,
+    the schemes of the polymorphic signatures and `s.bodyPctx allBody`, is a step of `genDeclStep`
+    at every large enough uniform bound when the context accepts the signatures and the
+    functions. -/
 theorem extendRecFuncBlock_eventually {names : List String} {funcs : List Function}
     {sStub s₁ : GenState}
     (hlen : 1 ≤ names.length)
@@ -217,12 +222,12 @@ theorem extendRecFuncBlock_eventually {names : List String} {funcs : List Functi
     (hparts : ∀ f ∈ funcs, Eventually fun d => f ∈ SPMF.support (genFuncParts (G := SPMF)
       (pure true) [] sStub.octx d
       ((funcs.map funcStub).filterMap funcPolyOpEntry ++ s.bodyPctx allBody)
-      s.dtCons (funcStub f)))
+      s.dtCons (funcStub f) (maxPolyArity := cap)))
     (hnoInline : ∀ f ∈ funcs, ∀ a ∈ f.attr, a ≠ .inline)
     (hreg : s.registerFuncs funcs = some s₁) :
     Eventually fun N =>
       ([.recFuncBlock funcs .empty], { s₁ with reserved := names ++ s.reserved }) ∈
-        SPMF.support (genDeclStep (G := SPMF) s (Bounds.uniform N fam allBody)) :=
+        SPMF.support (genDeclStep (G := SPMF) s (Bounds.uniform N fam allBody cap)) :=
   ((le_eventually names.length).and ((Eventually.forall_mem funcs hsigs).and
     (Eventually.forall_mem funcs hparts))).mono fun _ ⟨h₁, h₂, h₃⟩ =>
     genDeclStep_complete_of_mem (.inr (.inr (.inr (.inr (.inr (.inr (.inr
@@ -239,39 +244,40 @@ def traceFinal : GenState → List (List Decl × GenState) → GenState
   | _, (_, s') :: rest => traceFinal s' rest
 
 /-- Each step of the trace, from the state the previous step leaves, is reachable by
-    `genDeclStep` at every large enough uniform bound with the families `fam` and the body flag
-    `allBody`. -/
-def TraceReach (fam : DerivedOpFamilies) (allBody : Bool) :
+    `genDeclStep` at every large enough uniform bound with the families `fam`, the body flag
+    `allBody` and the arity cap `cap`. -/
+def TraceReach (fam : DerivedOpFamilies) (allBody : Bool) (cap : Nat) :
     GenState → List (List Decl × GenState) → Prop
   | _, [] => True
   | s, (ds, s') :: rest =>
       (Eventually fun N =>
-        (ds, s') ∈ SPMF.support (genDeclStep (G := SPMF) s (Bounds.uniform N fam allBody))) ∧
-      TraceReach fam allBody s' rest
+        (ds, s') ∈ SPMF.support (genDeclStep (G := SPMF) s (Bounds.uniform N fam allBody cap))) ∧
+      TraceReach fam allBody cap s' rest
 
 /-- **The fold, at every large enough uniform bound.** A trace whose steps are each eventually
     reachable is, as a whole, eventually reachable by `genDeclsFold`. -/
-theorem genDeclsFold_complete_eventually (fam : DerivedOpFamilies) (allBody : Bool) :
-    ∀ (steps : List (List Decl × GenState)) (s : GenState), TraceReach fam allBody s steps →
+theorem genDeclsFold_complete_eventually (fam : DerivedOpFamilies) (allBody : Bool) (cap : Nat) :
+    ∀ (steps : List (List Decl × GenState)) (s : GenState), TraceReach fam allBody cap s steps →
       Eventually fun N => ((steps.map Prod.fst).flatten, traceFinal s steps) ∈
-        SPMF.support (genDeclsFold (G := SPMF) s (Bounds.uniform N fam allBody) steps.length)
+        SPMF.support (genDeclsFold (G := SPMF) s (Bounds.uniform N fam allBody cap) steps.length)
   | [], s, _ => .of_forall fun _ => by
     simp [traceFinal, genDeclsFold]
   | (ds, s') :: rest, s, ⟨h, hrest⟩ =>
-    (h.and (genDeclsFold_complete_eventually fam allBody rest s' hrest)).mono fun _ ⟨h₁, h₂⟩ => by
-      simpa [traceFinal] using genDeclsFold_cons_complete h₁ h₂
+    (h.and (genDeclsFold_complete_eventually fam allBody cap rest s' hrest)).mono
+      fun _ ⟨h₁, h₂⟩ => by
+        simpa [traceFinal] using genDeclsFold_cons_complete h₁ h₂
 
 /-- **Whole-program completeness, for some `Bounds`.** If each declaration step of a trace
-    from `initState` is reachable at every large enough uniform bound with the families `fam` and
-    the body flag `allBody`, then `genProgram` reaches the program of the trace's declarations at
-    some `b : Bounds` with those families and that flag. -/
-theorem genProgram_complete_eventually (fam : DerivedOpFamilies) (allBody : Bool)
-    (steps : List (List Decl × GenState)) (h : TraceReach fam allBody initState steps) :
-    ∃ b : Bounds, b.derivedFamilies = fam ∧ b.allBodyPolyOps = allBody ∧
+    from `initState` is reachable at every large enough uniform bound with the families `fam`, the
+    body flag `allBody` and the arity cap `cap`, then `genProgram` reaches the program of the
+    trace's declarations at some `b : Bounds` with those families, that flag and that cap. -/
+theorem genProgram_complete_eventually (fam : DerivedOpFamilies) (allBody : Bool) (cap : Nat)
+    (steps : List (List Decl × GenState)) (h : TraceReach fam allBody cap initState steps) :
+    ∃ b : Bounds, b.derivedFamilies = fam ∧ b.allBodyPolyOps = allBody ∧ b.maxPolyArity = cap ∧
       ({ decls := (steps.map Prod.fst).flatten } : Program) ∈
         SPMF.support (genProgram (G := SPMF) steps.length b) := by
-  obtain ⟨N, hN⟩ := genDeclsFold_complete_eventually fam allBody steps initState h
-  exact ⟨Bounds.uniform N fam allBody, rfl, rfl,
+  obtain ⟨N, hN⟩ := genDeclsFold_complete_eventually fam allBody cap steps initState h
+  exact ⟨Bounds.uniform N fam allBody cap, rfl, rfl, rfl,
     genProgram_complete_of_fold (hN N (Nat.le_refl N))⟩
 
 end ProgramGen

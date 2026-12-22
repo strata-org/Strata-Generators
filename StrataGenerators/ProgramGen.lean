@@ -168,6 +168,9 @@ structure Bounds where
       state (`GenState.pctx`) rather than only from the derived schemes of datatypes
       (`GenState.derivedPctx`). Turning it on makes sampling a body much slower. -/
   allBodyPolyOps : Bool := false
+  /-- The most arguments that the type scheme of a polymorphic operator may have for a generated
+      expression to use it, fully or partly applied. -/
+  maxPolyArity : Nat := defaultMaxPolyArity
   deriving Inhabited
 
 /-- The polymorphic operators that a function or procedure body draws from: every scheme of the
@@ -239,7 +242,7 @@ def genDeclAlias [Gen G] (s : GenState) (b : Bounds) : G StepResult := do
 /-- Generate an axiom declaration (Bool expression) and emit it. Context/scope
     unchanged. -/
 def genDeclAxiom [Gen G] (s : GenState) (b : Bounds) : G StepResult := do
-  let (decl, name) ← genAxiom s.octx s.pctx s.reserved b.exprDepth
+  let (decl, name) ← genAxiom s.octx s.pctx s.reserved b.exprDepth b.maxPolyArity
   pure ([decl], { s with reserved := name :: s.reserved })
 
 /-- Generate a datatype block and, if `addMutualBlock` accepts it, emit it and
@@ -489,7 +492,7 @@ def genDeclDistinct [Gen G] (s : GenState) (b : Bounds) : G StepResult := do
     function. -/
 def genDeclFunction [Gen G] (s : GenState) (b : Bounds) : G StepResult := do
   let func₀ ← genFunction [] s.octx b.funcDepth (s.bodyPctx b.allBodyPolyOps) (fun _ => false)
-    s.dtCons
+    s.dtCons b.maxPolyArity
   let name ← genDeclName s.reserved
   let func := { func₀ with name := ⟨name, ()⟩, isRecursive := false, measure := none }
   match s.registerFuncs [func] with
@@ -514,7 +517,8 @@ def genDeclRecFuncBlock [Gen G] (s : GenState) (b : Bounds) : G StepResult := do
   | none => pure ([], s)
   | some sStub =>
     let pctx := stubs.filterMap funcPolyOpEntry ++ s.bodyPctx b.allBodyPolyOps
-    let drawn ← stubs.mapM (genFuncParts (pure true) [] sStub.octx b.funcDepth pctx s.dtCons)
+    let drawn ← stubs.mapM
+      (genFuncParts (pure true) [] sStub.octx b.funcDepth pctx s.dtCons · b.maxPolyArity)
     let funcs := drawn.map dropInline
     match s.registerFuncs funcs with
     | none => pure ([], s)
@@ -532,7 +536,7 @@ def genDeclRecFuncBlock [Gen G] (s : GenState) (b : Bounds) : G StepResult := do
 def genDeclProcedure [Gen G] (s : GenState) (b : Bounds) : G StepResult := do
   let proc₀ ← genProcedure s.octx s.procs s.C s.Γ b.procSize b.procLen
     (s.bodyPctx b.allBodyPolyOps)
-    (maxStmtSeqLen := b.maxStmtSeqLen)
+    (maxStmtSeqLen := b.maxStmtSeqLen) (maxPolyArity := b.maxPolyArity)
   let name ← genDeclName s.reserved
   let proc := { proc₀ with header := { proc₀.header with name := ⟨name, ()⟩ } }
   let M := commonPrefix proc.header.inputs proc.header.outputs

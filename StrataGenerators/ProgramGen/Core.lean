@@ -201,11 +201,12 @@ def genAlias [Gen G] (baseTypes : BaseTys) (tyCons : TyCons)
 
 /-- Generate an axiom declaration: a fresh name and a `bool`-typed expression with no free
     variable. An axiom has no type parameter, so the expression draws only on the ground operators
-    (`opsOver`) and on every scheme of `pctx`. -/
+    (`opsOver`) and on the schemes of `pctx` with at most `maxPolyArity` arguments. -/
 def genAxiom [Gen G] (octx : OpCtx) (pctx : PolyOpCtx)
-    (reserved : List String) (depth : Nat) : G (Decl × String) := do
+    (reserved : List String) (depth : Nat)
+    (maxPolyArity : Nat := defaultMaxPolyArity) : G (Decl × String) := do
   let name ← genDeclName reserved
-  let e ← genLExpr [] (opsOver [] octx) pctx [] [] depth .bool
+  let e ← genLExpr [] (opsOver [] octx) pctx [] [] depth .bool (maxNumArgs := maxPolyArity)
   pure (mkAxiomDecl name e, name)
 
 /-! ## Distinct generation
