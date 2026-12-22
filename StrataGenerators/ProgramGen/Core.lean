@@ -310,19 +310,14 @@ def classifyDerivedOp (block : MutualDatatype Unit) (name : String) : DerivedOpF
   else if name.endsWith Lambda.unsafeDestructorSuffix then .unsafeAccessor
   else .accessor
 
-/-- Which derived families to admit into the operator vocabulary.
+/-- Which families of derived functions to admit into the operator vocabulary.
 
-    The eliminator is excluded by default. Its type quantifies over a
-    result variable from `freshTypeArgs`, and the target type puts no condition on that variable, so `IndirPoly`
-    must *sample* it. Its arguments for the cases are also higher order, because it takes one lambda for each
-    constructor of the whole block, and the expression generator can rarely fill such an argument. It is also not
-    one of the three families that the documentation of the language describes, and the four families here are
-    exactly those. -/
+    The eliminator is excluded by default. Its case arguments are higher order (one lambda for
+    each constructor of the whole block), which the expression generator can rarely fill, and
+    the target type fixes only its own result variable, so `IndirPoly` must sample the result
+    variables of the other datatypes of the block. The other four families are the
+    constructors, the testers, and the safe and unsafe field accessors. -/
 structure DerivedOpFamilies where
-  /-- Whether expressions may call the eliminators of a datatype. Off by default (see
-      `DerivedOpFamilies`): default runs then call no eliminator. `genProgram_complete` covers
-      programs that call an eliminator, at bounds with `elim := true`, and
-      `genProgram_complete_noElim` covers the default families for programs that call none. -/
   elim : Bool := false
   constr : Bool := true
   tester : Bool := true

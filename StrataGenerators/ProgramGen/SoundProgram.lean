@@ -261,7 +261,7 @@ theorem genDeclProcedure_sound (P : Program) {s : GenState} {b : Bounds}
   have hops : ExprCtxOk s.C [] [] s.octx (s.bodyPctx b.allBodyPolyOps) :=
     hinv.exprCtx.restrict (fun _ hp => absurd hp List.not_mem_nil) (fun _ hp => hp)
       (fun _ hp => GenState.mem_bodyPctx hp)
-  have hpolys : ∀ nm bvs body, (nm, LTy.forAll bvs body) ∈ (s.bodyPctx b.allBodyPolyOps) →
+  have hpolys : ∀ nm bvs body, (nm, LTy.forAll bvs body) ∈ s.bodyPctx b.allBodyPolyOps →
       ∀ v ∈ LMonoTy.freeVars body, v ∈ bvs := by
     intro nm bvs body hm
     exact hinv.polysClosed nm bvs body (GenState.mem_bodyPctx hm)

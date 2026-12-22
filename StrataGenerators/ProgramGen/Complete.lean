@@ -160,8 +160,7 @@ theorem genDeclAxiom_complete {s : GenState} {b : Bounds} {nm : String} {e : PEx
 /-! ## Extending the state with a function -/
 
 /-- The function step reaches every non-recursive function with no measure that `genFunction`
-    reaches, under a fresh, allowed name, when the context registers it. `genFunction_complete`
-    gives the membership in `genFunction`'s support. -/
+    reaches, under a fresh, allowed name, when the context registers it. -/
 theorem genDeclFunction_complete {s : GenState} {b : Bounds} {nm : String} {func : Function}
     {s' : GenState}
     (hfunc : func ∈ SPMF.support (genFunction (G := SPMF) [] s.octx b.funcDepth
@@ -192,8 +191,7 @@ def procStepState (s : GenState) (proc : Procedure) (nm : String) : GenState :=
                       O := proc.header.outputs.drop M.length } :: s.procs }
 
 /-- The procedure step reaches every procedure that `genProcedure` reaches at the bounds of `b`,
-    under a fresh, allowed name. `genProcedure_complete` gives the membership in `genProcedure`'s
-    support. -/
+    under a fresh, allowed name. -/
 theorem genDeclProcedure_complete {s : GenState} {b : Bounds} {proc : Procedure} {nm : String}
     (hproc : proc ∈ SPMF.support (StrataGenerators.Procedure.genProcedure (G := SPMF) s.octx s.procs
       s.C s.Γ b.procSize b.procLen (s.bodyPctx b.allBodyPolyOps)
@@ -225,7 +223,8 @@ theorem dropInline_of_noInline {f : Function} (h : ∀ a ∈ f.attr, a ≠ .inli
 /-- The recursive-function-block step reaches a block of non-inline members whose names
     `genDeclNames` reaches, whose stubs `genFuncSig` reaches with formals named after no function
     of the context and no member, whose stubs and members the context accepts, and whose parts
-    `genFuncParts` reaches against the stubs' context and schemes. -/
+    `genFuncParts` reaches against the stubs' context, the stubs' schemes and the schemes that a
+    body of `s` draws from. -/
 theorem genDeclRecFuncBlock_complete {s : GenState} {b : Bounds} {names : List String}
     {funcs : List Function} {sStub s₁ : GenState}
     (hlen : 1 ≤ names.length) (hlenMax : names.length ≤ max 1 b.maxRecFuncs)

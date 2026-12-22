@@ -45,12 +45,12 @@ generator*, and it adds the claims that a fixed set of examples cannot reach.
 
 ## Why a generated program is a real input, and why it needs no type check first
 
-The pass reads the instantiation of a call from the type annotation that the typechecker puts on the `.op`
-node, and that is why the pipeline runs it after the phase for the typechecker. A generated program already
-carries that annotation. `genIndirPolyCore` builds an `.op` node with the instantiation inside its
-annotation, and `ProgramGen` registers each *declared* polymorphic function into the polymorphic
-context that an axiom, and a body under `Bounds.allBodyPolyOps`, draws from. Therefore a generated
-program can call a generated polymorphic function at a ground instantiation.
+The pass reads the instantiation of a call from the type annotation that the typechecker puts on
+the `.op` node, and that is why the pipeline runs it after the phase for the typechecker. A
+generated program already carries that annotation. `genIndirPolyCore` builds an `.op` node with the
+instantiation inside its annotation, and `ProgramGen` registers each *declared* polymorphic function
+into the polymorphic context of the state. Therefore a generated program can call a generated
+polymorphic function at a ground instantiation.
 
 The pass therefore runs on a draw directly. That fact matters, because `Program.typeCheck` rejects a large
 part of the generated programs, for three reasons that the module docstring of `ProgramGen/Shrink` gives. A
@@ -81,25 +81,26 @@ it says nothing when the premise is empty, and it reports no counterexample ther
 A property below says nothing about the pass when the draw reaches no specialization. Three facts about the
 generator, and none of them is a defect in it, keep a default draw away from the pass:
 
-* `ProgramGen.funcPolyOpEntry` registers a declared polymorphic function into the polymorphic context of
-  the state, and `genAxiom` is the **one** generator at the default bounds that reads that
-  context. The body of a function and of a procedure reads the context of the schemes that a
-  datatype derives, unless `Bounds.allBodyPolyOps` is on. Therefore an axiom is the one place
-  that can call a generated polymorphic *function*.
-* The default runner draws few declarations, and an axiom is one of six kinds of declaration at the weight
-  1. Therefore a draw often holds no axiom at all.
+* `ProgramGen.funcPolyOpEntry` registers a declared polymorphic function into the polymorphic
+  context of the state. At the default bounds, where `Bounds.allBodyPolyOps` is off, a function or
+  procedure body reads only the schemes that a datatype derives and, in a block of recursive
+  functions, the schemes of that block. Therefore an axiom is the one place that can call a
+  polymorphic function declared earlier; a member of a recursive block can also call the
+  polymorphic members of its own block.
+* The default runner draws few declarations, and each step of `genDeclStep` picks an axiom at the
+  weight 1 out of 15. Therefore a draw often holds no axiom at all.
 * `processTopDecls` seeds its list of the work from each procedure, each axiom, each `distinct` declaration
   and each *monomorphic* function. A reference inside the body of a polymorphic function is reachable only
   through another declaration, so it cannot start a specialization on its own.
 
-Two things follow for a caller that registers these properties. First, report the coverage: register
-`monoSpecializationCount` as an axis of a Tyche panel or as a `Diagnostic`, so that a run says how often it
-reached the pass. `monoReachedPass` is the same measurement as a `Bool`. Second, a draw that reaches the
-pass needs a *tuned* generator, and not the default one. A larger number of declarations, through
-`TestDecl.forAll` with an explicit `PropertyRunner`, raises the chance of a draw that holds an axiom and a
-polymorphic function together. `Bounds.allBodyPolyOps` gives function and procedure bodies the full
-polymorphic context, and not the derived schemes only, which makes a call to a declared polymorphic
-function an ordinary event. It is off by default, because it makes sampling a body much slower.
+Two things follow for a caller that registers these properties. First, report the coverage:
+register `monoSpecializationCount` as an axis of a Tyche panel or as a `Diagnostic`, so that a run
+says how often it reached the pass. `monoReachedPass` is the same measurement as a `Bool`. Second, a
+draw that reaches the pass needs a *tuned* generator, and not the default one. A larger number of
+declarations, through `TestDecl.forAll` with an explicit `PropertyRunner`, raises the chance of a
+draw that holds an axiom and a polymorphic function together. Turning `Bounds.allBodyPolyOps` on
+gives function and procedure bodies the full polymorphic context, which makes a call to a declared
+polymorphic function an ordinary event.
 
 ## What each group of predicates claims
 

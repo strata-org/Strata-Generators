@@ -661,11 +661,9 @@ structure Inv (s : GenState) : Prop where
   /-- The context declares no rigid type variables: top-level declarations never
       introduce any, and only a procedure body checks under rigid type variables. -/
   rigidNil : s.C.rigidTypeVars = []
-  /-- No applied constructor in the threaded pool is named `"arrow"`. At the
-      default pool this was the `decide`-able `defaultTyCons_ne_arrow`; with
-      a growing pool it must be carried, since
-      `genMutuallyRecursiveDatatypes_MutualADTWF` needs it. Re-established at each
-      abstract step from `arrowReserved` plus the drawn name's freshness. -/
+  /-- No applied type constructor of the pool is named `"arrow"`, which the well-formedness of a
+      drawn datatype block needs. An abstract-type step keeps it, because `"arrow"` is reserved
+      and the new name is fresh. -/
   tyConsNeArrow : ∀ kc ∈ s.tyCons, kc.1 ≠ "arrow"
   /-- Every datatype name the context knows is reserved. Needed by the
       abstract-type step: a freshly drawn name is then absent from

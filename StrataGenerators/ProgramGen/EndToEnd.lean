@@ -20,13 +20,13 @@ import Strata.Languages.Core.Typing.Props.TypingSpecProps
 /-!
 # End-to-end completeness of the whole-program generator
 
-`genProgram_complete` says that every well-typed program inside the generator's scope is reachable
-by `genProgram` for some number of declarations and some bounds. `genProgram_complete_noElim`
-says the same at the default families of derived operators, for a program that calls no
-eliminator (`NoElimCalls`), and `genProgram_complete_allBodyPolyOps` covers bodies that call any
-polymorphic function. `InGeneratorScope` lists, one field per feature, the well-typed programs
-that the generator cannot produce. A field can be relaxed by extending the generator and its
-completeness lemmas.
+`genProgram_complete` says that every well-typed program with well-formed declared names, inside
+the generator's scope with `Bounds.allBodyPolyOps` on (`InGeneratorScopeAt true`), is reachable by
+`genProgram` for some number of declarations and some bounds. `genProgram_complete_default` says
+the same at the default flags of `Bounds`, for a program in `InGeneratorScope` (the scope with
+`allBodyPolyOps` off) that calls no eliminator. `InGeneratorScopeAt` gathers the limits of the
+generator, one field for the program as a whole and one per kind of declaration or term. A limit
+can be relaxed by extending the generator and its completeness lemmas.
 
 Properties that follow from the typing (`ProgramWellTyped`, `ProgramNamesWF`) are not fields. The
 proof derives them.
@@ -408,15 +408,16 @@ def elimFuncNames (ds : List Decl) : List String :=
 def CallsNoElim (P : Program) (e : Expression.Expr) : Prop :=
   exprAllSub (fun s => ∀ o, exprSpine s = (some o, 0) → o ∉ elimFuncNames P.decls) e
 
-/-- No expression of the program calls an eliminator of one of its datatypes. -/
+/-- No expression of a function, a procedure contract or body, an axiom or a `distinct` group calls
+    an eliminator of a datatype of the program. -/
 def NoElimCalls (P : Program) : Prop :=
   BodyExprs P (fun _ e => CallsNoElim P e) ∧ TopExprs P (CallsNoElim P)
 
-/-- The families of derived operators of a datatype that the completeness trace offers to later
-    declarations: every family, with the eliminators exactly when `elim` holds. -/
+/-- Every family of derived operators of a datatype, with the eliminators only when `elim`
+    holds. -/
 def famOf (elim : Bool) : DerivedOpFamilies := { elim := elim }
 
-/-- The families of derived operators of every datatype, eliminators included. -/
+/-- Every family of derived operators of a datatype, eliminators included. -/
 def allFamilies : DerivedOpFamilies := famOf true
 
 /-- The type schemes of the polymorphic functions of the program: those of the factory, the derived
@@ -625,13 +626,10 @@ structure StatementScope (P : Program) : Prop where
     Statements.AllSub (fun s => ∀ ty, stmtInitTy s = some ty →
       SimpleTy p.header.typeArgs ty) (procStmts p)
 
-/-- In a function or procedure, the only polymorphic functions used are derived functions of
-    datatypes, except that a member of a block of recursive functions may also use a polymorphic
-    function of its own block. For example a procedure body calling `Sequence.length` or a
-    declared polymorphic function, and a plain function calling an earlier polymorphic function,
-    are well typed and never produced at the default bounds, since bodies then draw polymorphic
-    operators only from the derived schemes of datatypes and the signatures of their own recursive
-    block. -/
+/-- In every function and procedure, each polymorphic function used is a derived function of a
+    datatype or, in a member of a block of recursive functions, a function of that block. For
+    example a procedure body calling `Sequence.length`, or a function calling an earlier declared
+    polymorphic function, does not satisfy this. -/
 def BodyPolyOpsDerived (P : Program) : Prop :=
   (∀ d ∈ P.decls, ∀ f ∈ declFuncs d, ∀ e ∈ f.toLFunc.exprs,
     PolyOpsDerivedOr P (recBlockPoly d) e) ∧
@@ -640,8 +638,7 @@ def BodyPolyOpsDerived (P : Program) : Prop :=
     Statements.AllSub (fun s => ∀ e ∈ stmtExprs s, PolyOpsDerivedOr P (fun _ => False) e)
       (procStmts p))
 
-/-- Limits of the generator on expressions. The flag `allBody` says whether bodies draw from
-    every polymorphic operator (`Bounds.allBodyPolyOps`). -/
+/-- Limits of the generator on expressions, at `Bounds.allBodyPolyOps = allBody`. -/
 structure ExpressionScope (allBody : Bool) (P : Program) : Prop where
   /-- Every expression has the shape the generator draws: binders are unnamed, annotations are
       present and simple, metadata is the generator's, string literals use its alphabet, and the
@@ -659,8 +656,8 @@ structure ExpressionScope (allBody : Bool) (P : Program) : Prop where
       polymorphic operator only from schemes with at most three arguments, however many of them
       the use applies. -/
   polyOpArity : BodyExprs P (fun _ e => PolyOpArityOk P e) ∧ TopExprs P (PolyOpArityOk P)
-  /-- Unless bodies draw from every polymorphic operator, they use only derived polymorphic
-      functions of datatypes and those of their own recursive block. -/
+  /-- With `allBody` off, bodies use only derived polymorphic functions of datatypes and those of
+      their own recursive block. -/
   bodyPolyOpsDerived : allBody = false → BodyPolyOpsDerived P
   /-- An application of a function with type parameters, to `n` arguments, is instantiated at
       simple types: the annotation of the head operator is `a₁ → … → aₙ → r` with `r` simple over
@@ -672,9 +669,9 @@ structure ExpressionScope (allBody : Bool) (P : Program) : Prop where
     BodyExprs P (fun tvars e => PolyInstSimpleOver P tvars e) ∧
       TopExprs P (PolyInstSimpleOver P [])
 
-/-- The well-typed programs that the generator can produce when bodies draw from every polymorphic
-    operator exactly when `allBody` holds: the programs that none of the limits of the generator
-    excludes. Each field gathers the limits on one kind of declaration or term. -/
+/-- The well-typed programs that the generator can produce at `Bounds.allBodyPolyOps = allBody`:
+    those that none of its limits excludes. Each field gathers the limits on one kind of
+    declaration or term. -/
 structure InGeneratorScopeAt (allBody : Bool) (P : Program) : Prop where
   /-- Limits on the program as a whole. -/
   program : ProgramScope P
@@ -689,13 +686,11 @@ structure InGeneratorScopeAt (allBody : Bool) (P : Program) : Prop where
   /-- Limits on expressions. -/
   expressions : ExpressionScope allBody P
 
-/-- The well-typed programs that the generator can produce when bodies draw polymorphic
-    operators only from the derived schemes of datatypes (`Bounds.allBodyPolyOps` off, its
-    default). -/
+/-- The well-typed programs that the generator can produce with `Bounds.allBodyPolyOps` off. -/
 abbrev InGeneratorScope (P : Program) : Prop := InGeneratorScopeAt false P
 
-/-- Bodies use only derived polymorphic functions and those of their own recursive block, unless
-    they draw from every polymorphic operator. -/
+/-- Within the expression limits, either `allBody` holds or bodies use only derived polymorphic
+    functions and those of their own recursive block. -/
 theorem ExpressionScope.bodyPolyOps {P : Program} (h : ExpressionScope allBody P) :
     allBody = true ∨ BodyPolyOpsDerived P := by
   cases allBody with
@@ -770,8 +765,7 @@ structure StateAgrees (fam : DerivedOpFamilies) (done : List (List Decl))
   pctx : ∀ p, p ∈ s.pctx ↔ p ∈ corePolyOps ∨
     (∃ block md, Decl.type (.data block) md ∈ done.flatten ∧ p ∈ adtDerivedPolyOps block fam) ∨
     ∃ f ∈ done.flatten.flatMap declFuncs, funcPolyOpEntry f = some p
-  /-- The derived polymorphic operators are those of the datatypes, which bodies draw from at the
-      default bounds. -/
+  /-- The derived polymorphic operators are those of the datatypes. -/
   derivedPctx : ∀ p, p ∈ s.derivedPctx ↔
     ∃ block md, Decl.type (.data block) md ∈ done.flatten ∧ p ∈ adtDerivedPolyOps block fam
   /-- The callable procedures are the procedures of the declarations. -/
@@ -809,7 +803,7 @@ structure StepSetup (elim allBody : Bool) (P : Program) (done : List (List Decl)
   programNames : ProgramNamesWF programContext P
   /-- The program is inside the generator's scope. -/
   scope : InGeneratorScopeAt allBody P
-  /-- The program calls no eliminator, unless the trace offers eliminators. -/
+  /-- Unless `elim` holds, the program calls no eliminator. -/
   elimOk : elim = true ∨ NoElimCalls P
 
 /-- The group sits right after the earlier steps in the program. -/
@@ -934,18 +928,17 @@ theorem exists_stepGroups (P : Program) (h : TypeScope P) :
 
 /-! ### The procedure step -/
 
-/-- The scope facts of one expression: it is generated, the type schemes of the polymorphic
-    functions it uses have at most three arguments, its polymorphic operators are derived
-    operators of datatypes or satisfy `blk` unless `allBody` holds, they are at simple
-    instances, and it calls no eliminator unless `elim` holds. -/
+/-- The scope facts of one expression: it has the shape the generator draws, the type schemes of
+    the polymorphic functions it uses have at most three arguments, those functions are at simple
+    instances and, unless `allBody` holds, are derived functions of datatypes or satisfy `blk`,
+    and, unless `elim` holds, it calls no eliminator. -/
 def ExprInScopeWith (elim allBody : Bool) (P : Program) (blk : String → Prop)
     (tvars : List TyIdentifier) (e : Expression.Expr) : Prop :=
   ExprShaped tvars e ∧ PolyOpArityOk P e ∧ (allBody = true ∨ PolyOpsDerivedOr P blk e) ∧
     PolyInstSimpleOver P tvars e ∧ (elim = true ∨ CallsNoElim P e)
 
-/-- The scope facts of one expression outside a recursive block: unless `allBody` holds, its
-    polymorphic operators are derived operators of datatypes, and it calls no eliminator unless
-    `elim` holds. -/
+/-- The scope facts of one expression outside a recursive block, where no function of a block
+    is allowed in place of a derived one. -/
 def ExprInScope (elim allBody : Bool) (P : Program) (tvars : List TyIdentifier)
     (e : Expression.Expr) : Prop :=
   ExprInScopeWith elim allBody P (fun _ => False) tvars e
@@ -961,15 +954,21 @@ theorem ExprInScopeWith.mono {P : Program} {blk blk' : String → Prop}
   · exact Or.inl hd
   · exact Or.inr (h o hb)
 
-/-- An expression that calls no eliminator, unless the trace offers eliminators, names at each
-    operator a function that is offered or is no eliminator of a datatype of the program. -/
+/-- If a flag holds or a property holds at every subexpression of `e`, then at every
+    subexpression of `e` the flag or the property holds. -/
+private theorem exprAllSub_flag_or {b : Bool} {p : Expression.Expr → Prop} {e : Expression.Expr}
+    (h : b = true ∨ exprAllSub p e) : exprAllSub (fun s => b = true ∨ p s) e := by
+  rcases h with htrue | hp
+  · exact exprAllSub_of_forall (fun _ => Or.inl htrue) e
+  · exact exprAllSub_mono (fun _ hs => Or.inr hs) e hp
+
+/-- If `elim` holds or the expression calls no eliminator, then at each operator of the
+    expression `elim` holds or the operator names no eliminator of a datatype of the program. -/
 theorem exprAllSub_elimAllowed {P : Program} {e : Expression.Expr}
     (h : elim = true ∨ CallsNoElim P e) :
     exprAllSub (fun s => ∀ o, exprSpine s = (some o, 0) →
-      elim = true ∨ o ∉ elimFuncNames P.decls) e := by
-  rcases h with htrue | hno
-  · exact exprAllSub_of_forall (fun _ _ _ => Or.inl htrue) e
-  · exact exprAllSub_mono (fun _ hs' o ho => Or.inr (hs' o ho)) e hno
+      elim = true ∨ o ∉ elimFuncNames P.decls) e :=
+  exprAllSub_mono (fun _ hs o ho => hs.imp id fun hno => hno o ho) e (exprAllSub_flag_or h)
 
 /-- A name that a declaration of the step introduces is not the name of any declaration of an
     earlier step, since the declared names of the program are distinct. -/
@@ -1458,8 +1457,7 @@ theorem mem_factoryPolyOps_of_lookup {F : Factory CoreLParams} {nm : String}
 theorem allFamilies_admits (k : DerivedOpFamily) : allFamilies.admits k = true := by
   cases k <;> rfl
 
-/-- Every derived scheme of a block that the families of the trace admit, the all-families
-    selection admits too. -/
+/-- A derived scheme of a block under the families `famOf elim` is one under all families too. -/
 theorem mem_adtDerivedPolyOps_allFamilies {block : MutualDatatype Unit} {p : String × LTy}
     (h : p ∈ adtDerivedPolyOps block (famOf elim)) : p ∈ adtDerivedPolyOps block allFamilies := by
   unfold adtDerivedPolyOps at h ⊢
@@ -1475,8 +1473,8 @@ theorem mem_elimFuncNames {ds : List Decl} {block : MutualDatatype Unit} {md : M
     (h : nm ∈ block.map fun dt => (Lambda.elimFuncName dt).name) : nm ∈ elimFuncNames ds :=
   List.mem_flatMap.mpr ⟨_, hd, h⟩
 
-/-- The families of the trace admit the derived function `nm` of `block` when they offer
-    eliminators or `nm` names no eliminator of the block. -/
+/-- The families `famOf elim` admit the derived function `nm` of `block` when `elim` holds or
+    `nm` names no eliminator of the block. -/
 theorem famOf_admits {block : MutualDatatype Unit} {nm : String}
     (hallow : elim = true ∨ nm ∉ block.map fun dt => (Lambda.elimFuncName dt).name) :
     (famOf elim).admits (classifyDerivedOp block nm) = true := by
@@ -1491,8 +1489,9 @@ theorem famOf_admits {block : MutualDatatype Unit} {nm : String}
     repeat' split
     all_goals rfl
 
-/-- A derived function of a block with type parameters has its scheme among the derived schemes
-    of the block. -/
+/-- A derived function of a block that has type parameters has its scheme among the derived
+    schemes of the block under the families `famOf elim`, unless it is an eliminator of the block
+    and `elim` is false. -/
 theorem mem_adtDerivedPolyOps_of_lookup {block : MutualDatatype Unit} {F : Factory CoreLParams}
     {nm : String} {f : LFunc CoreLParams} (hF : blockDerivedFactory block = some F)
     (hFf : F[nm]? = some f) (hxs : f.typeArgs ≠ [])
@@ -1506,12 +1505,53 @@ theorem mem_adtDerivedPolyOps_of_lookup {block : MutualDatatype Unit} {F : Facto
     List.isEmpty_eq_false_iff.mpr hxs
   simp only [famOf_admits hallow, polySchemeVars, hnonempty, Bool.not_false, Bool.and_self]
 
-/-- The monomorphic operator entry that a function of the context has: it is an entry of the
-    factory of Core, a derived operator of a datatype block of `ds`, or the entry of a function
-    that `ds` declares. -/
+/-- A derived function of a datatype block that is named as an eliminator of the block has type
+    parameters: an eliminator quantifies over one result type variable for each datatype of the
+    block. -/
+private theorem typeArgs_ne_nil_of_elim_lookup {block : MutualDatatype Unit}
+    {F : Factory CoreLParams} {nm : String} {f : LFunc CoreLParams}
+    (hF : blockDerivedFactory block = some F) (hFf : F[nm]? = some f)
+    (hm : nm ∈ block.map fun dt => (Lambda.elimFuncName dt).name) : f.typeArgs ≠ [] := by
+  obtain ⟨dt, hdt, hdtn⟩ := List.mem_map.mp hm
+  obtain ⟨i, hi⟩ := List.mem_iff_getElem?.mp hdt
+  have hgen : @Lambda.genBlockFactory LExprParams' _ instInhabitedPUnit _ _ block = .ok F := by
+    unfold blockDerivedFactory at hF
+    cases hres : @Lambda.genBlockFactory LExprParams' _ instInhabitedPUnit _ _ block with
+    | error _ =>
+      rw [hres] at hF
+      simp [Except.toOption] at hF
+    | ok G =>
+      rw [hres] at hF
+      simp only [Except.toOption, Option.some.injEq] at hF
+      rw [hF]
+  have hlt : i < (Lambda.elimFuncs (T := LExprParams') block default).length := by
+    simp only [Lambda.elimFuncs, List.length_mapIdx]
+    exact (List.getElem?_eq_some_iff.1 hi).1
+  have hfe := List.getElem?_eq_getElem hlt
+  have hne : block.isEmpty = false := List.isEmpty_eq_false_iff.mpr (List.ne_nil_of_mem hdt)
+  simp only [Lambda.genBlockFactory, hne, Bool.false_eq_true, ↓reduceIte,
+    Lambda.FactoryG.tryAddAll] at hgen
+  rw [← Array.foldlM_toList] at hgen
+  obtain ⟨-, hnew, -⟩ := foldlM_tryPush_lookup _ _ F hgen
+  have hlook := hnew _ (Array.mem_toList_iff.mpr (List.mem_toArray.mpr (List.mem_append_left _
+    (List.mem_append_left _ (List.mem_append_left _ (List.mem_append_left _
+      (List.getElem_mem hlt)))))))
+  obtain ⟨d, hd, hname, -⟩ := getElem?_elimFuncs hfe
+  rw [hi] at hd
+  cases hd
+  rw [hname, hdtn, hFf, Option.some.injEq] at hlook
+  rw [hlook]
+  simp only [Lambda.elimFuncs, List.getElem_mapIdx]
+  intro hnil
+  have hlen := elimRetTyVars_length block
+  rw [(List.append_eq_nil_iff.mp hnil).1, List.length_nil] at hlen
+  exact List.ne_nil_of_mem hdt (List.eq_nil_of_length_eq_zero hlen.symm)
+
+/-- A function without type parameters that has an origin among `ds` has its monomorphic operator
+    entry among the entries of the factory of Core, the derived operators of a datatype block of
+    `ds` under `famOf elim`, or the entries of the functions that `ds` declares. -/
 theorem OriginOf.opEntry {ds : List Decl} {nm : String} {f : LFunc CoreLParams}
-    (hor : OriginOf ds nm f) (hname : f.name.name = nm) (hxs : f.typeArgs = [])
-    (hallow : elim = true ∨ nm ∉ elimFuncNames ds) :
+    (hor : OriginOf ds nm f) (hname : f.name.name = nm) (hxs : f.typeArgs = []) :
     (nm, LMonoTy.mkArrow' f.output (f.inputs.map Prod.snd)) ∈ coreMonoOps.ops ∨
     (∃ block md, Decl.type (.data block) md ∈ ds ∧
       (nm, LMonoTy.mkArrow' f.output (f.inputs.map Prod.snd)) ∈ adtDerivedOps block (famOf elim)) ∨
@@ -1522,8 +1562,9 @@ theorem OriginOf.opEntry {ds : List Decl} {nm : String} {f : LFunc CoreLParams}
   · refine Or.inr (Or.inl ⟨block, md, hd, ?_⟩)
     unfold adtDerivedOps
     rw [hF]
-    exact List.mem_filter.mpr ⟨mem_factoryOps_of_lookup hFf,
-      famOf_admits (hallow.imp id fun hnot hm => hnot (mem_elimFuncNames hd hm))⟩
+    have hnotElim : nm ∉ block.map fun dt => (Lambda.elimFuncName dt).name :=
+      fun hm => typeArgs_ne_nil_of_elim_lookup hF hFf hm hxs
+    exact List.mem_filter.mpr ⟨mem_factoryOps_of_lookup hFf, famOf_admits (Or.inr hnotElim)⟩
   · refine Or.inr (Or.inr ⟨g, hg, ?_⟩)
     subst hgf
     have hxs' : g.typeArgs = [] := hxs
@@ -1531,9 +1572,10 @@ theorem OriginOf.opEntry {ds : List Decl} {nm : String} {f : LFunc CoreLParams}
     simp only [funcOpEntry, funcCurriedTy, hxs', hname', List.isEmpty_nil, if_true]
     rfl
 
-/-- The polymorphic operator entry that a function of the context has: it is an entry of the
-    factory of Core, a derived scheme of a datatype block of `ds`, or the entry of a function that
-    `ds` declares. -/
+/-- A function with type parameters that has an origin among `ds`, and that is no eliminator of
+    `ds` unless `elim` holds, has its polymorphic operator entry among the entries of the factory
+    of Core, the derived schemes of a datatype block of `ds` under `famOf elim`, or the entries of
+    the functions that `ds` declares. -/
 theorem OriginOf.polyEntry {ds : List Decl} {nm : String} {f : LFunc CoreLParams}
     (hor : OriginOf ds nm f) (hname : f.name.name = nm) (hxs : f.typeArgs ≠ [])
     (hallow : elim = true ∨ nm ∉ elimFuncNames ds) :
@@ -1571,8 +1613,7 @@ theorem OriginOf.polyEntry {ds : List Decl} {nm : String} {f : LFunc CoreLParams
 theorem StateAgrees.monoOps_of_origin {done : List (List Decl)} {C : LContext CoreLParams}
     {s : GenState} (hag : StateAgrees (famOf elim) done C s) (hfun : FuncOrigin done.flatten C)
     {nm : String} {f : LFunc CoreLParams} {body : LMonoTy} (S : Lambda.Subst)
-    (hf : C.functions[nm]? = some f) (hty : f.type = .ok (.forAll [] body))
-    (hallow : elim = true ∨ nm ∉ elimFuncNames done.flatten) :
+    (hf : C.functions[nm]? = some f) (hty : f.type = .ok (.forAll [] body)) :
     (nm, LMonoTy.subst S body) ∈ s.octx.ops ∧ LMonoTy.freeVars body = [] := by
   obtain ⟨⟨hsig, hclosed⟩, hor⟩ := hfun nm f hf
   rw [hsig] at hty
@@ -1587,13 +1628,13 @@ theorem StateAgrees.monoOps_of_origin {done : List (List Decl)} {C : LContext Co
   have hname : f.name.name = nm := (Lambda.Factory.getElem?_eq_some_iff_mem_toArray.mp hf).2
   refine ⟨?_, hfree⟩
   rw [LMonoTy.subst_ground S body hfree, hag.octx, ← hbody]
-  rcases hor.opEntry hname hxs hallow with h | ⟨block, md, hd, h⟩ | ⟨g, hg, h⟩
+  rcases hor.opEntry hname hxs with h | ⟨block, md, hd, h⟩ | ⟨g, hg, h⟩
   · exact Or.inl h
   · exact Or.inr (Or.inl ⟨block, md, hd, h⟩)
   · exact Or.inr (Or.inr ⟨g, hg, h⟩)
 
-/-- A function of the context with type parameters has its scheme among the polymorphic operators
-    of the state. -/
+/-- A function of the context with type parameters, which is no eliminator unless `elim` holds,
+    has its scheme among the polymorphic operators of the state. -/
 theorem StateAgrees.pctx_of_origin {done : List (List Decl)} {C : LContext CoreLParams}
     {s : GenState} (hag : StateAgrees (famOf elim) done C s) (hfun : FuncOrigin done.flatten C)
     {nm : String} {f : LFunc CoreLParams} {xs : List TyIdentifier} {body : LMonoTy}
@@ -1712,8 +1753,8 @@ theorem StepSetup.elimAllowed_done {P : Program} {done : List (List Decl)} {g : 
   obtain ⟨d, hd, hdm⟩ := List.mem_flatMap.mp hm
   exact List.mem_flatMap.mpr ⟨d, hs.mem_program (List.mem_append_left _ hd), hdm⟩
 
-/-- A function of the context with type parameters, whose name is that of a derived function of
-    the program, has its scheme among the derived schemes of the state. -/
+/-- A function of the context with type parameters, named as a derived function of the program and
+    no eliminator unless `elim` holds, has its scheme among the derived schemes of the state. -/
 theorem StepSetup.derivedPctx_of_lookup {P : Program} {done : List (List Decl)} {g : List Decl}
     {C C' : LContext CoreLParams} {s : GenState} (hs : StepSetup elim allBody P done g C C' s)
     {nm : String}
@@ -1746,11 +1787,9 @@ theorem StepSetup.derivedPctx_of_lookup {P : Program} {done : List (List Decl)} 
 /-! ### The shared expression core -/
 
 /-- The generator contexts `fctx`, `octx` and `pctx` offer what the typing context `C` and the
-    variable scopes `ts` declare: every variable of `ts` at its type, every instance of a
-    function of `C` whose type scheme has no parameter as a monomorphic operator, and every
-    function of `C` whose scheme has parameters, among those named by `offered`, as a polymorphic
-    operator with that scheme. Only functions named by `allowed` need be operators of `octx` or
-    `pctx`. -/
+    variable scopes `ts` declare: every variable of `ts` at its type, every instance of a function
+    of `C` without type parameters as a monomorphic operator, and every function of `C` with type
+    parameters that `offered` and `allowed` admit as a polymorphic operator with its scheme. -/
 structure GenCtxAgrees (C : LContext CoreLParams) (ts : TypeScopes) (fctx : FVarCtx)
     (octx : OpCtx) (pctx : PolyOpCtx) (offered allowed : String → Prop) : Prop where
   /-- A variable declared at a monotype is a variable of `fctx` at that type. -/
@@ -1758,9 +1797,10 @@ structure GenCtxAgrees (C : LContext CoreLParams) (ts : TypeScopes) (fctx : FVar
     ts.find? x = some (.forAll [] ann) → (x.name, ann) ∈ fctx
   /-- A function without type parameters is an operator of `octx` at its type. -/
   monoOps : ∀ (nm : String) (f : LFunc CoreLParams) (body : LMonoTy) (S : Lambda.Subst),
-    allowed nm → C.functions[nm]? = some f → f.type = .ok (.forAll [] body) →
+    C.functions[nm]? = some f → f.type = .ok (.forAll [] body) →
       (nm, LMonoTy.subst S body) ∈ octx.ops
-  /-- An offered function with type parameters is an operator of `pctx` with its scheme. -/
+  /-- A function with type parameters that both `offered` and `allowed` admit is an operator of
+      `pctx` with its scheme. -/
   polyOps : ∀ (nm : String) (f : LFunc CoreLParams) (xs : List TyIdentifier) (body : LMonoTy),
     C.functions[nm]? = some f → f.type = .ok (.forAll xs body) → xs ≠ [] → offered nm →
       allowed nm → (nm, LTy.forAll xs body) ∈ pctx
@@ -1770,11 +1810,11 @@ structure GenCtxAgrees (C : LContext CoreLParams) (ts : TypeScopes) (fctx : FVar
   /-- The operator context holds an operator, so the context has a generable type. -/
   opsNonempty : octx.ops ≠ []
 
-/-- Every free variable and operator of an expression that the generator contexts agree with is
-    drawable at each depth above the depth of the expression, when every operator it names is
-    allowed. A free variable is one of `fctx`. An
-    operator is one of `octx`, or, when it names a function with type parameters that is offered, a
-    polymorphic leaf of `pctx` at its own annotation. -/
+/-- Every free variable and operator of an expression that names only allowed operators, over
+    generator contexts that agree with the typing context, is drawable at each depth above the
+    depth of the expression. A free variable is one of `fctx`. An operator is one of `octx`, or,
+    when it names a function with type parameters that is offered, a polymorphic leaf of `pctx` at
+    its own annotation. -/
 theorem allVarsInCtxP_of_scope {C : LContext CoreLParams} {ts : TypeScopes} {fctx : FVarCtx}
     {octx : OpCtx} {pctx : PolyOpCtx} {offered allowed : String → Prop}
     (hag : GenCtxAgrees C ts fctx octx pctx offered allowed) {tv : List TyIdentifier} {n : Nat}
@@ -1818,7 +1858,7 @@ theorem allVarsInCtxP_of_scope {C : LContext CoreLParams} {ts : TypeScopes} {fct
     · subst hxs
       left
       rw [hS]
-      exact hag.monoOps o.name f body S (hallow o.name rfl) hf hft
+      exact hag.monoOps o.name f body S hf hft
     · right
       refine ⟨hd, ?_⟩
       have hoffo : offered o.name := hoff o.name rfl ⟨f, xs, body, hf, hft, hxs⟩
@@ -1888,11 +1928,11 @@ theorem allVarsInCtxP_of_scope {C : LContext CoreLParams} {ts : TypeScopes} {fct
       exact Or.inr h
 
 /-- **The shared expression core.** A well-typed expression of the generator's shape, at any type
-    including a datatype or an abstract type, over variables and operators that the generator
-    contexts offer, and every operator of which is allowed, is reached by `genLExpr` at every
-    large enough depth. The expression is drawn
-    from `genLExprBase`: a variable comes from `fctx`, an operator from `octx` or, when it names an
-    offered function with type parameters, from `pctx` at its own annotation. -/
+    including a datatype or an abstract type, that names only allowed operators and uses variables
+    and operators that the generator contexts offer, is reached by `genLExpr` at every large enough
+    depth. The expression is drawn from `genLExprBase`: a variable comes from `fctx`, an operator
+    from `octx` or, when it names an offered function with type parameters, from `pctx` at its own
+    annotation. -/
 theorem eventually_genLExpr_of_scope {C : LContext CoreLParams} {ts : TypeScopes}
     {fctx : FVarCtx} {octx : OpCtx} {pctx : PolyOpCtx} {offered allowed : String → Prop}
     (hag : GenCtxAgrees C ts fctx octx pctx offered allowed) {tv : List TyIdentifier}
@@ -1942,10 +1982,10 @@ theorem exprAllSub_offered_of_derived {P : Program} {C : LContext CoreLParams}
   · exact hoff o (hs' o ho hpn)
   · exact hoff o (Or.inl hdv)
 
-/-- An expression whose polymorphic functions are all derived or allowed by `blk`, unless `allBody`
-    holds, over a context whose functions with type parameters are named or derived, uses only
-    offered functions with type parameters when every function is offered under `allBody` and every
-    derived function and every function allowed by `blk` is offered. -/
+/-- Every function with type parameters that an expression names is offered, over a context whose
+    functions with type parameters all belong to the program, when every derived function and
+    every function satisfying `blk` is offered, every function is offered if `allBody` holds, and
+    otherwise the expression uses only polymorphic functions that are derived or satisfy `blk`. -/
 theorem exprAllSub_offered_of_body {P : Program} {C : LContext CoreLParams}
     {offered blk : String → Prop} (hC : PolyFuncsNamed P C)
     (hoff : ∀ o, (allBody = true ∨ o ∈ derivedFuncNames P) ∨ blk o → offered o)
@@ -1956,8 +1996,7 @@ theorem exprAllSub_offered_of_body {P : Program} {C : LContext CoreLParams}
         offered o) e := by
   rcases hder with htrue | hder
   · exact exprAllSub_of_forall (fun _ o _ _ => hoff o (Or.inl (Or.inl htrue))) e
-  · exact exprAllSub_offered_of_derived hC
-      (fun o ho => hoff o (ho.imp_left Or.inr)) hder
+  · exact exprAllSub_offered_of_derived hC (fun o ho => hoff o (ho.imp_left Or.inr)) hder
 
 /-- The polymorphic operators of the state's derived context are schemes of the program. -/
 theorem StepSetup.derivedPctx_subset {P : Program} {done : List (List Decl)} {g : List Decl}
@@ -2030,11 +2069,10 @@ theorem mem_opsOver_of_closed {tvars : List TyIdentifier} {octx : OpCtx} {p : St
 theorem StepSetup.monoOps_over {P : Program} {done : List (List Decl)} {g : List Decl}
     {C C' : LContext CoreLParams} {s : GenState} (hs : StepSetup elim allBody P done g C C' s)
     (tvars : List TyIdentifier) {nm : String} {f : LFunc CoreLParams} {body : LMonoTy}
-    (S : Lambda.Subst) (hf : C.functions[nm]? = some f) (hty : f.type = .ok (.forAll [] body))
-    (hallow : elim = true ∨ nm ∉ elimFuncNames P.decls) :
+    (S : Lambda.Subst) (hf : C.functions[nm]? = some f) (hty : f.type = .ok (.forAll [] body)) :
     (nm, LMonoTy.subst S body) ∈ (opsOver tvars s.octx).ops := by
   obtain ⟨hfun, -⟩ := hs.funcsOk
-  obtain ⟨hmem, hfree⟩ := hs.agrees.monoOps_of_origin hfun S hf hty (hs.elimAllowed_done hallow)
+  obtain ⟨hmem, hfree⟩ := hs.agrees.monoOps_of_origin hfun S hf hty
   refine mem_opsOver_of_closed hmem ?_
   rw [LMonoTy.subst_ground S body hfree]
   exact hfree
@@ -2066,9 +2104,9 @@ theorem StepSetup.bodyPctx_subset {P : Program} {done : List (List Decl)} {g : L
     ∀ p ∈ s.bodyPctx allBody, p ∈ polyOpSchemes P := fun p hp =>
   (List.mem_append.mp (GenState.mem_bodyPctx hp)).elim (hs.pctx_subset p) (hs.derivedPctx_subset p)
 
-/-- A function of the context with type parameters, named by an allowed name, has its scheme among
-    the polymorphic operators that a body of the state draws from, when bodies draw from every
-    polymorphic operator or the name is that of a derived function of the program. -/
+/-- A function of the context with type parameters has its scheme among the polymorphic operators
+    that a body of the state draws from, when `allBody` holds or the function is a derived function
+    of the program, and the function is no eliminator unless `elim` holds. -/
 theorem StepSetup.bodyPctx_of_lookup {P : Program} {done : List (List Decl)} {g : List Decl}
     {C C' : LContext CoreLParams} {s : GenState} (hs : StepSetup elim allBody P done g C C' s)
     {nm : String} {f : LFunc CoreLParams} {xs : List TyIdentifier} {body : LMonoTy}
@@ -2104,7 +2142,7 @@ theorem StepSetup.genCtxAgrees_proc {P : Program} {done : List (List Decl)} {g :
   obtain ⟨hfun, -⟩ := hs.funcsOk
   exact
     { fvars := sigFctx_of_scopes hts
-      monoOps := fun _ _ _ S hal hf hty => hs.monoOps_over tvars S hf hty hal
+      monoOps := fun _ _ _ S hf hty => hs.monoOps_over tvars S hf hty
       polyOps := fun _ _ _ _ hf hty hxs hoff hal => hs.bodyPctx_of_lookup hf hty hxs hoff hal
       polyClosed := hs.bodyPctx_closed
       opsNonempty := hs.opsOver_ne_nil _ }
@@ -2122,7 +2160,7 @@ theorem StepSetup.genCtxAgrees_func {P : Program} {done : List (List Decl)} {g :
   obtain ⟨hfun, -⟩ := hs.funcsOk
   exact
     { fvars := funcFctx_of_scopes hfw.inputsNodup
-      monoOps := fun _ _ _ S hal hf hty => hs.monoOps_over f.typeArgs S hf hty hal
+      monoOps := fun _ _ _ S hf hty => hs.monoOps_over f.typeArgs S hf hty
       polyOps := fun _ _ _ _ hf hty hxs hoff hal => hs.bodyPctx_of_lookup hf hty hxs hoff hal
       polyClosed := hs.bodyPctx_closed
       opsNonempty := hs.opsOver_ne_nil _ }
@@ -2137,7 +2175,7 @@ theorem StepSetup.genCtxAgrees_axiom {P : Program} {done : List (List Decl)} {g 
   exact
     { fvars := fun x ann hfind => by
         simp only [Strata.Util.HMaps.find?, reduceCtorEq] at hfind
-      monoOps := fun _ _ _ S hal hf hty => hs.monoOps_over [] S hf hty hal
+      monoOps := fun _ _ _ S hf hty => hs.monoOps_over [] S hf hty
       polyOps := fun _ _ _ _ hf hty hxs _ hal =>
         hs.agrees.pctx_of_origin hfun hf hty hxs (hs.elimAllowed_done hal)
       polyClosed := fun nm xs body hp => hs.agrees.pctx_closed hfun hcon nm xs body hp
@@ -2438,7 +2476,18 @@ theorem alphabetOkEList_of_scope {tv : List TyIdentifier} : ∀ (ss : List State
     ⟨alphabetOkE_of_scope s hn.1 hi.1, alphabetOkEList_of_scope ss hn.2 hi.2⟩
 end
 
-/-- The expressions of every statement of a body of the procedure are in the generator's scope. -/
+/-- If a flag holds or every expression of every statement of `ss` meets a condition, then every
+    expression of every statement of `ss` meets the condition or the flag holds. -/
+private theorem stmtExprs_flag_or {b : Bool} {R : Expression.Expr → Prop} {ss : List Statement}
+    (h : b = true ∨ Statements.AllSub (fun s => ∀ e ∈ stmtExprs s, R e) ss) :
+    Statements.AllSub (fun s => ∀ e ∈ stmtExprs s, b = true ∨ R e) ss := by
+  rcases h with htrue | hall
+  · exact Statements.AllSub.of_forall (fun _ _ _ => Or.inl htrue) _
+  · exact Statements.AllSub.mono (fun _ ht e he => Or.inr (ht e he)) _ hall
+
+/-- In a program inside the generator's scope at `allBodyPolyOps = allBody` that calls no
+    eliminator unless `elim` holds, every expression that a statement of a procedure body draws
+    by value meets the scope facts of an expression over the procedure's type parameters. -/
 theorem stmtValueExprs_inScope {P : Program} {p : Procedure} {md : MetaData Expression}
     (hscope : InGeneratorScopeAt allBody P) (helim : elim = true ∨ NoElimCalls P)
     (hmem : Decl.proc p md ∈ P.decls) :
@@ -2447,17 +2496,10 @@ theorem stmtValueExprs_inScope {P : Program} {p : Procedure} {md : MetaData Expr
       (procStmts p) := by
   have h1 := (hscope.expressions.generatedExprs.1.2 p md hmem).2
   have h2 := (hscope.expressions.polyOpArity.1.2 p md hmem).2
-  have h3 : Statements.AllSub (fun s => ∀ e ∈ stmtExprs s,
-      allBody = true ∨ PolyOpsDerivedOr P (fun _ => False) e) (procStmts p) := by
-    rcases hscope.expressions.bodyPolyOps with htrue | hbody
-    · exact Statements.AllSub.of_forall (fun _ _ _ => Or.inl htrue) _
-    · exact Statements.AllSub.mono (fun _ ht e he => Or.inr (ht e he)) _ (hbody.2 p md hmem).2
+  have h3 := stmtExprs_flag_or
+    (hscope.expressions.bodyPolyOps.imp id fun hbody => (hbody.2 p md hmem).2)
   have h4 := (hscope.expressions.polyInstSimple.1.2 p md hmem).2
-  have h5 : Statements.AllSub (fun s => ∀ e ∈ stmtExprs s, elim = true ∨ CallsNoElim P e)
-      (procStmts p) := by
-    rcases helim with htrue | hno
-    · exact Statements.AllSub.of_forall (fun _ _ _ => Or.inl htrue) _
-    · exact Statements.AllSub.mono (fun _ ht e he => Or.inr (ht e he)) _ (hno.1.2 p md hmem).2
+  have h5 := stmtExprs_flag_or (helim.imp id fun hno => (hno.1.2 p md hmem).2)
   refine Statements.AllSub.mono (fun t ht e he => ?_) _ (Statements.AllSub.and _
     (Statements.AllSub.and _ (Statements.AllSub.and _ (Statements.AllSub.and _ h1 h2) h3) h4) h5)
   have hmemE := mem_stmtExprs_of_value he
@@ -2475,7 +2517,7 @@ theorem exprReach_of_stmt {P : Program} {done : List (List Decl)} {C C' Cs : LCo
     (he : ExprInScope elim allBody P p.header.typeArgs e) :
     StrataGenerators.Stmt.SpecComplete.ExprReach (octx := opsOver p.header.typeArgs s.octx)
       (tvars := p.header.typeArgs)
-      (pctx := (s.bodyPctx allBody)) ctx τ e :=
+      (pctx := s.bodyPctx allBody) ctx τ e :=
   eventually_genLExpr_of_inScope hs hΓ hwt.1 (ScopesAnnotAgree.of_functions hfun hwt.2.2) he
 
 /-- The flat context after a statement has simple types when the one before has and the
@@ -2523,7 +2565,7 @@ theorem exprOkE_of_cmd {P : Program} {done : List (List Decl)} {C C' Cs : LConte
     (hinit : ∀ ty, stmtInitTy (.cmd (.cmd c)) = some ty → SimpleTy p.header.typeArgs ty) :
     StrataGenerators.Stmt.SpecComplete.CmdExprOkE (octx := opsOver p.header.typeArgs s.octx)
       (tvars := p.header.typeArgs)
-      (pctx := (s.bodyPctx allBody)) ctx c ∧
+      (pctx := s.bodyPctx allBody) ctx c ∧
     Strata.Util.HMaps.Equiv ts'
       (procToTCtx (StrataGenerators.Stmt.SpecComplete.stepCtx ctx (.cmd (.cmd c)))).types := by
   cases hwt with
@@ -2580,7 +2622,7 @@ theorem exprOkE_of_stmt {P : Program} {done : List (List Decl)} {C C' : LContext
         st →
       StrataGenerators.Stmt.SpecComplete.ExprOkE (octx := opsOver p.header.typeArgs s.octx)
         (tvars := p.header.typeArgs)
-        (pctx := (s.bodyPctx allBody)) ctx st ∧
+        (pctx := s.bodyPctx allBody) ctx st ∧
       Strata.Util.HMaps.Equiv ts'
         (procToTCtx (StrataGenerators.Stmt.SpecComplete.stepCtx ctx st)).types
   | .cmd (.cmd c), _, _, _, _, _, hwt, hfun, hΓ, hsimple, hexpr, hinit => by
@@ -2646,7 +2688,7 @@ theorem exprOkE_of_stmts {P : Program} {done : List (List Decl)} {C C' : LContex
       Statements.AllSub (fun t => ∀ ty, stmtInitTy t = some ty → SimpleTy p.header.typeArgs ty)
         ss →
       StrataGenerators.Stmt.SpecComplete.ExprOkEList (octx := opsOver p.header.typeArgs s.octx)
-        (tvars := p.header.typeArgs) (pctx := (s.bodyPctx allBody)) ctx ss
+        (tvars := p.header.typeArgs) (pctx := s.bodyPctx allBody) ctx ss
   | [], _, _, _, _, _, _, _, _, _, _, _ => trivial
   | st :: ss, _, _, _, _, _, hwt, hfun, hΓ, hsimple, hexpr, hinit => by
     cases hwt
@@ -2675,7 +2717,7 @@ theorem callOkM_of_stmt {P : Program} {done : List (List Decl)} {C C' : LContext
       (∀ e ∈ stmtValueExprs (.cmd (.call pname tyArgs args md')),
         ExprInScope elim allBody P p.header.typeArgs e) →
       StrataGenerators.Stmt.SpecComplete.CallLeafMFree (octx := opsOver p.header.typeArgs s.octx)
-        (tvars := p.header.typeArgs) (pctx := (s.bodyPctx allBody)) imm s.procs Cs.knownTypes ctx
+        (tvars := p.header.typeArgs) (pctx := s.bodyPctx allBody) imm s.procs Cs.knownTypes ctx
         pname tyArgs args) :
     ∀ (st : Statement) {Cs : LContext CoreLParams} {ts ts' : TypeScopes} {L : List String}
       {ctx : VarCtx} {kt : Lambda.KnownTypes} {n : Nat},
@@ -2691,7 +2733,7 @@ theorem callOkM_of_stmt {P : Program} {done : List (List Decl)} {C C' : LContext
       StrataGenerators.Stmt.SpecComplete.CallOkWith
         (fun kt ctx _ => StrataGenerators.Stmt.SpecComplete.CallLeafMFree (octx := opsOver
           p.header.typeArgs s.octx)
-          (tvars := p.header.typeArgs) (pctx := (s.bodyPctx allBody)) imm s.procs kt ctx)
+          (tvars := p.header.typeArgs) (pctx := s.bodyPctx allBody) imm s.procs kt ctx)
           kt ctx n st
   | .cmd (.cmd _), _, _, _, _, _, _, _, _, _, _, _, _, _, _, _ => trivial
   | .cmd (.call pname tyArgs args md'), _, _, _, _, _, _, _, hwt, hfun, hkt, hΓ, hsimple,
@@ -2734,7 +2776,7 @@ theorem callOkM_of_stmts {P : Program} {done : List (List Decl)} {C C' : LContex
       (∀ e ∈ stmtValueExprs (.cmd (.call pname tyArgs args md')),
         ExprInScope elim allBody P p.header.typeArgs e) →
       StrataGenerators.Stmt.SpecComplete.CallLeafMFree (octx := opsOver p.header.typeArgs s.octx)
-        (tvars := p.header.typeArgs) (pctx := (s.bodyPctx allBody)) imm s.procs Cs.knownTypes ctx
+        (tvars := p.header.typeArgs) (pctx := s.bodyPctx allBody) imm s.procs Cs.knownTypes ctx
         pname tyArgs args) :
     ∀ (ss : List Statement) {Cs : LContext CoreLParams} {ts ts' : TypeScopes} {L : List String}
       {ctx : VarCtx} {kt : Lambda.KnownTypes} {n : Nat},
@@ -2750,7 +2792,7 @@ theorem callOkM_of_stmts {P : Program} {done : List (List Decl)} {C C' : LContex
       StrataGenerators.Stmt.SpecComplete.CallOkWithList
         (fun kt ctx _ => StrataGenerators.Stmt.SpecComplete.CallLeafMFree (octx := opsOver
           p.header.typeArgs s.octx)
-          (tvars := p.header.typeArgs) (pctx := (s.bodyPctx allBody)) imm s.procs kt ctx)
+          (tvars := p.header.typeArgs) (pctx := s.bodyPctx allBody) imm s.procs kt ctx)
           kt ctx n ss
   | [], _, _, _, _, _, _, _, _, _, _, _, _, _, _, _ => trivial
   | st :: ss, _, _, _, _, _, _, _, hwt, hfun, hkt, hΓ, hsimple, hq, hexpr, hinit => by
@@ -3187,7 +3229,7 @@ theorem callLeafMFree_of_call {P : Program} {done : List (List Decl)}
       ExprInScope elim allBody P p.header.typeArgs e) :
     StrataGenerators.Stmt.SpecComplete.CallLeafMFree (octx := opsOver p.header.typeArgs s.octx)
       (tvars := p.header.typeArgs)
-      (pctx := (s.bodyPctx allBody)) imm s.procs Cs.knownTypes ctx pname tyArgs args := by
+      (pctx := s.bodyPctx allBody) imm s.procs Cs.knownTypes ctx pname tyArgs args := by
   obtain ⟨rest, hpos⟩ := hs.position
   obtain ⟨j, hj, p', md'', hjdecl, hname⟩ := hearlier
   have hmemdone : Decl.proc p' md'' ∈ done.flatten := by
@@ -3503,7 +3545,7 @@ theorem callOkMList_of_scope {P : Program} {done : List (List Decl)} {C C' : LCo
     (hty : StatementsWellTyped P C (procBodyScopes [] p) [] ss ts₁) :
     StrataGenerators.Stmt.SpecComplete.CallOkMList (octx := opsOver p.header.typeArgs s.octx)
       (tvars := p.header.typeArgs)
-      (pctx := (s.bodyPctx allBody)) (ListMap.keys I ++ ListMap.keys (oldVars M)) s.procs
+      (pctx := s.bodyPctx allBody) (ListMap.keys I ++ ListMap.keys (oldVars M)) s.procs
       C.knownTypes (M ++ I ++ (M ++ O) ++ oldVars M) ss := by
   obtain ⟨rest, hpos⟩ := hs.position
   have hmem : Decl.proc p md ∈ P.decls :=
@@ -3557,7 +3599,7 @@ theorem exprOkEList_of_scope {P : Program} {done : List (List Decl)} {C C' : LCo
     (hty : StatementsWellTyped P C (procBodyScopes [] p) [] ss ts₁) :
     StrataGenerators.Stmt.SpecComplete.ExprOkEList (octx := opsOver p.header.typeArgs s.octx)
       (tvars := p.header.typeArgs)
-      (pctx := (s.bodyPctx allBody)) (M ++ I ++ (M ++ O) ++ oldVars M) ss := by
+      (pctx := s.bodyPctx allBody) (M ++ I ++ (M ++ O) ++ oldVars M) ss := by
   have hmem : Decl.proc p md ∈ P.decls :=
     hs.mem_program (List.mem_append_right _ (List.mem_singleton_self _))
   obtain ⟨hIn, hOut, hIdisj, hOdisj⟩ := hblocks
@@ -3739,7 +3781,7 @@ theorem traceStep_procedure {P : Program} {done : List (List Decl)} {C C' : LCon
   have hcall := callOkMList_of_scope hs hpw hbody hblocks hty
   have hcallS : StrataGenerators.Stmt.SpecComplete.CallOkMList
     (octx := opsOver p.header.typeArgs s.octx)
-      (tvars := p.header.typeArgs) (pctx := (s.bodyPctx allBody))
+      (tvars := p.header.typeArgs) (pctx := s.bodyPctx allBody)
       (ListMap.keys I ++ ListMap.keys (oldVars M)) s.procs
       s.C.knownTypes
       (M ++ I ++ (M ++ O) ++ oldVars M) ss := by
@@ -3748,7 +3790,7 @@ theorem traceStep_procedure {P : Program} {done : List (List Decl)} {C C' : LCon
   have hexpr := exprOkEList_of_scope hs hpw hbody hblocks hty
   obtain ⟨K, hK⟩ := StrataGenerators.Stmt.SpecComplete.spec_complete_chain_ev_match
     (octx := opsOver p.header.typeArgs s.octx) (tvars := p.header.typeArgs)
-      (pctx := (s.bodyPctx allBody)) P
+      (pctx := s.bodyPctx allBody) P
     (ListMap.keys I ++ ListMap.keys (oldVars M)) s.procs ss
     { s.C with rigidTypeVars := s.C.rigidTypeVars ++ p.header.typeArgs } (procBodyScopes [] p) []
     _ (htyS.withRigid (s.C.rigidTypeVars ++ p.header.typeArgs))
@@ -3838,9 +3880,10 @@ theorem traceStep_procedure {P : Program} {done : List (List Decl)} {C C' : LCon
 
 /-! ### The function step -/
 
-/-- Every expression of a function that a declaration of the program gives is in the generator's
-    scope, over the type parameters of that function, with the polymorphic functions of its own
-    recursive block allowed. -/
+/-- In a program inside the generator's scope that calls no eliminator unless `elim` holds, every
+    expression of a function that a declaration gives meets the scope facts of an expression over
+    the function's type parameters, with the polymorphic functions of its own recursive block
+    allowed. -/
 theorem exprInScope_of_declFunc {P : Program} (hscope : InGeneratorScopeAt allBody P)
     (helim : elim = true ∨ NoElimCalls P) {d : Decl}
     (hd : d ∈ P.decls) {f : Function} (hf : f ∈ declFuncs d) {e : Expression.Expr}
@@ -3851,8 +3894,9 @@ theorem exprInScope_of_declFunc {P : Program} (hscope : InGeneratorScopeAt allBo
     hscope.expressions.polyInstSimple.1.1 d hd f hf e he,
     helim.imp id fun hno => hno.1.1 d hd f hf e he⟩
 
-/-- Every expression of a function that a function declaration of the program gives is in the
-    generator's scope, over the type parameters of that function. -/
+/-- In a program inside the generator's scope that calls no eliminator unless `elim` holds, every
+    expression of a function that a function declaration gives meets the scope facts of an
+    expression over the function's type parameters. -/
 theorem exprInScope_of_func {P : Program} (hscope : InGeneratorScopeAt allBody P)
     (helim : elim = true ∨ NoElimCalls P) {f : Function}
     {md : MetaData Expression} (hd : Decl.func f md ∈ P.decls) {e : Expression.Expr}
@@ -4367,9 +4411,9 @@ theorem StepSetup.genCtxAgrees_recFunc {P : Program} {done : List (List Decl)}
       exact Or.inr ⟨g, hg, rfl, rfl, rfl, rfl⟩
   exact
     { fvars := funcFctx_of_scopes (hfw0 f hf).inputsNodup
-      monoOps := fun nm f' body S hal hf' hty => by
+      monoOps := fun nm f' body S hf' hty => by
         rcases hlookup nm f' hf' with hold | ⟨g, hg, hta, hin, hout, hname⟩
-        · have hmem := hs.monoOps_over f.typeArgs S hold hty hal
+        · have hmem := hs.monoOps_over f.typeArgs S hold hty
           rw [mem_opsOver_iff] at hmem ⊢
           exact ⟨(hspecO _).mpr (Or.inl hmem.1), hmem.2⟩
         · obtain ⟨hsig, hclosed⟩ :=
@@ -4435,7 +4479,8 @@ theorem StepSetup.genCtxAgrees_recFunc {P : Program} {done : List (List Decl)}
 /-- A well-typed expression of a member of a block of recursive functions that is in the
     generator's scope is reached by `genLExpr` at every large enough depth, over the formals of the
     member, the operators of the state that registers the signatures of the block whose types
-    mention only the member's type parameters, and the schemes of the signatures. -/
+    mention only the member's type parameters, and the schemes of the polymorphic signatures
+    together with `s.bodyPctx allBody`. -/
 theorem eventually_genLExpr_of_recFuncInScope {P : Program} {done : List (List Decl)}
     {C C' : LContext CoreLParams} {s : GenState} {fs : List Function}
     {md : MetaData Expression} (hs : StepSetup elim allBody P done [.recFuncBlock fs md] C C' s)
@@ -5952,9 +5997,11 @@ theorem traceStep_of_stepGroup {P : Program} {done : List (List Decl)}
     · exact traceStep_recFuncBlock hs
   · exact traceStep_distinct hs
 
-/-- **The walk.** The steps `gs` that follow the steps `done`, from a state that agrees with the
-    typing context after `done`, are the declarations of a trace of generator steps, each
-    reachable at every large enough bound. -/
+/-- **The walk.** For a program inside the generator's scope at `allBodyPolyOps = allBody` that
+    calls no eliminator unless `elim` holds, the steps `gs` that follow the steps `done`, from a
+    state that agrees with the typing context after `done`, are the declarations of a trace of
+    generator steps, each reachable at every large enough uniform bound with the families
+    `famOf elim` and the body flag `allBody`. -/
 theorem exists_traceReach_aux {P : Program} (hkinds : ∀ k, (programNamesOfKind P k).Nodup)
     (hnames : ProgramNamesWF programContext P) (hscope : InGeneratorScopeAt allBody P)
     (helim : elim = true ∨ NoElimCalls P) :
@@ -5989,10 +6036,11 @@ theorem exists_traceReach_aux {P : Program} (hkinds : ∀ k, (programNamesOfKind
     refine ⟨(g, s') :: steps, ⟨hreach, htrace⟩, ?_⟩
     simp only [List.map_cons, List.flatten_cons, hsteps]
 
-/-- A well-typed program inside the generator's scope at the body flag `allBody`, with well-formed
-    names, is the concatenation of the declarations of a trace of generator steps from the initial
-    state, each step reachable at every large enough bound. The trace offers eliminators of
-    datatypes when `elim` holds, and otherwise the program must call none. -/
+/-- A well-typed program with well-formed names, inside the generator's scope at
+    `allBodyPolyOps = allBody` and calling no eliminator unless `elim` holds, is the concatenation
+    of the declarations of a trace of generator steps from the initial state. Each step is
+    reachable at every large enough uniform bound with the families `famOf elim` and the body flag
+    `allBody`. -/
 theorem exists_traceReach_of_inGeneratorScope (P : Program)
     (hwt : ProgramWellTyped programContext [] P)
     (hnames : ProgramNamesWF programContext P)
@@ -6012,13 +6060,11 @@ theorem exists_traceReach_of_inGeneratorScope (P : Program)
       hdecls stateAgrees_initial (.nil _ _) hdt'
   exact ⟨steps, htrace, hsteps.trans hgs⟩
 
-/-- Completeness at given settings of the eliminator family and the body flag. Every
-    well-typed program with well-formed names, inside the generator's scope when bodies draw
-    from every polymorphic operator exactly when `allBody` holds, and calling no eliminator
-    unless `elim` holds, is reachable by `genProgram` for some number of declaration steps and
-    some bounds that offer eliminators exactly when `elim` holds and set `allBodyPolyOps` to
-    `allBody`. -/
-theorem genProgram_complete_flags (P : Program)
+/-- Completeness at given flags: every well-typed program with well-formed names, inside the
+    generator's scope at `allBodyPolyOps = allBody` and calling no eliminator unless `elim` holds,
+    is reachable by `genProgram` for some number of declaration steps and some bounds with
+    `derivedFamilies = { elim := elim }` and `allBodyPolyOps = allBody`. -/
+private theorem genProgram_complete_flags (P : Program)
     (hwt : ProgramWellTyped programContext [] P)
     (hnames : ProgramNamesWF programContext P)
     (hscope : InGeneratorScopeAt allBody P) (helim : elim = true ∨ NoElimCalls P) :
@@ -6036,43 +6082,28 @@ theorem genProgram_complete_flags (P : Program)
   rw [hP]
   exact ⟨steps.length, b, hfam, hbody, hb⟩
 
-/-- **End-to-end completeness of the generator.** Every well-typed program inside the generator's
-    scope, whose declared names are well formed, is reachable by `genProgram` for some number of
-    declaration steps and some bounds. These bounds offer the eliminators of datatypes, which the
-    default bounds do not: `genProgram_complete_noElim` covers the default families. -/
+/-- **End-to-end completeness of the generator.** Every well-typed program with well-formed
+    declared names, inside the generator's scope with `allBodyPolyOps` on, is reachable by
+    `genProgram` for some number of declaration steps and some bounds that offer every derived
+    function, eliminators included, and turn `allBodyPolyOps` on. -/
 theorem genProgram_complete (P : Program)
-    (hwt : ProgramWellTyped programContext [] P)
-    (hnames : ProgramNamesWF programContext P)
-    (hscope : InGeneratorScope P) :
-    ∃ numDecls b, b.derivedFamilies = { elim := true } ∧ b.allBodyPolyOps = false ∧
-      P ∈ SPMF.support (genProgram (G := SPMF) numDecls b) :=
-  genProgram_complete_flags P hwt hnames hscope (Or.inl rfl)
-
-/-- Completeness at the default families of derived operators: every well-typed program inside
-    the generator's scope, with well-formed names, that calls no eliminator of its datatypes, is
-    reachable by `genProgram` for some number of declaration steps and some bounds that keep the
-    default `derivedFamilies` and `allBodyPolyOps`, which offer no eliminator and give bodies only
-    the derived schemes of datatypes. -/
-theorem genProgram_complete_noElim (P : Program)
-    (hwt : ProgramWellTyped programContext [] P)
-    (hnames : ProgramNamesWF programContext P)
-    (hscope : InGeneratorScope P) (hnoElim : NoElimCalls P) :
-    ∃ numDecls b, b.derivedFamilies = {} ∧ b.allBodyPolyOps = false ∧
-      P ∈ SPMF.support (genProgram (G := SPMF) numDecls b) :=
-  genProgram_complete_flags (elim := false) P hwt hnames hscope (Or.inr hnoElim)
-
-/-- Completeness when bodies draw from every polymorphic operator: every well-typed program inside
-    the generator's scope except that its function and procedure bodies may call any polymorphic
-    function in scope, such as `Sequence.length` or an earlier declared polymorphic function, with
-    well-formed names, is reachable by `genProgram` for some number of declaration steps and some
-    bounds with `allBodyPolyOps` on and every family of derived operators. Default runs leave
-    `allBodyPolyOps` off, so this result does not cover them. -/
-theorem genProgram_complete_allBodyPolyOps (P : Program)
     (hwt : ProgramWellTyped programContext [] P)
     (hnames : ProgramNamesWF programContext P)
     (hscope : InGeneratorScopeAt true P) :
     ∃ numDecls b, b.derivedFamilies = { elim := true } ∧ b.allBodyPolyOps = true ∧
       P ∈ SPMF.support (genProgram (G := SPMF) numDecls b) :=
   genProgram_complete_flags P hwt hnames hscope (Or.inl rfl)
+
+/-- Completeness at the default flags of `Bounds`: every well-typed program with well-formed
+    declared names, inside the generator's scope with `allBodyPolyOps` off and calling no
+    eliminator of its datatypes, is reachable by `genProgram` for some number of declaration steps
+    and some bounds with the default `derivedFamilies` and `allBodyPolyOps`. -/
+theorem genProgram_complete_default (P : Program)
+    (hwt : ProgramWellTyped programContext [] P)
+    (hnames : ProgramNamesWF programContext P)
+    (hscope : InGeneratorScope P) (hnoElim : NoElimCalls P) :
+    ∃ numDecls b, b.derivedFamilies = {} ∧ b.allBodyPolyOps = false ∧
+      P ∈ SPMF.support (genProgram (G := SPMF) numDecls b) :=
+  genProgram_complete_flags (elim := false) P hwt hnames hscope (Or.inr hnoElim)
 
 end ProgramGen

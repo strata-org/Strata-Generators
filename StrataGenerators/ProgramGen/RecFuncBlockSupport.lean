@@ -56,8 +56,9 @@ theorem registerFuncs_fields {s s' : GenState} {fs : List Function}
 
 /-- A step of `genDeclRecFuncBlock` emits nothing, or a block whose members are drawn as follows:
     fresh names, a signature for each name, the stubs registered as `sStub`, each member's parts
-    drawn against `sStub` and the stubs' schemes, and the members (without `inline`) registered
-    as `s₁`, whose reserved names grow by the members' names. -/
+    drawn against `sStub`, the stubs' schemes and the schemes that a body of `s` draws from, and
+    the members (without `inline`) registered as `s₁`, whose reserved names grow by the members'
+    names. -/
 theorem genDeclRecFuncBlock_support {s : GenState} {b : Bounds} {ds : List Decl} {s' : GenState}
     (h : (ds, s') ∈ SPMF.support (genDeclRecFuncBlock (G := SPMF) s b)) :
     (ds = [] ∧ s' = s) ∨

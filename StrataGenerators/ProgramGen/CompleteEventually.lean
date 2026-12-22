@@ -29,9 +29,8 @@ open StrataGenerators StrataGenerators.Procedure StrataGenerators.Stmt.SpecCompl
 
 namespace ProgramGen
 
-/-- The `Bounds` value whose numeric fields are all `N`, with the derived-operator families `fam`,
-    and whose bodies draw on every polymorphic operator of the state exactly when `allBody`
-    holds. -/
+/-- The `Bounds` value whose numeric fields are all `N`, with the derived-operator families `fam`
+    and the body flag `allBody`. -/
 def Bounds.uniform (N : Nat) (fam : DerivedOpFamilies) (allBody : Bool) : Bounds where
   maxTyConArity := N
   maxAliasTyParams := N
@@ -77,6 +76,8 @@ theorem genNonRecursiveArgTy_eventually_of_datatypePool {baseTypes : BaseTys}
 section steps
 variable {fam : DerivedOpFamilies} {allBody : Bool} {s : GenState}
 
+/-- An abstract type under a fresh, allowed name that the context accepts is a step of
+    `genDeclStep` at every large enough uniform bound. -/
 theorem extendAbstract_eventually {nm : String} {ar : Nat} {C' : LContext CoreLParams}
     (hnm : nm ∈ SPMF.support (DatatypeGen.genFreshName (G := SPMF) s.reserved))
     (hnmAllowed : isAllowedName nm = true)
@@ -86,6 +87,9 @@ theorem extendAbstract_eventually {nm : String} {ar : Nat} {C' : LContext CoreLP
   (le_eventually ar).mono fun _ h =>
     genDeclStep_complete_of_mem (.inl (genDeclAbstract_complete hnm hnmAllowed h hC))
 
+/-- An alias under a fresh, allowed name, with fresh type parameters, a body that
+    `genNonRecursiveArgTy` eventually reaches over the state's type pools, and names that
+    `aliasNamesAllowed` accepts, is a step of `genDeclStep` at every large enough uniform bound. -/
 theorem extendAlias_eventually {nm : String} {tyParams : List TyIdentifier} {body : LMonoTy}
     (hnm : nm ∈ SPMF.support (DatatypeGen.genFreshName (G := SPMF) s.reserved))
     (hnmAllowed : isAllowedName nm = true)
@@ -106,6 +110,9 @@ theorem extendAlias_eventually {nm : String} {tyParams : List TyIdentifier} {bod
     genDeclStep_complete_of_mem (.inr (.inl
       (genDeclAlias_complete hnm hnmAllowed h₁ hparams h₂ hallowed)))
 
+/-- An axiom under a fresh, allowed name, whose boolean expression `genLExpr` eventually reaches
+    over the state's operators `s.octx` and `s.pctx`, is a step of `genDeclStep` at every large
+    enough uniform bound. -/
 theorem extendAxiom_eventually {nm : String} {e : PExpr}
     (hnm : nm ∈ SPMF.support (DatatypeGen.genFreshName (G := SPMF) s.reserved))
     (hnmAllowed : isAllowedName nm = true)
@@ -116,6 +123,10 @@ theorem extendAxiom_eventually {nm : String} {e : PExpr}
   he.mono fun _ h =>
     genDeclStep_complete_of_mem (.inr (.inr (.inl (genDeclAxiom_complete hnm hnmAllowed h))))
 
+/-- A `distinct` group under a fresh, allowed name, over fresh, allowed constant names of an
+    element type that `genNonRecursiveArgTy` eventually reaches with allowed constructor names, is
+    a step of `genDeclStep` at every large enough uniform bound when the context accepts the
+    constants. -/
 theorem extendDistinct_eventually {nm : String} {τ : LMonoTy} {constNames : List String}
     {s₁ : GenState}
     (hnm : nm ∈ SPMF.support (DatatypeGen.genFreshName (G := SPMF) s.reserved))
@@ -136,6 +147,9 @@ theorem extendDistinct_eventually {nm : String} {τ : LMonoTy} {constNames : Lis
       (genDeclDistinct_complete hnm hnmAllowed h₁ hτAllowed (le_max_of_le_right h₂) hconsts
         hconstsAllowed hreg)))))
 
+/-- A datatype block that `genMutuallyRecursiveDatatypes` eventually reaches over the state's
+    pools, whose datatype names are allowed and which the context accepts, is a step of
+    `genDeclStep` at every large enough uniform bound with the families `fam`. -/
 theorem extendDatatype_eventually {block : MutualDatatype Unit} {C' : LContext CoreLParams}
     (hblock : Eventually fun N => block ∈ SPMF.support
       (DatatypeGen.genMutuallyRecursiveDatatypes (G := SPMF)
@@ -154,6 +168,9 @@ theorem extendDatatype_eventually {block : MutualDatatype Unit} {C' : LContext C
   hblock.mono fun _ h => genDeclStep_complete_of_mem (.inr (.inr (.inr (.inr (.inl
     (genDeclDatatype_complete h hnamesAllowed hC))))))
 
+/-- A procedure that `genProcedure` eventually reaches over the state's operators and
+    `s.bodyPctx allBody`, under a fresh, allowed name, is a step of `genDeclStep` at every large
+    enough uniform bound. -/
 theorem extendProcedure_eventually {proc : Procedure} {nm : String}
     (hproc : Eventually fun N => proc ∈ SPMF.support
       (StrataGenerators.Procedure.genProcedure (G := SPMF) s.octx s.procs s.C s.Γ N N
@@ -166,6 +183,9 @@ theorem extendProcedure_eventually {proc : Procedure} {nm : String}
   hproc.mono fun _ h => genDeclStep_complete_of_mem (.inr (.inr (.inr (.inr (.inr (.inr (.inl
     (genDeclProcedure_complete h hname hnm hnmAllowed))))))))
 
+/-- A non-recursive function without a measure that `genFunction` eventually reaches over the
+    state's monomorphic operators and `s.bodyPctx allBody`, under a fresh, allowed name, and that
+    the context accepts, is a step of `genDeclStep` at every large enough uniform bound. -/
 theorem extendFunction_eventually {nm : String} {func : Function} {s' : GenState}
     (hfunc : Eventually fun d => func ∈ SPMF.support (genFunction (G := SPMF) [] s.octx d
       (s.bodyPctx allBody) (fun _ => false) s.dtCons))
@@ -179,6 +199,11 @@ theorem extendFunction_eventually {nm : String} {func : Function} {s' : GenState
   hfunc.mono fun _ h => genDeclStep_complete_of_mem (.inr (.inr (.inr (.inr (.inr (.inl
     (genDeclFunction_complete h hname hnonrec hmeasure hnm hnmAllowed hreg)))))))
 
+/-- A nonempty block of recursive functions without `inline` attributes, under fresh names, whose
+    signatures `genFuncSig` eventually reaches and whose parts `genFuncParts` eventually reaches
+    over the monomorphic operators of the state that registers the signatures, the schemes of the
+    polymorphic signatures and `s.bodyPctx allBody`, is a step of `genDeclStep` at every large
+    enough uniform bound when the context accepts the signatures and the functions. -/
 theorem extendRecFuncBlock_eventually {names : List String} {funcs : List Function}
     {sStub s₁ : GenState}
     (hlen : 1 ≤ names.length)
@@ -237,9 +262,9 @@ theorem genDeclsFold_complete_eventually (fam : DerivedOpFamilies) (allBody : Bo
       simpa [traceFinal] using genDeclsFold_cons_complete h₁ h₂
 
 /-- **Whole-program completeness, for some `Bounds`.** If each declaration step of a trace
-    from `initState` is reachable at every large enough uniform bound (`TraceReach`, built from the
-    `extend*_eventually` lemmas), then `genProgram` reaches the program of the trace's declarations at
-    some `b : Bounds` with the families `fam` and the body flag `allBody`. -/
+    from `initState` is reachable at every large enough uniform bound with the families `fam` and
+    the body flag `allBody`, then `genProgram` reaches the program of the trace's declarations at
+    some `b : Bounds` with those families and that flag. -/
 theorem genProgram_complete_eventually (fam : DerivedOpFamilies) (allBody : Bool)
     (steps : List (List Decl × GenState)) (h : TraceReach fam allBody initState steps) :
     ∃ b : Bounds, b.derivedFamilies = fam ∧ b.allBodyPolyOps = allBody ∧
