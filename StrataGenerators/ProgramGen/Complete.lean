@@ -160,12 +160,11 @@ theorem genDeclAxiom_complete {s : GenState} {b : Bounds} {nm : String} {e : PEx
 /-! ## Extending the state with a function -/
 
 /-- The function step reaches every non-recursive function with no measure that `genFunction`
-    reaches, under a fresh, allowed name, when the context registers it. `genFunction_complete`
-    gives the membership in `genFunction`'s support. -/
+    reaches, under a fresh, allowed name, when the context registers it. -/
 theorem genDeclFunction_complete {s : GenState} {b : Bounds} {nm : String} {func : Function}
     {s' : GenState}
-    (hfunc : func ∈ SPMF.support (genFunction (G := SPMF) [] s.octx b.funcDepth s.derivedPctx
-      (fun _ => false) s.dtCons))
+    (hfunc : func ∈ SPMF.support (genFunction (G := SPMF) [] s.octx b.funcDepth
+      (s.bodyPctx b.allBodyPolyOps) (fun _ => false) s.dtCons))
     (hname : func.name = ⟨nm, ()⟩) (hnonrec : func.isRecursive = false)
     (hmeasure : func.measure = none)
     (hnm : nm ∈ SPMF.support (DatatypeGen.genFreshName (G := SPMF) s.reserved))
@@ -192,11 +191,11 @@ def procStepState (s : GenState) (proc : Procedure) (nm : String) : GenState :=
                       O := proc.header.outputs.drop M.length } :: s.procs }
 
 /-- The procedure step reaches every procedure that `genProcedure` reaches at the bounds of `b`,
-    under a fresh, allowed name. `genProcedure_complete` gives the membership in `genProcedure`'s
-    support. -/
+    under a fresh, allowed name. -/
 theorem genDeclProcedure_complete {s : GenState} {b : Bounds} {proc : Procedure} {nm : String}
     (hproc : proc ∈ SPMF.support (StrataGenerators.Procedure.genProcedure (G := SPMF) s.octx s.procs
-      s.C s.Γ b.procSize b.procLen s.derivedPctx (maxStmtSeqLen := b.maxStmtSeqLen)))
+      s.C s.Γ b.procSize b.procLen (s.bodyPctx b.allBodyPolyOps)
+      (maxStmtSeqLen := b.maxStmtSeqLen)))
     (hname : proc.header.name = ⟨nm, ()⟩)
     (hnm : nm ∈ SPMF.support (DatatypeGen.genFreshName (G := SPMF) s.reserved))
     (hnmAllowed : isAllowedName nm = true) :
@@ -224,7 +223,8 @@ theorem dropInline_of_noInline {f : Function} (h : ∀ a ∈ f.attr, a ≠ .inli
 /-- The recursive-function-block step reaches a block of non-inline members whose names
     `genDeclNames` reaches, whose stubs `genFuncSig` reaches with formals named after no function
     of the context and no member, whose stubs and members the context accepts, and whose parts
-    `genFuncParts` reaches against the stubs' context and schemes. -/
+    `genFuncParts` reaches against the stubs' context, the stubs' schemes and the schemes that a
+    body of `s` draws from. -/
 theorem genDeclRecFuncBlock_complete {s : GenState} {b : Bounds} {names : List String}
     {funcs : List Function} {sStub s₁ : GenState}
     (hlen : 1 ≤ names.length) (hlenMax : names.length ≤ max 1 b.maxRecFuncs)
@@ -236,8 +236,9 @@ theorem genDeclRecFuncBlock_complete {s : GenState} {b : Bounds} {names : List S
       s.dtCons))
     (hstub : s.registerFuncs (funcs.map funcStub) = some sStub)
     (hparts : ∀ f ∈ funcs, f ∈ SPMF.support (genFuncParts (G := SPMF) (pure true) []
-      sStub.octx b.funcDepth ((funcs.map funcStub).filterMap funcPolyOpEntry ++ s.derivedPctx)
-      s.dtCons (funcStub f)))
+      sStub.octx b.funcDepth
+      ((funcs.map funcStub).filterMap funcPolyOpEntry ++ s.bodyPctx b.allBodyPolyOps) s.dtCons
+      (funcStub f)))
     (hnoInline : ∀ f ∈ funcs, ∀ a ∈ f.attr, a ≠ .inline)
     (hreg : s.registerFuncs funcs = some s₁) :
     ([.recFuncBlock funcs .empty], { s₁ with reserved := names ++ s.reserved }) ∈
@@ -253,7 +254,8 @@ theorem genDeclRecFuncBlock_complete {s : GenState} {b : Bounds} {names : List S
       (List.forall₂_map_right_iff.mpr (List.forall₂_same.mpr hsigs))
   have hparts₂ : List.Forall₂ (fun f st => f ∈ SPMF.support
       (genFuncParts (G := SPMF) (pure true) [] sStub.octx b.funcDepth
-        ((funcs.map funcStub).filterMap funcPolyOpEntry ++ s.derivedPctx) s.dtCons st))
+        ((funcs.map funcStub).filterMap funcPolyOpEntry ++ s.bodyPctx b.allBodyPolyOps) s.dtCons
+        st))
       funcs (funcs.map funcStub) :=
     List.forall₂_map_right_iff.mpr (List.forall₂_same.mpr hparts)
   simp only [genDeclRecFuncBlock, mem_support_bind_iff]

@@ -661,11 +661,9 @@ structure Inv (s : GenState) : Prop where
   /-- The context declares no rigid type variables: top-level declarations never
       introduce any, and only a procedure body checks under rigid type variables. -/
   rigidNil : s.C.rigidTypeVars = []
-  /-- No applied constructor in the threaded pool is named `"arrow"`. At the
-      default pool this was the `decide`-able `defaultTyCons_ne_arrow`; with
-      a growing pool it must be carried, since
-      `genMutuallyRecursiveDatatypes_MutualADTWF` needs it. Re-established at each
-      abstract step from `arrowReserved` plus the drawn name's freshness. -/
+  /-- No applied type constructor of the pool is named `"arrow"`, which the well-formedness of a
+      drawn datatype block needs. An abstract-type step keeps it, because `"arrow"` is reserved
+      and the new name is fresh. -/
   tyConsNeArrow : ∀ kc ∈ s.tyCons, kc.1 ≠ "arrow"
   /-- Every datatype name the context knows is reserved. Needed by the
       abstract-type step: a freshly drawn name is then absent from
@@ -1480,7 +1478,7 @@ theorem genDeclFunction_names {s : GenState} {b : Bounds} {ds : List Decl} {s' :
     NamesStep s ds s' := by
   refine IsSoundFor.of_mem_pair h ?_
   rw [IsSoundFor.iff_obs]; unfold genDeclFunction; dsimp only
-  walk [(true_law (genFunction (G := SPMF) [] s.octx b.funcDepth s.derivedPctx
+  walk [(true_law (genFunction (G := SPMF) [] s.octx b.funcDepth (s.bodyPctx b.allBodyPolyOps)
       (fun _ => false) s.dtCons)).obs,
     (isSoundFor_self_support (genDeclName (G := SPMF) s.reserved)).obs]
   all_goals first
@@ -1496,7 +1494,8 @@ theorem genDeclProcedure_names {s : GenState} {b : Bounds} {ds : List Decl} {s' 
   refine IsSoundFor.of_mem_pair h ?_
   rw [IsSoundFor.iff_obs]; unfold genDeclProcedure; dsimp only
   walk [(true_law (genProcedure (G := SPMF) s.octx s.procs s.C s.Γ b.procSize b.procLen
-    s.derivedPctx b.maxStmtSeqLen)).obs, (isSoundFor_self_support (genDeclName (G := SPMF) s.reserved)).obs]
+    (s.bodyPctx b.allBodyPolyOps) b.maxStmtSeqLen)).obs,
+    (isSoundFor_self_support (genDeclName (G := SPMF) s.reserved)).obs]
   refine namesStep_single ?_ rfl (genDeclName_fresh ‹_›).1
   simp [declNames, Decl.names, Decl.name]
 

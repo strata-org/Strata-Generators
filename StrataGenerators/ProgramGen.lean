@@ -36,9 +36,12 @@ The declaration fold threads:
   Therefore each new name of a declaration differs from each other name of the program.
 * `baseTypes` and `tyCons` hold the pool of the type constructors that a type can reference. A declaration
   of an abstract type grows that pool.
-* `octx` and `pctx` hold the vocabularies of the operators that the generation of an expression uses. Each
-  declaration of a function grows one of them: `octx` for a monomorphic function, and `pctx` for a
-  polymorphic one. Therefore a later body can call each function that the program declares. -/
+* `octx` and `pctx` hold the monomorphic and polymorphic operators that expression generation
+  draws from, and `derivedPctx` the polymorphic schemes that datatypes derive, which function
+  and procedure bodies draw from instead of `pctx` when `Bounds.allBodyPolyOps` is off. A
+  datatype declaration adds its admitted derived functions to `octx`, and those with type
+  parameters to `pctx` and `derivedPctx`. A function declaration adds itself to `octx` when
+  monomorphic and to `pctx` when polymorphic. -/
 
 structure GenState where
   C : LContext CoreLParams
@@ -53,45 +56,36 @@ structure GenState where
       `Inv.dtPoolOk`) rather than `.external`. Grown by each datatype step. -/
   dtCons : TyCons
   /-- Monomorphic operator context for generated expressions (axiom bodies, function bodies,
-      procedure contracts/bodies).
+      procedure contracts and bodies). It starts with Core's primitives (`coreMonoOps`) and grows
+      from two sources:
 
-      Seeded with Core's primitives (`coreMonoOps`) and grown from **two** sources, which between
-      them are what let a later body call anything the program declared earlier:
-
-      * Each **step for a datatype** adds the derived functions of the block that the step declares, at their
-        ground types. Those functions are the constructors, the testers, and the safe and unsafe accessors of a
-        field, which `adtDerivedOps` gives.
-      * each **monomorphic function declaration** (`genDeclFunction`, `genDeclRecFuncBlock`, and
-        each constant of a `genDeclDistinct` group), so
-        a body generated later may call a function the program declares. Without it a
-        program declared functions none of its own bodies could name, and
-        `FunctionInlining` ran as the identity on every draw.
+      * each datatype step adds the derived functions of its block that `Bounds.derivedFamilies`
+        admits, under their curried types (`adtDerivedOps`);
+      * each monomorphic function declaration (`genDeclFunction`, `genDeclRecFuncBlock`, and each
+        constant of a `genDeclDistinct` group) adds itself, so a later expression may call it.
 
       Expression well-typedness checks every operator annotation against the function of `C` of its
       name, so every operator here has a registered, well-kinded type that instantiates that
       function's signature (`Inv.octxWK`, `Inv.exprCtx`). -/
   octx : OpCtx
-  /-- The context of the polymorphic operators, which the `IndirPoly` rule uses. It grows from the same two
-      sources as `octx`. Each step for a datatype adds the derived functions of the block under their full type
-      *schemes*, which `adtDerivedPolyOps` gives. That form is what makes the accessors and the testers of a
-      *polymorphic* datatype reachable, because `IndirPoly` unifies the result type of a scheme against the
-      target, and it does not compare two types for equality. Each **declaration of a polymorphic function**
-      also registers here, and not in `octx`, so a later body can call each declared function, and not the
-      monomorphic ones only.
+  /-- The context of the polymorphic operators, which the `IndirPoly` rule uses. It starts with
+      Core's polymorphic primitives (`corePolyOps`). Each datatype step adds the admitted derived
+      functions of its block that have type parameters, under their full type *schemes*
+      (`adtDerivedPolyOps`). That form makes the
+      accessors and testers of a *polymorphic* datatype reachable, because `IndirPoly` unifies the
+      result type of a scheme against the target rather than comparing two types for equality.
+      Each declaration of a polymorphic function adds its scheme here.
 
       Every scheme here is the registered, closed scheme of a function of `C` (`Inv.exprCtx`,
       `Inv.polysClosed`). -/
   pctx : PolyOpCtx
-  /-- The polymorphic schemes that a datatype derives, and nothing else. This field is `pctx` without the
-      primitives of Core. The generator gives this field, and not `pctx`, to the body of a *function* and of a
-      *procedure*.
-
-      The whole of `pctx` would give such a body the primitive schemes of Core, such as `Sequence.map`,
-      `select` and `update`. That cost is high against its value. `IndirPoly` renames each bound type variable,
-      it unifies at each split point, and it samples an instantiation for each candidate. Therefore a draw of a
-      procedure becomes much slower. This field keeps the primitives out and forwards the derived
-      schemes only, which gives a body the constructors, testers and accessors of earlier
-      datatypes at a small part of the cost.
+  /-- The polymorphic schemes that a datatype derives, and nothing else: `pctx` without the
+      primitives of Core and the declared polymorphic functions. With `Bounds.allBodyPolyOps` off,
+      the body of a *function* and of a *procedure* draws its polymorphic operators from this field.
+      It gives a body the constructors, testers and accessors of earlier datatypes at a small part
+      of the cost of `pctx`, whose primitive schemes, such as `Sequence.map`, `select` and
+      `update`, make a draw much slower: `IndirPoly` renames each bound type variable, unifies at
+      each split point and samples an instantiation for each candidate.
 
       It meets the same conditions as `pctx`. -/
   derivedPctx : PolyOpCtx
@@ -170,7 +164,24 @@ structure Bounds where
       may call: constructors, testers, and safe/unsafe field accessors by default;
       eliminators excluded (see `DerivedOpFamilies`). -/
   derivedFamilies : DerivedOpFamilies := {}
+  /-- Whether function and procedure bodies draw polymorphic operators from every scheme of the
+      state (`GenState.pctx`) rather than only from the derived schemes of datatypes
+      (`GenState.derivedPctx`). Turning it on makes sampling a body much slower. -/
+  allBodyPolyOps : Bool := false
   deriving Inhabited
+
+/-- The polymorphic operators that a function or procedure body draws from: every scheme of the
+    state when `allBody` holds, and otherwise the derived schemes of datatypes. -/
+def GenState.bodyPctx (s : GenState) (allBody : Bool) : PolyOpCtx :=
+  if allBody then s.pctx else s.derivedPctx
+
+/-- Every polymorphic operator that a body draws from is a scheme of `pctx` or of `derivedPctx`. -/
+theorem GenState.mem_bodyPctx {s : GenState} {allBody : Bool} {p : String × LTy}
+    (h : p ∈ s.bodyPctx allBody) : p ∈ s.pctx ++ s.derivedPctx := by
+  unfold GenState.bodyPctx at h
+  split at h
+  · exact List.mem_append_left _ h
+  · exact List.mem_append_right _ h
 
 /-! ## Emitting declarations while threading state
 
@@ -469,28 +480,16 @@ def genDeclDistinct [Gen G] (s : GenState) (b : Bounds) : G StepResult := do
   else pure ([], s)
 
 /-- Generate a function, make it non-recursive with no measure, as a function declaration must be,
-    and rename it to a fresh name, so that the names of the program
-    stay distinct and no change to `FuncHasType'` is necessary, because that specification puts no condition on
-    a name. When `addFactoryFunctionWithError` accepts the function, emit it, grow the factory of the context,
-    and register it in the vocabulary of the operators.
-
-    **The `octx` growth is what lets a later body call this function.** Growing `C`
-    alone registers the function with the *typechecker*; expression generation draws
-    its `.op` nodes from `octx`, so without this a generated program declared
-    functions that none of its own bodies could mention, and every pass that needs a
-    call to a declared function (`FunctionInlining`, through
-    `FactoryG.callOfLFunc`) ran as the identity. See the `FunctionInlining` notes in
-    `StrataGenerators/Properties/UnprovenTransforms.lean`.
-
-    The registered entry is the signature of the function that the grown context declares under
-    that name.
-
-    Registration goes to `octx` for a monomorphic function and to `pctx` for a
-    polymorphic one, so **every** declared function becomes callable rather than only
-    the monomorphic minority (measured: 44 of 158 declared functions are
-    monomorphic, so the `pctx` half covers the other 114). -/
+    and rename it to a fresh name so that the names of the program stay distinct; `FuncHasType'`
+    puts no condition on the name. When `addFactoryFunctionWithError` accepts the function, emit
+    it, grow the factory of the context, and register it in the operator vocabulary: a monomorphic
+    function in `octx` and a polymorphic one in `pctx`, each under the signature that the grown
+    context declares for its name. Expression generation draws its `.op` nodes from these
+    vocabularies, not from `C`, so this registration is what lets a later expression call the
+    function. -/
 def genDeclFunction [Gen G] (s : GenState) (b : Bounds) : G StepResult := do
-  let func₀ ← genFunction [] s.octx b.funcDepth s.derivedPctx (fun _ => false) s.dtCons
+  let func₀ ← genFunction [] s.octx b.funcDepth (s.bodyPctx b.allBodyPolyOps) (fun _ => false)
+    s.dtCons
   let name ← genDeclName s.reserved
   let func := { func₀ with name := ⟨name, ()⟩, isRecursive := false, measure := none }
   match s.registerFuncs [func] with
@@ -501,12 +500,12 @@ def genDeclFunction [Gen G] (s : GenState) (b : Bounds) : G StepResult := do
 def dropInline (f : Function) : Function :=
   { f with attr := f.attr.filter (fun a => decide (a ≠ .inline)) }
 
-/-- Generate a block of between one and `maxRecFuncs` mutually recursive functions. Each member has
-    a fresh name and a signature.
-    The signatures alone (the stubs) are added to the context first, and each member's parts are
-    drawn against that context and the stubs' operator entries, so a body may call any member.
-    The members are recursive, carry no `inline` attribute, and are added and registered. A failed
-    add emits nothing. -/
+/-- Generate a block of between one and `maxRecFuncs` mutually recursive functions, each with a
+    fresh name. The signatures alone (the stubs) are drawn and registered first, and each member's
+    parts are drawn over the operators of the stubs' state, the schemes of the polymorphic stubs
+    and `s.bodyPctx b.allBodyPolyOps`, so a body may call any member. The members are recursive,
+    carry no `inline` attribute, and are added to the context of `s` and registered. A failed add
+    emits nothing. -/
 def genDeclRecFuncBlock [Gen G] (s : GenState) (b : Bounds) : G StepResult := do
   let k ← chooseNat 1 (max 1 b.maxRecFuncs) (Nat.le_max_left 1 _)
   let names ← genDeclNames s.reserved k
@@ -514,27 +513,25 @@ def genDeclRecFuncBlock [Gen G] (s : GenState) (b : Bounds) : G StepResult := do
   match s.registerFuncs stubs with
   | none => pure ([], s)
   | some sStub =>
-    let pctx := stubs.filterMap funcPolyOpEntry ++ s.derivedPctx
+    let pctx := stubs.filterMap funcPolyOpEntry ++ s.bodyPctx b.allBodyPolyOps
     let drawn ← stubs.mapM (genFuncParts (pure true) [] sStub.octx b.funcDepth pctx s.dtCons)
     let funcs := drawn.map dropInline
     match s.registerFuncs funcs with
     | none => pure ([], s)
     | some s' => pure ([.recFuncBlock funcs .empty], { s' with reserved := names ++ s.reserved })
 
-/-- Generate a procedure and rename it to a globally fresh name (the program's
-    names stay distinct without touching `ProcHasType'`, which does not constrain
-    the procedure name). The body is generated under the *real* ambient context
-    `s.C` and type-scope `s.Γ` (the generator threads `C`/`Γ`), under the *accumulated*
-    callable-procedure context `s.procs`, so the body may `call` any procedure declared earlier
-    in the program. Its operators are all of `s.octx`. Procedures leave `C`/`Γ` unchanged (per
-    `DeclHasType'.proc`), so there is no gate.
+/-- Generate a procedure and rename it to a fresh name, so that the names of the program stay
+    distinct; `ProcHasType'` puts no condition on the name. The body is generated under the
+    ambient context `s.C` and type scope `s.Γ`, may `call` any procedure declared earlier
+    (`s.procs`), and draws its operators from `s.octx` and `s.bodyPctx b.allBodyPolyOps`. A
+    procedure leaves `C` and `Γ` unchanged, so no check guards the step.
 
-    The emitted procedure is then *registered* in `s.procs` (at its renamed,
-    globally fresh name) so later procedures may call it. `M` is recovered as the
-    longest common prefix of `inputs`/`outputs`, which is exact for a generated
-    procedure (see `commonPrefix` in `ProgramGen.Core`). -/
+    The emitted procedure is registered in `s.procs` under its new name, so that later procedures
+    may call it. Its in-out block `M` is the longest common prefix of `inputs` and `outputs`,
+    which is exact for a generated procedure. -/
 def genDeclProcedure [Gen G] (s : GenState) (b : Bounds) : G StepResult := do
-  let proc₀ ← genProcedure s.octx s.procs s.C s.Γ b.procSize b.procLen s.derivedPctx
+  let proc₀ ← genProcedure s.octx s.procs s.C s.Γ b.procSize b.procLen
+    (s.bodyPctx b.allBodyPolyOps)
     (maxStmtSeqLen := b.maxStmtSeqLen)
   let name ← genDeclName s.reserved
   let proc := { proc₀ with header := { proc₀.header with name := ⟨name, ()⟩ } }
@@ -548,12 +545,9 @@ def genDeclProcedure [Gen G] (s : GenState) (b : Bounds) : G StepResult := do
   pure ([.proc proc .empty],
         { s with reserved := name :: s.reserved, procs := sig :: s.procs })
 
-/-- Whether the fold has yet declared a function that a later body could call.
-
-    `genDeclFunction` registers each accepted function in `octx` or `pctx`, so the
-    combined vocabulary size exceeding the seed's is exactly "some function has been
-    declared and accepted". Used only to steer the weights below; nothing about
-    correctness depends on it. -/
+/-- Whether `octx` and `pctx` together hold more operators than at the start, which is the case
+    once a declared function, `distinct` constant or datatype has added an operator to them. It
+    only steers the weights of `genDeclStep`; no correctness result depends on it. -/
 def hasCallableFunc (s : GenState) : Bool :=
   s.octx.ops.length + s.pctx.length >
     initState.octx.ops.length + initState.pctx.length
@@ -570,24 +564,19 @@ def hasCallableFunc (s : GenState) : Bool :=
     `procs = []`), so the odds of a call scale roughly with the square of this
     weight's share.
 
-    **Order-aware bias toward functions first.** A body can only call a function the
-    fold has *already* declared, because `genDeclFunction` registers it in the two operator contexts after the
-    step. Under the plain weights, a function with a body rarely comes before the first procedure, and a pass
-    that inlines a function then has almost nothing to inline. Therefore, while no function is callable yet,
-    which the predicate `hasCallableFunc` decides, the weight of a function rises to 6 and the weight of a
-    procedure falls to 1. After one function is callable, the original weights of 3 and 4 return. The effect is
-    to put a function early, and it removes no procedure from an early position.
+    **Order-aware bias toward functions first.** An expression can call a declared function only
+    after the step that registers it in `octx` or `pctx`, apart from the members of its own
+    recursive block. Under the weights 3 and 4 alone, a function with a body rarely comes before
+    the first procedure, and a pass that inlines functions then has almost nothing to inline.
+    Therefore, until `hasCallableFunc` holds, the weight of a function is 6 and that of a
+    procedure is 1; afterwards they are 3 and 4. This puts a function early and removes no
+    procedure from an early position.
 
-    This is a **distribution-only** change, and that is what keeps it out of the
-    proofs. `frequency` and `oneOf` have the same support whenever each weight is positive, because
-    `mem_support_frequency_iff` and `mem_support_oneOf_iff` each reduce to the statement that one branch gave
-    the value. Therefore no statement of soundness and no statement of completeness changes, and only the
-    frequency of each kind changes. Both vectors of the weights keep each entry positive, so the support is the
-    same in each phase. `genDeclStep_sound`
-    discards the weight it inverts out of the `frequency` (`_hw`) and pins each
-    branch by the list's structure, so it is unaffected. -/
+    The weights shape only the distribution, so the proofs do not depend on them: the support of
+    `frequency` is the union of the supports of the branches of positive weight
+    (`mem_support_frequency_iff`), and every weight here is positive. -/
 def genDeclStep [Gen G] (s : GenState) (b : Bounds) : G StepResult :=
-  -- `(wFunc, wProc)`: front-load functions until one is callable.
+  -- `(wFunc, wProc)`: front-load functions until `hasCallableFunc` holds.
   let (wFunc, wProc) := if hasCallableFunc s then (3, 4) else (6, 1)
   let gs : List (Nat × (Unit → G StepResult)) :=
     [ (1, fun () => genDeclAbstract s b)
