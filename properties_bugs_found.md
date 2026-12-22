@@ -192,7 +192,7 @@ the printer substitutes a syntactically valid placeholder rather than failing.
 - The derived functions produced by a block `mutual t1, ..., tk end` where all the `ti` are *not* mutually-recursive are the same as the functions
 produced by `k` individual blocks `mutual t1 end; mutual t2 end; ..., mutual tk end` 
 
-**The default verification pipeline, phase by phase** (`pipeline:`)
+**The verification pipeline, phase by phase** (`pipeline:`)
 (Most properties run the default phase order under `--vcgen symbolic`, `wp` and `symexec`,
 keeping every intermediate program)
 - Every fact the phase contracts say holds after a phase, and that has an executable check, holds on
@@ -208,16 +208,20 @@ keeping every intermediate program)
   equality-simplification fold) keep the type and value of a closed expression
 - Phases that keep behavior keep the concrete runs of a procedure (`runCoreEval`); phases that add
   checks may only add failed or undecided checks
-- Phase orders other than the default: the repair (`validatePipelineRepairing`) of an order one
-  edit (a dropped phase, two adjacent phases swapped, or an inserted nameable phase) from a
-  default order validates exactly, and repairing it again changes nothing; an order a few edits
-  away that validates keeps the claims above on generated programs
+- Phase orders a few edits (a dropped phase, two adjacent phases swapped, or an inserted
+  nameable phase) from a default order: repairing an order one edit away
+  (`validatePipelineRepairing`) gives an order that validates exactly and that repair keeps as it
+  is; an order that validates raises no diagnostic where the default order raises none, and keeps
+  the phase fact contracts, type checking, distinct names and fresh generated names
   - Counterexamples found, previously unknown (see below)
-- Opt-in (`--smt`): the VC generators (`wp`, `symbolic`, `symexec`, `usp`, `uwp`), the incremental
-  back end, parallel workers, the array theory, the solver and axiom pruning do not change a
-  verdict; dropping a phase, or adding a rewrite phase that keeps verdicts, does not change a
-  verdict; renaming the local variables of a procedure to fresh names shaped like
-  symbolic-evaluation versions (`b@1`) keeps every verdict and obligation
+- Opt-in (`--smt`): no run refutes what another proves, and a refuted assertion keeps an
+  obligation, under the VC generators (`wp`, `symbolic`, `symexec`, `usp`, `uwp`), the
+  incremental back end, parallel workers, the array theory and the solver; with axiom pruning, a
+  refuted assertion keeps an obligation and is never proved; dropping a phase or adding a phase
+  that rewrites without changing which assertions hold never turns a proved assertion into a
+  refuted one or the converse, on the labels both runs check; renaming the local variables of a
+  procedure to fresh names shaped like symbolic-evaluation versions (`b@1`) never turns a proved
+  assertion into a refuted one or the converse, and every assertion keeps an obligation
 
 **Whole programs** (`program:`)
 - Round trip: a well-typed program that prints without a conversion error parses back, gives
@@ -465,11 +469,11 @@ No free variables are allowed here! Free Variables: [G]
   - A call with arguments of a function whose name a variable in scope has does not parse
     ("Expected function"): `function Z (b : bool) : regex;` and a procedure with a parameter
     `inout Z : regex` whose body calls `Z(true)`
-- An order that runs `declObligations` before `symExec` validates, but `symExec` cannot run the
-  obligations of a function precondition: `precondElim` adds a well-formedness lemma for a
-  function whose body calls a function with a precondition, `declObligations` turns the lemma
-  into an obligation unit with no parameters that asserts it over the free variable `x@1`, and
-  `symExec` stops on it ("unbound program variable(s)"). Example:
+- An order that runs `declObligations` before `symExec` validates, but `symExec` stops ("unbound
+  program variable(s)") on a function whose body calls a function with a precondition:
+  `precondElim` adds a well-formedness lemma for it, and `declObligations` turns the lemma into an
+  obligation unit with no parameters that asserts it over the function's parameters, which are
+  free there. Example, where the unit asserts it over a free `x@1`:
   `function f (x : int) : int requires x == 1; { int.safeMod(1, x) }`
 - `loopElim`, `insertLoopInvariantAsserts`, `callElim` and `cfgLoopElim` refuse a program with a
   label in the namespace they reserve for their markers, so in an order that validates and runs

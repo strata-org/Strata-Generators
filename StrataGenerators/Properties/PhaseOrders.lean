@@ -6,12 +6,15 @@ import Strata.Languages.Core
 /-!
 # Phase orders other than the default
 
-Phase orders a few edits (drop, adjacent swap, insertion) from a default order: repair gives an
-order that validates and is stable under repair, a validated order keeps each phase's claims, and
-dropping a phase or adding a rewrite that keeps verdicts keeps each verdict.
+The orders here are a default phase order with a few edits: a phase dropped, two adjacent phases
+swapped, or a nameable phase inserted. Repairing such an order must give an order that validates
+exactly and that repair keeps as it is. A validated order must keep the claims of each phase on
+generated programs, apart from known defects (`knownOrderMessages`). Dropping a phase, or adding a
+phase that rewrites without changing which assertions hold, must never turn a proved assertion
+into a refuted one or the converse.
 
-Key definitions: `editedOrders`, `validatedOrders`, `repairFailure`, `orderViolations`,
-`GenOrderedProgram`, `editedOrderRuns`.
+Key definitions: `editedOrders`, `repairFailure`, `orderViolations`, `knownOrderMessages`,
+`editedOrderRuns`, `GenOrderedProgram`.
 -/
 
 namespace StrataGenerators.PhaseOrders
@@ -34,8 +37,8 @@ inductive OrderEdit where
   | insert (k i : Nat)
   deriving Repr
 
-/-- `e` applied to the order `ps`, with a label naming the phases it moves; phases come from
-    `vocab` for an insertion. -/
+/-- `e` applied to the order `ps`, with a label for the edit (`drop P`, `swap P and Q`,
+    `insert P before Q`); an insertion takes its phase from `vocab`. -/
 def OrderEdit.apply (vocab ps : List PipelinePhase) (e : OrderEdit) :
     String × List PipelinePhase :=
   let n := ps.length
@@ -110,8 +113,8 @@ def repairFailure (ps : List PipelinePhase) : Option String :=
 def validatedExactly? (ps : List PipelinePhase) : Option (ValidatedPipeline ProgramFactSet.empty) :=
   (Strata.Core.validatePipelineFromExact ProgramFactSet.empty ps).toOption
 
-/-- The phases a caller runs for `ps`: `ps` when it validates exactly, the repaired order when
-    only repair accepts it, `none` when both refuse it. -/
+/-- The order `ps` validates to: `ps` itself when it validates exactly, else the order repair
+    gives, and `none` when repair refuses it too. -/
 def validatedPhases (ps : List PipelinePhase) : Option (List PipelinePhase) :=
   match validatedExactly? ps with
   | some vp => some vp.phases
@@ -121,15 +124,15 @@ def validatedPhases (ps : List PipelinePhase) : Option (List PipelinePhase) :=
 def EditedOrder.validated? (o : EditedOrder) : Option EditedOrder :=
   (validatedPhases o.phases).map ({ o with phases := · })
 
-/-- The orders of `editedOrders` that validate. -/
+/-- The orders of `editedOrders` that validate, each with the phases `validatedPhases` gives. -/
 def validatedOrders : List EditedOrder := editedOrders.filterMap (·.validated?)
 
 /-- The part of the diagnostic a phase raises on a label in the namespace it reserves for its
     markers. -/
 def markerLabelMessage : String := "reserves for its markers"
 
-/-- The phases that refuse a label in the namespace they reserve for their markers, so that a
-    second run refuses the markers the first run wrote. -/
+/-- The phases that refuse a label in the namespace they reserve for their markers, so a second
+    run of one of them refuses the markers its first run wrote. -/
 def markerPhases : List String :=
   [Core.loopElimPipelinePhase, Core.insertLoopInvariantAssertsPipelinePhase,
    Core.callElimPipelinePhase, Core.cfgLoopElimPipelinePhase].map (·.phase.name)
@@ -142,10 +145,8 @@ def typeCheckName : String := (Core.typeCheckPipelinePhase phaseOptions).phase.n
     the copies are added to, so it raises when it runs after monomorphization. -/
 def monoCopyMessage : String := "Cannot infer the type of this operation: `$__mono"
 
-/-- The part of the diagnostic `symExec` raises on a free variable. An obligation unit that
-    `declObligations` writes for a well-formedness lemma has no parameters and asserts the lemma
-    over the free variables of the function, so `symExec` raises when it runs after
-    `declObligations`. -/
+/-- The part of the diagnostic `symExec` raises on a free variable, such as one in an obligation
+    unit that `declObligations` writes when it runs before `symExec`. -/
 def unboundVariableMessage : String := "unbound program variable"
 
 /-- The known defects a validated order shows on generated programs: the phases that raise each
@@ -160,13 +161,13 @@ def isKnownOrderMessage (phase e : String) : Bool :=
   knownOrderMessages.any fun (phases, msg) =>
     phases.contains phase && StrataGenerators.Test.holdsSubstring e msg
 
-/-- The claims a phase of a validated order must keep at step `s`: when `mustRun`, it raises no
-    diagnostic but a known one of `knownOrderMessages`, unless it is `typeCheck` and its input
-    does not type-check; the checkable facts the order tracks after it hold on its output, the
-    ones it requires hold on its input, and it keeps a well-typed program well typed with
-    distinct names (`retypeFailingExceptLift`) and declares only fresh generated names. An
-    obligation phase writes assertions over free variables, which `typeCheck` may refuse when it
-    runs after it. -/
+/-- The claims at step `s` of a validated order that fail. The phase keeps the checkable facts
+    the order tracks after it on its output and the ones it requires on its input, keeps
+    distinct names distinct, keeps a well-typed program well typed where
+    `retypeFailingExceptLift` checks it, and declares only fresh generated names. When
+    `mustRun`, it also raises no diagnostic other than one of `knownOrderMessages`, or one from
+    `typeCheck` on an input that does not type-check, as the output of `declObligations` may
+    not, since its obligation units assert over free variables. -/
 def orderStepFailing (mustRun : Bool) (s : PhaseStep) : List String :=
   let name := s.phase.phase.name
   let excused := name == typeCheckName && !inputTypeChecks s
@@ -180,8 +181,9 @@ def orderStepFailing (mustRun : Bool) (s : PhaseStep) : List String :=
   (requiresFailing s).map (s!"required fact {·} fails on the input") ++
   retypeFailingExceptLift s ++ freshFailing s
 
-/-- The claims of `orderStepFailing` that fail when the validated order `o` runs on `p`. A phase
-    may raise a diagnostic only when the default order of the mode raises one on `p` too. -/
+/-- The claims of `orderStepFailing` that fail when the validated order `o` runs on `p`, each
+    labeled with the order and the phase. Any diagnostic is allowed when the default order of the
+    mode raises one on `p` too. -/
 def orderViolations (o : EditedOrder) (p : Program) : List String :=
   let mustRun := (tracePipeline o.base p).all (·.result matches .ok _)
   violationsIn [(o.label, o.phases)] (orderStepFailing mustRun) p

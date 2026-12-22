@@ -7,20 +7,22 @@ import StrataGenerators.Properties.PhaseOrders
 import StrataGenerators.Properties.AlphaRenaming
 
 /-!
-# Properties of the default verification pipeline
+# Properties of the verification pipeline
 
 Most properties run a generated program through `corePipelinePhases` under the VC generation modes
 `symbolic`, `wp` and `symexec`, keeping every intermediate program, and check a claim at each
 phase: the phase fact contracts, type checking and distinct names, fresh generated names, the
 contract of call elimination, and concrete runs before and after a phase. A failure names the
-mode and the phase where the claim broke. Tracing three pipelines per draw is slow, so the
+mode and the phase where the claim broke. The phase claims are also checked on orders a few edits
+from a default order, along with the repair of such orders. Tracing pipelines is slow, so the
 tracing properties run at most 300 trials each (`maxTrials`).
-Further properties edit the default orders (drop, swap or insert phases). They check that a
-repaired order validates and is stable under repair, that the phase claims hold on edited orders,
-and, under `--smt`, that an edited order keeps each verdict.
-The remaining properties check the expression rewriters of the pipeline on closed expressions,
-and, under `--smt`, that the verification options and renaming local variables do not change a
-verdict.
+
+Other properties check the expression rewriters of the pipeline on closed expressions. Under
+`--smt`, properties compare verdicts (`verdictDisagreements`) under the verification options,
+under dropping a phase or adding a phase that rewrites without changing which assertions hold,
+and when the local variables of a procedure are renamed: no run refutes what another proves (one
+way for axiom pruning), and, except under the edited orders, an assertion the base run refutes
+keeps an obligation.
 -/
 
 open Lambda Core
@@ -218,15 +220,16 @@ def pipelineRepairedOrders : TestDecl :=
     editedOrders (·.label) fun o => (repairFailure o.phases).isNone
 
 open StrataGenerators.PhaseOrders in
-/-- A phase order one to three random edits away from a default order that validates, exactly or
-    after repair, keeps on a generated program the claims of each phase: no diagnostic on a
-    program the default order runs to the end, the checkable facts of the phase contracts, type
-    checking and distinct names, and fresh generated names. A diagnostic is allowed from
-    `typeCheck` when its input does not type-check, and for three known defects: `loopElim`,
-    `insertLoopInvariantAsserts`, `callElim` and `cfgLoopElim` refusing the markers they wrote
-    on an earlier run, `typeCheck` refusing a call of a copy `monomorphizeFunctions` made, and
-    `symExec` refusing the free variables of an obligation `declObligations` wrote. A repaired
-    order validates exactly, and repairing it again changes nothing. -/
+/-- On a generated program, an order up to three random edits from a default order, when it
+    validates exactly or after repair, keeps the claims of each phase: the checkable facts of the
+    phase contracts, distinct names, type checking where `retypeFailingExceptLift` checks it,
+    fresh generated names, and, when the default order runs the program to the end, no
+    diagnostic. A diagnostic is allowed from `typeCheck` on an input that does not type-check,
+    and for the known defects: `loopElim`, `insertLoopInvariantAsserts`, `callElim` or
+    `cfgLoopElim` refusing the markers it wrote on an earlier run, `typeCheck` refusing a call of
+    a copy that `monomorphizeFunctions` made, and `symExec` refusing the free variables of an
+    obligation that `declObligations` wrote. The repair of the edited order also validates
+    exactly and is stable under repair. -/
 @[strata_property (maxTrials := 300)]
 def pipelineEditedOrders : TestDecl :=
   .property "pipeline: a validated phase order a few edits from the default keeps each phase's \
@@ -234,9 +237,11 @@ def pipelineEditedOrders : TestDecl :=
     fun (x : GenOrderedProgram) => x.violations = []
 
 open StrataGenerators.PhaseOrders in
-/-- The diagnostics a validated phase order is known to raise, each on a program built by hand,
-    with a control: the default order of the same mode runs the program, which type-checks. A
-    known-failure witness holds when the order no longer raises the diagnostic it is known by. -/
+/-- The diagnostics validated phase orders are known to raise, each on a program built by hand.
+    A known-failure witness for each holds when the order does not raise its diagnostic, and a
+    control shows that the program type-checks and that the default order of the same mode runs
+    it. One more witness checks that the orders of the defects that validate without repair do
+    validate exactly. -/
 @[strata_properties]
 def pipelineEditedOrderWitnesses : List TestDecl :=
   let raises (label msg : String) (p : Program) : Bool :=
@@ -248,7 +253,7 @@ def pipelineEditedOrderWitnesses : List TestDecl :=
   let exactLabels := symExecAfterObligations ::
     [("symbolic", "loopElim"), ("symbolic", "insertLoopInvariantAsserts"),
      ("symbolic", "callElim"), ("symexec", "cfgLoopElim")].map fun (m, ph) => twice m ph
-  TestDecl.witness "pipeline: the orders of the known order defects validate exactly"
+  TestDecl.witness "pipeline: the orders of the marker and obligation defects validate exactly"
     (exactLabels.all fun l =>
       (editedOrders.find? (·.label == l)).any fun o => (validatedExactly? o.phases).isSome) ::
   [ knownFailure "the order validates, but `precondElim` adds a well-formedness lemma for `f`, \
@@ -292,9 +297,10 @@ def pipelineEditedOrderWitnesses : List TestDecl :=
       (runs .symbolic monoCopyWitness) ]
 
 open StrataGenerators.PhaseOrders in
-/-- Dropping a phase of a default order, or adding a phase that rewrites without changing which
-    assertions hold, so that the order still validates, never turns a proved assertion into a
-    refuted one or the converse. -/
+/-- Under `wp` and `symbolic`, a default order with one phase dropped, or with one phase added
+    that rewrites without changing which assertions hold, that still validates exactly never
+    refutes an assertion the default `wp` run proves, or proves one it refutes, on the labels
+    both runs check. -/
 @[strata_properties]
 def pipelineEditedOrderVerdicts : List TestDecl :=
   [ ("pipeline: an order one validated edit from the default keeps each verdict",
@@ -306,9 +312,10 @@ def pipelineEditedOrderVerdicts : List TestDecl :=
           editedOrderRuns)
       (gate := some "smt")
 
-/-- Renaming the local variables of each procedure to fresh names shaped like the version names of
-    symbolic evaluation keeps every verdict and every obligation, under the VC generators `wp`,
-    `symbolic` and `symexec`. A witness shows the renaming of one local. -/
+/-- Under the VC generators `wp`, `symbolic` and `symexec`, renaming the local variables of each
+    procedure to fresh names shaped like the version names of symbolic evaluation never turns a
+    proved assertion into a refuted one or the converse, and every assertion keeps an obligation
+    (`renamingRun`). A witness shows the renaming of one local. -/
 @[strata_properties]
 def pipelineRenamedLocals : List TestDecl :=
   TestDecl.witness "pipeline: renaming the local y of P(x) gives x@1"

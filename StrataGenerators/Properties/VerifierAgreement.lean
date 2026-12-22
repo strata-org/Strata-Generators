@@ -11,6 +11,9 @@ proves another run must not refute, and an assertion the base run refutes must s
 obligation. Axiom pruning drops axioms, so a pruned run may fail to prove what the full run
 proves, but what it proves stays proved.
 
+`agreementAction` compares the base run with a list of runs (`VariantRun`), by default one for
+each option set.
+
 Key definitions: `labelVerdicts`, `optionVariants`, `verdictDisagreements`, `VariantRun`,
 `agreementAction`.
 -/
@@ -86,8 +89,8 @@ structure VariantRun where
   /-- Whether a run that raises where the base run does not is a disagreement, and is also
       compared as a run with no obligation. -/
   comparedOnError : Bool := false
-  /-- The programs the run is meant to change, described and recognized, to report how many
-      programs it changes. -/
+  /-- A description of the programs the run is meant to change, and a test that recognizes them;
+      the report counts the programs that pass the test. -/
   changes : Option (String × (Program → Bool)) := none
 
 /-- A run under each of `optionVariants`, compared by `verdictDisagreements`. -/
@@ -96,11 +99,12 @@ def optionRuns : List VariantRun :=
     { name, run := StrataGenerators.AdtLawsSmt.verifyWithOptions opts,
       disagreements := fun base other => verdictDisagreements base other oneWay }
 
-/-- The disagreements over `numTrials` programs (at most 100) that `draw` makes at a size, each
-    verified under `baseOptions` and by each run of `variants`. Prints the verdict counts, the
-    errors the runs raised, for each run the programs it raised on, the labels it compared and
-    the programs it changed, and up to three disagreeing programs. The denominator is the number
-    of programs the base run verified; the property fails when that is zero. -/
+/-- Checks that each run of `variants` agrees with the run under `baseOptions` on `numTrials`
+    programs (at most 100) that `draw` makes at sizes up to `maxSize`. Prints the verdict counts
+    of the base run; for each run, over the programs the base run verified, how many it raised
+    on, how many base labels it compared and how many it is meant to change; up to five distinct
+    errors; and up to three disagreeing programs. The denominator is the number of programs the
+    base run verified; the property fails when that is zero. -/
 def agreementAction (draw : Nat → IO Program) (numTrials maxSize : Nat)
     (variants : List VariantRun := optionRuns) :
     IO (Bool × Nat × Nat × Option String) := do

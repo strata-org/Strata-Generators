@@ -104,10 +104,13 @@ def renamingWitness : Program :=
     { name := ⟨"P", ()⟩, typeArgs := [], inputs := [(⟨"x", ()⟩, .int)], outputs := [] }
   { decls := [.proc { header := hdr, spec := default, body := .structured stmts false } .empty] }
 
-/-- The names of the locals of each procedure of `p`, and whether a procedure of `p` reads or
-    declares a variable named `n`. -/
+/-- The names of the locals of each procedure of `p`, and whether a procedure of `p` has a
+    parameter named `n` or a body that declares, reads or assigns a variable named `n`. -/
 def procLocalsAndUses (p : Program) (n : String) : List (List String) × Bool :=
   let procs := (StrataGenerators.Program.UnprovenTransforms.programProcs p).map (·.2)
-  (procs.map fun q => (bodyLocals q).map (·.name), procs.any fun q => q.varNames.contains n)
+  let uses (q : Procedure) : List String :=
+    q.varNames ++ (HasVarsImp.readVars (P := Expression) q.body ++
+      HasVarsImp.modifiedVars (P := Expression) q.body).map (·.name)
+  (procs.map fun q => (bodyLocals q).map (·.name), procs.any fun q => (uses q).contains n)
 
 end StrataGenerators.AlphaRenaming
